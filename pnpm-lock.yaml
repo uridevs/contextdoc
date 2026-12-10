@@ -207,6 +207,8 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7))
 
+  fixtures/sample-app: {}
+
   packages/core: {}
 
 packages:
