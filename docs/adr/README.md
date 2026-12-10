@@ -1,0 +1,21 @@
+# Architecture decision records
+
+One record per decision, in the order they were taken. All were accepted on 2026-12-10, before the first line of code.
+
+| ADR | Decision |
+|---|---|
+| [0001](0001-typescript-monorepo-with-an-io-free-core.md) | TypeScript monorepo with an I/O-free core |
+| [0002](0002-one-document-per-product-capability.md) | One document per product capability |
+| [0003](0003-canonical-model-in-yaml-with-generated-views.md) | Canonical model in YAML, views generated |
+| [0004](0004-own-code-anchoring-on-web-tree-sitter.md) | Own code anchoring on web-tree-sitter |
+| [0005](0005-capture-through-an-mcp-server-and-a-skill.md) | Capture through an MCP server and a skill |
+| [0006](0006-agents-propose-people-confirm.md) | Agents propose, people confirm |
+| [0007](0007-store-port-directory-or-confluence.md) | A store port: a directory or Confluence |
+| [0008](0008-check-compares-fingerprints-without-a-model.md) | `check` compares fingerprints and uses no model |
+| [0009](0009-drafter-and-judge-behind-an-agent-runtime-port.md) | Drafter and judge behind an `AgentRuntime` port |
+| [0010](0010-bootstrapping-an-existing-repository-with-map.md) | Bootstrapping an existing repository with `map` |
+| [0011](0011-mit-license-published-on-npm.md) | MIT license, published on npm |
+| [0012](0012-few-claims-and-tests-as-evidence.md) | Few claims, and tests as evidence |
+| [0013](0013-validation-on-write-and-cheap-context.md) | Validation on write, and cheap context |
+| [0014](0014-agent-hooks-as-optional-reinforcement.md) | Agent hooks as optional reinforcement |
+| [0015](0015-interoperate-with-external-behavior-catalogs.md) | Interoperate with external behavior catalogs through importers |
