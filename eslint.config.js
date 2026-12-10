@@ -17,4 +17,21 @@ export default defineConfig(
       },
     },
   },
+  {
+    // ADR-0001: the core does no I/O. Disk, network and processes are reached through ports.
+    files: ['packages/core/**/*.{js,ts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(node:)?(fs|net|http|https|child_process)(/.*)?$',
+              message: 'The core does no I/O (ADR-0001). Reach the outside through a port.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );
