@@ -12,3 +12,15 @@ export type {
 } from './model/schemas.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
+export { timestampOf, type Clock } from './ports/clock.js';
+export type { IdPrefix, IdSource } from './ports/id-source.js';
+export { createMemoryStore } from './ports/memory-store.js';
+export {
+  InvalidStoreIdError,
+  SETTINGS_ID,
+  assertStoreId,
+  sortIds,
+  storeKinds,
+  type Store,
+  type StoreKind,
+} from './ports/store.js';
