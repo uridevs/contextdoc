@@ -1,0 +1,2 @@
+# The sample store is compared byte for byte with what the commands write (LF).
+fixtures/sample-store/** text eol=lf

@@ -57,6 +57,8 @@ Every command but `init` finds the store through `--store <dir>`, then the `CONT
 | `packages/store-fs` | `@contextdoc/store-fs`: the store kept in a directory. |
 | `packages/cli` | `contextdoc`: the `ctxdoc` command line. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
+| `fixtures/sample-store` | A store for the sample app, written by the commands: `order-pricing` and its three rules. A test rewrites it and compares the bytes; after changing the commands, regenerate it with `pnpm build` and `pnpm sample-store`. |
+| `scripts/` | `sample-store.js` writes the sample store; `demo.sh` is the demo CI runs after the build. |
 | `docs/` | Architecture and decision records. |
 
 ## License
