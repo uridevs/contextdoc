@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import { validateModel, type ModelKind } from '../../src/index.js';
+
+const human = { type: 'human', name: 'Ada Lovelace', email: 'ada@example.com' };
+const agent = { type: 'agent', name: 'drafter', model: 'claude-opus-5-5' };
+const source = { type: 'ticket', ref: 'SHOP-12', note: 'Agreed with sales' };
+const anchor = { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:abc', lang: 'typescript' };
+const testRef = {
+  target: 'test/pricing.test.ts#applies the bulk discount from five copies',
+  fingerprint: 'sha256:def',
+  strength: 'asserts-real',
+  strengthSource: 'person',
+};
+const atCommit = '0123456789abcdef0123456789abcdef01234567';
+
+const rule = {
+  id: 'clm-0a1b2c3d',
+  kind: 'rule',
+  audience: 'both',
+  text: 'Five or more copies of one title get 10% off that title.',
+  status: 'inferred',
+  anchors: [anchor],
+  tests: [testRef],
+  sources: [source],
+  provenance: {
+    recordedBy: human,
+    recordedAt: '2026-12-17T10:00:00Z',
+    changeId: 'chg-4e5f6g7h',
+    atCommit,
+  },
+};
+
+const decision = {
+  id: 'clm-9z8y7x6w',
+  kind: 'decision',
+  audience: 'technical',
+  text: 'Tax is computed after the discount.',
+  alternatives: ['Tax before the discount: the customer pays tax on money they never pay.'],
+  status: 'confirmed',
+  anchors: [],
+  sources: [{ type: 'interview', ref: 'Pricing call 2026-12-01' }],
+  provenance: {
+    recordedBy: agent,
+    recordedAt: '2026-12-17T10:00:00Z',
+    changeId: 'chg-4e5f6g7h',
+    confirmedBy: human,
+    confirmedAt: '2026-12-17T11:30:00Z',
+    atCommit,
+  },
+};
+
+const capability = {
+  contextdoc: 1,
+  id: 'order-pricing',
+  title: 'Order pricing',
+  summary: 'How the price of an order is computed.',
+  owners: ['ada@example.com'],
+  paths: ['src/pricing.ts', 'src/money.ts'],
+  claims: [rule, decision],
+};
+
+const changeRecord = {
+  contextdoc: 1,
+  id: 'chg-4e5f6g7h',
+  origin: 'manual',
+  actor: human,
+  intent: 'Record the bulk discount rule.',
+  decisions: [{ what: 'Tax after discount', why: 'Customers pay tax on what they pay', alternatives: ['Tax first'] }],
+  rules: [{ text: 'Five or more copies get 10% off.', kind: 'rule' }],
+  refs: { branch: 'main', commits: [atCommit], pr: '#7', ticket: 'SHOP-12' },
+  files: ['src/pricing.ts'],
+  delta: [{ op: 'add', claim: rule }],
+  status: 'applied',
+};
+
+const settings = { contextdoc: 1, project: 'sample-app' };
+
+const examples: [ModelKind, unknown][] = [
+  ['settings', settings],
+  ['capability', capability],
+  ['claim', rule],
+  ['claim', decision],
+  ['anchor', anchor],
+  ['testRef', testRef],
+  ['sourceRef', source],
+  ['actor', human],
+  ['actor', agent],
+  ['changeRecord', changeRecord],
+];
+
+function problemsOf(kind: ModelKind, data: unknown): string[] {
+  const result = validateModel(kind, data);
+  return result.ok ? [] : result.problems;
+}
+
+describe('validateModel', () => {
+  it.each(examples)('accepts a valid %s', (kind, data) => {
+    expect(validateModel(kind, data)).toEqual({ ok: true, value: data });
+  });
+
+  it('names an invalid field by its path', () => {
+    const third = { ...rule, sources: [{ type: 'email', ref: 'x', note: 'n' }] };
+    const data = { ...capability, claims: [rule, decision, third] };
+
+    expect(problemsOf('capability', data)).toEqual([
+      'claims[2].sources[0].type: Invalid option: expected one of "change"|"commit"|"pr"|"ticket"|"page"|"interview"',
+    ]);
+  });
+
+  it('rejects an unknown key, naming it', () => {
+    expect(problemsOf('capability', { ...capability, behaviors: [] })).toEqual(['behaviors: unknown key']);
+    expect(problemsOf('anchor', { ...anchor, hash: 'x' })).toEqual(['hash: unknown key']);
+    expect(problemsOf('changeRecord', { ...changeRecord, refs: { commits: [], sha: 'x' } })).toEqual([
+      'refs.sha: unknown key',
+    ]);
+  });
+
+  it.each(['settings', 'capability', 'changeRecord'] as const)('requires contextdoc: 1 at the top of a %s file', (kind) => {
+    const data: Record<string, unknown> = { ...{ settings, capability, changeRecord }[kind] };
+    delete data['contextdoc'];
+
+    expect(problemsOf(kind, data)).toEqual(['contextdoc: Invalid input: expected 1']);
+  });
+
+  it.each([2, 17])('refuses a file of format %i, written by a newer ContextDoc', (format) => {
+    expect(problemsOf('capability', { ...capability, contextdoc: format, unknownLaterField: true })).toEqual([
+      `contextdoc: written by a newer ContextDoc (format ${String(format)})`,
+    ]);
+  });
+
+  it.each(['Order-Pricing', 'order_pricing', '-order', 'order-', 'order--pricing', 'a'.repeat(65), ''])(
+    'refuses the capability id %j',
+    (id) => {
+      expect(problemsOf('capability', { ...capability, id })).toEqual([
+        'id: must be a kebab-case slug of at most 64 characters',
+      ]);
+    },
+  );
+
+  it('accepts a capability id of 64 characters', () => {
+    expect(problemsOf('capability', { ...capability, id: 'a'.repeat(64) })).toEqual([]);
+  });
+
+  it.each([
+    ['clm-0a1b2c3', 'too short'],
+    ['clm-0a1b2c3d4', 'too long'],
+    ['clm-0A1B2C3D', 'upper case'],
+    ['clm-0a1b2c3i', 'i is not Crockford base32'],
+    ['clm-0a1b2c3l', 'l is not Crockford base32'],
+    ['clm-0a1b2c3o', 'o is not Crockford base32'],
+    ['clm-0a1b2c3u', 'u is not Crockford base32'],
+    ['chg-0a1b2c3d', 'wrong prefix'],
+  ])('refuses the claim id %s (%s)', (id) => {
+    expect(problemsOf('claim', { ...rule, id })).toEqual(['id: must be clm- and 8 characters of lowercase Crockford base32']);
+  });
+
+  it('refuses a change id without the chg- prefix', () => {
+    expect(problemsOf('changeRecord', { ...changeRecord, id: 'clm-4e5f6g7h' })).toEqual([
+      'id: must be chg- and 8 characters of lowercase Crockford base32',
+    ]);
+    expect(
+      problemsOf('claim', { ...rule, provenance: { ...rule.provenance, changeId: 'clm-4e5f6g7h' } }),
+    ).toEqual(['provenance.changeId: must be chg- and 8 characters of lowercase Crockford base32']);
+  });
+
+  it('accepts a source without a note and refuses one without a ref', () => {
+    expect(problemsOf('sourceRef', { type: 'pr', ref: '#7' })).toEqual([]);
+    expect(problemsOf('sourceRef', { type: 'pr' })).toEqual(['ref: Invalid input: expected string, received undefined']);
+  });
+
+  it('gives a model only to an agent', () => {
+    expect(problemsOf('actor', { ...human, model: 'claude-opus-5-5' })).toEqual(['model: only an agent has a model']);
+  });
+
+  it('accepts an actor with only a type and a name', () => {
+    expect(problemsOf('actor', { type: 'human', name: 'Ada' })).toEqual([]);
+  });
+
+  it('gives alternatives only to a decision', () => {
+    expect(problemsOf('claim', { ...rule, alternatives: ['Something else'] })).toEqual([
+      'alternatives: only a decision has alternatives',
+    ]);
+  });
+
+  it('gives tests only to a rule or an edge case', () => {
+    expect(problemsOf('claim', { ...decision, tests: [testRef] })).toEqual([
+      'tests: only a rule or an edge case has tests',
+    ]);
+    expect(problemsOf('claim', { ...rule, kind: 'edge-case' })).toEqual([]);
+  });
+
+  it('has a claim confirmed only by a person', () => {
+    expect(
+      problemsOf('claim', { ...decision, provenance: { ...decision.provenance, confirmedBy: agent } }),
+    ).toEqual(['provenance.confirmedBy: only a person confirms a claim']);
+  });
+
+  it.each(['2026-12-17T10:00:00.123Z', '2026-12-17T10:00Z', '2026-12-17T11:00:00+01:00', '2026-12-17'])(
+    'refuses the timestamp %s: ISO 8601 in UTC with seconds',
+    (recordedAt) => {
+      expect(problemsOf('claim', { ...rule, provenance: { ...rule.provenance, recordedAt } })).toEqual([
+        'provenance.recordedAt: must be an ISO 8601 time in UTC with seconds, like 2026-12-17T10:00:00Z',
+      ]);
+    },
+  );
+
+  it.each(['src\\pricing.ts#priceOrder', '/src/pricing.ts#priceOrder', 'C:/src/pricing.ts#priceOrder', '../src/pricing.ts#priceOrder'])(
+    'refuses the anchor target %s: forward slashes, relative to the repository root',
+    (target) => {
+      expect(problemsOf('anchor', { ...anchor, target })).toEqual([
+        'target: must be relative to the repository root and use forward slashes',
+      ]);
+    },
+  );
+
+  it('allows slashes in the test name after the # of a test target', () => {
+    expect(problemsOf('testRef', { ...testRef, target: 'test/pricing.test.ts#prices 1/2 copies' })).toEqual([]);
+  });
+
+  it('refuses a capability path or a change record file with a backslash', () => {
+    expect(problemsOf('capability', { ...capability, paths: ['src\\pricing.ts'] })).toEqual([
+      'paths[0]: must be relative to the repository root and use forward slashes',
+    ]);
+    expect(problemsOf('changeRecord', { ...changeRecord, files: ['src\\pricing.ts'] })).toEqual([
+      'files[0]: must be relative to the repository root and use forward slashes',
+    ]);
+  });
+
+  it('has one delta operation in this milestone: add', () => {
+    expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
+      'delta[0].op: Invalid input: expected "add"',
+    ]);
+  });
+
+  it('lists every problem of a document', () => {
+    expect(problemsOf('settings', { contextdoc: 1, project: 3, owner: 'x' })).toEqual([
+      'project: Invalid input: expected string, received number',
+      'owner: unknown key',
+    ]);
+  });
+
+  it('refuses a document that is not a mapping', () => {
+    expect(problemsOf('settings', ['contextdoc', 1])).toEqual(['Invalid input: expected object, received array']);
+  });
+});

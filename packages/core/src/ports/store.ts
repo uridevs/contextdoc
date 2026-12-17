@@ -1,0 +1,49 @@
+// The store keeps documents and knows nothing about the model (ADR-0007): parsing and
+// serializing stay in the core. A directory store and an in-memory store implement it.
+
+export type StoreKind = 'settings' | 'capability' | 'change' | 'view';
+
+export const storeKinds: readonly StoreKind[] = ['settings', 'capability', 'change', 'view'];
+
+// The settings kind holds one document, contextdoc.yaml.
+export const SETTINGS_ID = 'contextdoc';
+
+export interface Store {
+  /** The ids of one kind, sorted. */
+  list(kind: StoreKind): Promise<string[]>;
+  /** The text of one document, or undefined when there is none. */
+  read(kind: StoreKind, id: string): Promise<string | undefined>;
+  /** Writes one document, replacing the one with the same id. */
+  write(kind: StoreKind, id: string, text: string): Promise<void>;
+}
+
+// An id names a file, so it can never leave the store: no separators, no "..",
+// no drive letters, no leading dot, no Windows device name (CON, NUL, COM1...) whatever
+// follows its first dot, and no more than 128 characters.
+const storeIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const deviceNamePattern = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
+const MAX_STORE_ID_LENGTH = 128;
+
+export class InvalidStoreIdError extends Error {
+  constructor(kind: StoreKind, id: string) {
+    super(`invalid ${kind} id ${JSON.stringify(id)}: use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name`);
+    this.name = 'InvalidStoreIdError';
+  }
+}
+
+export function assertStoreId(kind: StoreKind, id: string): void {
+  const valid =
+    id.length <= MAX_STORE_ID_LENGTH &&
+    storeIdPattern.test(id) &&
+    !id.includes('..') &&
+    !deviceNamePattern.test(id) &&
+    (kind !== 'settings' || id === SETTINGS_ID);
+  if (!valid) {
+    throw new InvalidStoreIdError(kind, id);
+  }
+}
+
+// The same order on every machine, whatever its locale.
+export function sortIds(ids: Iterable<string>): string[] {
+  return [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}

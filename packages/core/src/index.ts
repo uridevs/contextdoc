@@ -1,3 +1,26 @@
 // The core holds the model, routing, check and policy. It does no I/O (ADR-0001).
-// Product logic starts in milestone 1.
-export {};
+export type {
+  Actor,
+  Anchor,
+  Capability,
+  ChangeRecord,
+  Claim,
+  DeltaOp,
+  Settings,
+  SourceRef,
+  TestRef,
+} from './model/schemas.js';
+export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
+export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
+export { timestampOf, type Clock } from './ports/clock.js';
+export type { IdPrefix, IdSource } from './ports/id-source.js';
+export { createMemoryStore } from './ports/memory-store.js';
+export {
+  InvalidStoreIdError,
+  SETTINGS_ID,
+  assertStoreId,
+  sortIds,
+  storeKinds,
+  type Store,
+  type StoreKind,
+} from './ports/store.js';
