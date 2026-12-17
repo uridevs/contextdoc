@@ -11,3 +11,4 @@ export type {
   TestRef,
 } from './model/schemas.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
+export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
