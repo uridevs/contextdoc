@@ -26,13 +26,13 @@ const ioMessage = 'The core does no I/O (ADR-0001). Reach the outside through a 
 const ioModuleRegex = `^(node:)?(${ioModules.join('|')})(/.*)?$`;
 
 // The same check as an esquery regular expression. esquery cannot read a slash inside one,
-// so the subpath separator is written as /.
+// so the subpath separator is the escape sequence backslash-u-002F. Do not replace it with a slash.
 const ioModuleSelectorRegex = `/^(node:)?(${ioModules.join('|')})(\\u002F.*)?$/`;
 
 // The module name given to a dynamic import() or to require(), as a string or a plain template.
 const moduleNameNodes = [
   'ImportExpression > .source',
-  "CallExpression[callee.type='Identifier'][callee.name='require'] > .arguments",
+  "CallExpression[callee.type='Identifier'][callee.name='require'] > .arguments:first-child",
 ];
 const ioSyntax = moduleNameNodes.flatMap((node) => [
   { selector: `${node}[type='Literal'][value=${ioModuleSelectorRegex}]`, message: ioMessage },

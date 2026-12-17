@@ -71,7 +71,13 @@ describe('I/O boundary of @contextdoc/core', () => {
   it('rejects an import-equals require of an I/O module in the core source', async () => {
     const code = `import fs = require('node:fs');\nexport const used = fs;\n`;
 
-    expect(await ioRulesFor(code, 'packages/core/src/forbidden.ts')).not.toEqual([]);
+    expect(await ioRulesFor(code, 'packages/core/src/forbidden.ts')).toEqual(['no-restricted-imports']);
+  });
+
+  it('reads only the first argument of require as the module name', async () => {
+    const code = `export const io: unknown = require(String(1), 'node:os');\n`;
+
+    expect(await ioRulesFor(code, 'packages/core/src/allowed.ts')).toEqual([]);
   });
 
   it('rejects a dynamic import() written as a template literal in the core source', async () => {
