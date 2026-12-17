@@ -221,9 +221,16 @@ describe('the progress page rules', () => {
   });
 
   it('refuses languages whose milestones or tasks differ', () => {
-    expect(progressProblems(broken((d) => (nodes(milestone(d.es, 1)['tasks'])[4] ?? {})['status'] = 'done'))).toContain(
-      'en and es: milestones, dates, versions or tasks differ',
-    );
+    // Whatever the page says today, the Spanish task gets a status its English twin does not have.
+    const otherStatus = (status: Json | undefined): string => (status === 'done' ? 'planned' : 'done');
+    expect(
+      progressProblems(
+        broken((d) => {
+          const task = nodes(milestone(d.es, 1)['tasks'])[0] ?? {};
+          task['status'] = otherStatus(task['status']);
+        }),
+      ),
+    ).toContain('en and es: milestones, dates, versions or tasks differ');
     expect(progressProblems(broken((d) => delete milestone(d.es, 4)['version']))).toContain(
       'en and es: milestones, dates, versions or tasks differ',
     );
