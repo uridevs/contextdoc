@@ -1,0 +1,262 @@
+import { basename, resolve } from 'node:path';
+import {
+  CommandError,
+  InvalidStoreIdError,
+  SETTINGS_ID,
+  addCapability,
+  addClaim,
+  documentPath,
+  initStore,
+  lintStore,
+  listCapabilities,
+  parseDocument,
+  readCapability,
+  renderStoreViews,
+  type Actor,
+  type CapabilitySummary,
+  type Claim,
+  type SourceRef,
+  type Store,
+} from '@contextdoc/core';
+import { createDirectoryStore } from '@contextdoc/store-fs';
+import { Command, CommanderError } from 'commander';
+import type { CliEnvironment } from './environment.js';
+import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, shownPath } from './locate-store.js';
+
+// Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read.
+const DONE = 0;
+const PROBLEMS_FOUND = 1;
+const BAD_USAGE = 2;
+
+const statusOrder: readonly Claim['status'][] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'retired'];
+
+export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
+  let exitCode = DONE;
+  const out = (line: string): void => {
+    environment.stdout(`${line}\n`);
+  };
+
+  const program = new Command('ctxdoc')
+    .description('Keep a verifiable record of what a product does and why, next to its code.')
+    .option('--store <dir>', 'the store to use (default: CONTEXTDOC_STORE, then the nearest .contextdoc/)')
+    .exitOverride()
+    .configureOutput({
+      writeOut: environment.stdout,
+      writeErr: environment.stderr,
+    })
+    .showHelpAfterError(false);
+
+  const storeOption = (): string | undefined => program.opts<{ store?: string }>().store;
+
+  // Every command but init and lint needs a store whose settings can be read.
+  async function openStore(): Promise<Store> {
+    const store = createDirectoryStore(await locateStore(environment, storeOption()));
+    const read = parseDocument('settings', (await store.read('settings', SETTINGS_ID)) ?? '');
+    if (!read.ok) {
+      throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
+    }
+    return store;
+  }
+
+  program
+    .command('init')
+    .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
+    .action(async () => {
+      const folder = resolve(environment.cwd, storeOption() ?? DEFAULT_STORE_FOLDER);
+      await initStore(createDirectoryStore(folder), { project: basename(environment.cwd) || 'project' });
+      out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
+    });
+
+  const capability = program.command('capability').description('work with capabilities');
+  capability
+    .command('add')
+    .description('add a capability: one thing the product does')
+    .argument('<id>', 'kebab-case id, also the file name: order-pricing')
+    .requiredOption('--title <title>', 'its name, as a person would say it')
+    .requiredOption('--summary <summary>', 'one paragraph, in product language')
+    .option('--owner <owner>', 'who confirms its product rules (repeatable)', collect, [])
+    .option('--path <glob>', 'code it lives in, relative to the repository root (repeatable)', collect, [])
+    .action(async (id: string, options: { title: string; summary: string; owner: string[]; path: string[] }) => {
+      const added = await addCapability(await openStore(), {
+        id,
+        title: options.title,
+        summary: options.summary,
+        owners: options.owner,
+        paths: options.path,
+      });
+      out(`Created ${documentPath('capability', added.id)}`);
+    });
+
+  const claim = program.command('claim').description('work with claims');
+  claim
+    .command('add')
+    .description('add a claim to a capability, through a change record of origin manual')
+    .argument('<capability>', 'the capability id')
+    .requiredOption('--kind <kind>', 'purpose, rule, edge-case, decision or constraint')
+    .requiredOption('--audience <audience>', 'product, technical or both')
+    .requiredOption('--text <text>', 'the claim, one sentence')
+    .option('--source <type:ref>', 'where it comes from: change, commit, pr, ticket, page or interview (repeatable, at least one)', collect, [])
+    .option('--alternative <alternative>', 'for a decision: an option that was rejected, and why (repeatable)', collect, [])
+    .action(
+      async (
+        capabilityId: string,
+        options: { kind: string; audience: string; text: string; source: string[]; alternative: string[] },
+      ) => {
+        if (options.source.length === 0) {
+          throw new CommandError('at least one --source <type>:<ref> is required');
+        }
+        if (options.alternative.length > 0 && options.kind !== 'decision') {
+          throw new CommandError('--alternative is accepted only for --kind decision');
+        }
+        const sources = options.source.map(parseSource);
+        const store = await openStore();
+        const actor = await currentActor(environment);
+        const atCommit = await environment.git.head();
+        if (atCommit === undefined) {
+          throw new CommandError(
+            'cannot read the current commit: run ctxdoc inside a git repository that has at least one commit',
+          );
+        }
+        const { claim: added, changeRecord } = await addClaim(
+          { store, clock: environment.clock, ids: environment.ids },
+          {
+            capability: capabilityId,
+            kind: options.kind as Claim['kind'],
+            audience: options.audience as Claim['audience'],
+            text: options.text,
+            sources,
+            alternatives: options.alternative,
+            actor,
+            atCommit,
+          },
+        );
+        const changeFile = documentPath('change', `${added.provenance.recordedAt.slice(0, 10)}-${changeRecord.id}`);
+        out(`Added claim ${added.id} to ${documentPath('capability', capabilityId)} through ${changeFile}`);
+      },
+    );
+
+  program
+    .command('show')
+    .description('list the capabilities with their claim counts, or print one with its claims')
+    .argument('[capability]', 'the capability id')
+    .option('--json', 'print JSON')
+    .action(async (capabilityId: string | undefined, options: { json?: boolean }) => {
+      const store = await openStore();
+      if (capabilityId !== undefined) {
+        const shown = await readCapability(store, capabilityId);
+        if (options.json === true) {
+          out(JSON.stringify(shown, null, 2));
+          return;
+        }
+        out(`${shown.id}: ${shown.title}`);
+        out(shown.summary);
+        out(`Owners: ${listOrNone(shown.owners)}`);
+        out(`Paths: ${listOrNone(shown.paths)}`);
+        if (shown.claims.length === 0) {
+          out('Claims: none');
+        } else {
+          out('Claims:');
+          for (const item of shown.claims) {
+            out(`- ${item.id} [${item.status}] ${item.kind}, ${item.audience}: ${item.text}`);
+          }
+        }
+        return;
+      }
+      const summaries = await listCapabilities(store);
+      if (options.json === true) {
+        out(JSON.stringify(summaries, null, 2));
+      } else if (summaries.length === 0) {
+        out('No capabilities yet.');
+      } else {
+        summaries.forEach((summary) => {
+          out(`${summary.id}: ${summary.title} (${claimCounts(summary)})`);
+        });
+      }
+    });
+
+  program
+    .command('render')
+    .description('write the product and technical views of one capability, or of all')
+    .argument('[capability]', 'the capability id')
+    .action(async (capabilityId: string | undefined) => {
+      for (const view of await renderStoreViews(await openStore(), capabilityId)) {
+        out(`Wrote ${documentPath('view', view)}`);
+      }
+    });
+
+  program
+    .command('lint')
+    .description('check every file of the store; exit 1 when there are problems')
+    .option('--json', 'print JSON')
+    .action(async (options: { json?: boolean }) => {
+      const problems = await lintStore(createDirectoryStore(await locateStore(environment, storeOption())));
+      if (options.json === true) {
+        out(JSON.stringify(problems, null, 2));
+      } else {
+        problems.forEach(({ file, problem }) => {
+          out(`${file}: ${problem}`);
+        });
+      }
+      exitCode = problems.length === 0 ? DONE : PROBLEMS_FOUND;
+    });
+
+  try {
+    await program.parseAsync([...argv], { from: 'user' });
+    return exitCode;
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      // Commander has already printed its message or the help.
+      return error.exitCode === 0 ? DONE : BAD_USAGE;
+    }
+    if (error instanceof CommandError) {
+      environment.stderr(`ctxdoc: ${error.message}\n${error.problems.map((problem) => `  ${problem}\n`).join('')}`);
+      return BAD_USAGE;
+    }
+    if (error instanceof InvalidStoreIdError || error instanceof Error) {
+      // A store that cannot be read or written.
+      environment.stderr(`ctxdoc: ${error.message}\n`);
+      return BAD_USAGE;
+    }
+    throw error;
+  }
+}
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+function parseSource(value: string): SourceRef {
+  const colon = value.indexOf(':');
+  if (colon <= 0 || colon === value.length - 1) {
+    throw new CommandError(`--source must be <type>:<ref>, for example ticket:SHOP-12; got ${JSON.stringify(value)}`);
+  }
+  return { type: value.slice(0, colon) as SourceRef['type'], ref: value.slice(colon + 1) };
+}
+
+// The person is the actor: CONTEXTDOC_ACTOR_NAME and CONTEXTDOC_ACTOR_EMAIL when set, else git config.
+async function currentActor(environment: CliEnvironment): Promise<Actor> {
+  const name =
+    nonEmpty(environment.env['CONTEXTDOC_ACTOR_NAME']) ?? nonEmpty(await environment.git.config('user.name'));
+  if (name === undefined) {
+    throw new CommandError('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME');
+  }
+  const email =
+    nonEmpty(environment.env['CONTEXTDOC_ACTOR_EMAIL']) ?? nonEmpty(await environment.git.config('user.email'));
+  return email === undefined ? { type: 'human', name } : { type: 'human', name, email };
+}
+
+function claimCounts(summary: CapabilitySummary): string {
+  const total = statusOrder.reduce((sum, status) => sum + summary.claims[status], 0);
+  if (total === 0) {
+    return 'no claims';
+  }
+  const byStatus = statusOrder
+    .filter((status) => summary.claims[status] > 0)
+    .map((status) => `${String(summary.claims[status])} ${status}`)
+    .join(', ');
+  return `${String(total)} ${total === 1 ? 'claim' : 'claims'}: ${byStatus}`;
+}
+
+function listOrNone(items: readonly string[]): string {
+  return items.length === 0 ? 'none' : items.join(', ');
+}

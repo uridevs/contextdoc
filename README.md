@@ -24,12 +24,38 @@ pnpm typecheck
 pnpm test
 ```
 
+## Use the command line
+
+Nothing is published yet, so build it and run it from a clone, inside a git repository that has at least one commit:
+
+```sh
+pnpm build
+node packages/cli/dist/bin.js init
+node packages/cli/dist/bin.js capability add order-pricing --title "Order pricing" --summary "How the price of an order is computed." --owner ada@example.com --path src/pricing.ts
+node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text "Five or more copies of one title get 10% off that title." --source ticket:SHOP-12
+node packages/cli/dist/bin.js show order-pricing
+node packages/cli/dist/bin.js render
+node packages/cli/dist/bin.js lint
+```
+
+| Command | What it does |
+|---|---|
+| `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. |
+| `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. |
+| `ctxdoc claim add <capability> --kind <k> --audience <a> --text <t> --source <type>:<ref>... [--alternative <a>]...` | Adds a claim, through a change record of origin `manual`. `--alternative` is for `--kind decision` only. |
+| `ctxdoc show [<capability>] [--json]` | Lists the capabilities with their claim counts, or prints one with its claims. |
+| `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |
+| `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines. |
+
+Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim is `git config user.name` and `user.email`, or `CONTEXTDOC_ACTOR_NAME` and `CONTEXTDOC_ACTOR_EMAIL` when they are set. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `packages/core` | `@contextdoc/core`: model, routing, check and policy. Does no I/O. |
 | `packages/store-fs` | `@contextdoc/store-fs`: the store kept in a directory. |
+| `packages/cli` | `contextdoc`: the `ctxdoc` command line. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
 | `docs/` | Architecture and decision records. |
 
