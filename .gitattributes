@@ -1,2 +1,4 @@
 # The sample store is compared byte for byte with what the commands write (LF).
 fixtures/sample-store/** text eol=lf
+# Bash cannot run a script with CRLF line ends.
+*.sh text eol=lf
