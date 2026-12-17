@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ContextDoc progress</title>
+<style>
+  :root {
+    --bg: #f6f4ee; --card: #fffdf8; --ink: #1d1c19; --soft: #5f5b52; --line: #dcd7ca;
+    --done: #1f6f54; --done-bg: #e2f0e9; --now: #a35a00; --now-bg: #fbeed6; --plan: #7a766c; --plan-bg: #ebe8df;
+    --code: #efece3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171613; --card: #201f1b; --ink: #ece8dd; --soft: #a8a396; --line: #36342d;
+      --done: #6fcfa8; --done-bg: #17392d; --now: #f0b45c; --now-bg: #3d2c10; --plan: #9a958a; --plan-bg: #2b2a25;
+      --code: #2b2a25;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 72px; }
+  h1, h2, h3 { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; font-weight: 600; line-height: 1.25; margin: 0; }
+  h1 { font-size: 2.3rem; letter-spacing: -0.01em; }
+  h2 { font-size: 1.45rem; margin: 56px 0 6px; }
+  h3 { font-size: 1.15rem; }
+  p { margin: 10px 0; }
+  .lead { font-size: 1.15rem; color: var(--ink); margin-top: 14px; }
+  .hint { color: var(--soft); font-size: 0.95rem; margin: 0 0 18px; }
+  .meta { color: var(--soft); font-size: 0.9rem; margin-top: 18px; }
+  code { background: var(--code); border-radius: 4px; padding: 1px 6px; font: 0.88em ui-monospace, "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
+  ul { margin: 8px 0; padding-left: 20px; }
+  li { margin: 6px 0; }
+  .pill { display: inline-block; border-radius: 999px; padding: 2px 11px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+  .done { color: var(--done); background: var(--done-bg); }
+  .in-progress { color: var(--now); background: var(--now-bg); }
+  .planned { color: var(--plan); background: var(--plan-bg); }
+  .bar { display: flex; gap: 4px; margin-top: 22px; }
+  .bar span { flex: 1; height: 8px; border-radius: 4px; background: var(--plan-bg); }
+  .bar span.done { background: var(--done); }
+  .bar span.in-progress { background: var(--now); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .card h3 { margin-bottom: 6px; }
+  .try { display: block; color: var(--soft); font-size: 0.9rem; margin-top: 2px; }
+  ol.steps { list-style: none; padding: 0; margin: 18px 0 0; counter-reset: s; }
+  ol.steps li { counter-increment: s; position: relative; padding-left: 44px; margin: 14px 0; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--ink); display: grid; place-items: center; font-weight: 600; font-size: 0.9rem; }
+  ol.steps b { display: block; }
+  dl { margin: 18px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
+  dt { font-weight: 600; }
+  dd { margin: 0; color: var(--soft); }
+  .timeline { margin-top: 18px; border-left: 2px solid var(--line); padding-left: 26px; }
+  .ms { position: relative; margin: 0 0 26px; }
+  .ms::before { content: ""; position: absolute; left: -34px; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--plan); }
+  .ms.done::before { background: var(--done); border-color: var(--done); }
+  .ms.in-progress::before { background: var(--now); border-color: var(--now); }
+  .ms.done, .ms.in-progress, .ms.planned { color: inherit; background: none; }
+  .ms header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+  .ms .when { color: var(--soft); font-size: 0.9rem; }
+  .ms .goal { margin: 4px 0 0; }
+  .ms.planned h3 { font-size: 1.02rem; }
+  .ms.planned .goal { color: var(--soft); font-size: 0.95rem; }
+  .ms .card { margin-top: 12px; }
+  .label { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); margin: 14px 0 2px; }
+  .label:first-child { margin-top: 0; }
+  ul.tasks { list-style: none; padding: 0; }
+  ul.tasks li { padding-left: 28px; position: relative; }
+  ul.tasks li::before { content: ""; position: absolute; left: 0; top: 5px; width: 15px; height: 15px; border-radius: 4px; border: 2px solid var(--plan); }
+  ul.tasks li.done::before { background: var(--done); border-color: var(--done); }
+  ul.tasks li.done::after { content: ""; position: absolute; left: 5px; top: 7px; width: 4px; height: 8px; border: solid var(--card); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  ul.tasks li.in-progress::before { border-color: var(--now); background: var(--now-bg); }
+  ul.tasks li.done, ul.tasks li.in-progress, ul.tasks li.planned { color: inherit; background: none; }
+  ul.tasks li.planned { color: var(--soft); }
+  nav.lang { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 20px; }
+  nav.lang button { font: inherit; font-size: 0.85rem; color: var(--soft); background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+  nav.lang button.on { color: var(--ink); border-color: var(--line); background: var(--card); font-weight: 600; }
+  nav.lang button:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--soft); font-size: 0.9rem; }
+  a { color: inherit; }
+  @media (max-width: 620px) { .cols { grid-template-columns: 1fr; } h1 { font-size: 1.9rem; } dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 10px; } }
+</style>
+</head>
+<body>
+<main id="app"><noscript>This page needs JavaScript to show its content. The same information is in README.md and docs/architecture.md.</noscript></main>
+
+<!-- Everything this page shows comes from the JSON below, once per language. To update the page, edit only this block, in both languages. -->
+<script type="application/json" id="progress-data">
+{
+  "updated": "2026-12-17",
+  "en": {
+    "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
+    "state": "Under construction. Nothing can be installed yet: the foundations are in place and the first usable piece is being built.",
+    "today": {
+      "works": [
+        {
+          "text": "The repository builds and tests itself on Linux, Windows and macOS, on Node 22 and Node 24, on every pull request.",
+          "try": "pnpm install && pnpm lint && pnpm typecheck && pnpm test"
+        },
+        {
+          "text": "The core of the tool cannot reach disk, network or processes: a lint rule fails the build if it tries.",
+          "try": "pnpm lint"
+        },
+        {
+          "text": "A small sample app (book orders) with three product capabilities and tests of deliberately different strength, used as the test bench for everything that follows.",
+          "try": "fixtures/sample-app/README.md"
+        },
+        {
+          "text": "The design is written down as 15 decision records, each with the options that were rejected and why.",
+          "try": "docs/adr/README.md"
+        }
+      ],
+      "notYet": [
+        "There is no `ctxdoc` command yet.",
+        "Nothing is published on npm.",
+        "No documentation can be created, checked or shown yet."
+      ]
+    },
+    "explain": {
+      "problem": "When agents write the code, a team delivers far more of it than anyone can document by hand. A week after a change, only the person who made it knows what the feature really does and why it was built that way. Documentation written once and never checked quietly stops being true.",
+      "idea": "ContextDoc records the part the code cannot say for itself (what a feature is for, its rules, the decisions behind it), ties every sentence to the code it describes, and tells you when that code has changed under it.",
+      "steps": [
+        {
+          "title": "Capture while the change is made",
+          "text": "The agent or person making a change leaves a short record: what it is for, what was decided and why."
+        },
+        {
+          "title": "File it under the capability",
+          "text": "The record updates the document of the product capability it touches, such as \"order placement\", instead of living in a ticket nobody reopens."
+        },
+        {
+          "title": "Check it against the code",
+          "text": "Every sentence is anchored to a piece of code. When that code changes, the sentence is marked as in doubt. No AI model is involved in this check."
+        },
+        {
+          "title": "A person confirms",
+          "text": "Agents can only propose. A person confirms what the product is supposed to do, and only has to look at what is new or in doubt."
+        }
+      ],
+      "words": [
+        {
+          "term": "Capability",
+          "meaning": "One thing the product does, as a user or product owner would name it. The unit of documentation."
+        },
+        {
+          "term": "Claim",
+          "meaning": "One sentence of that documentation: a purpose, a rule, an edge case, a decision or a constraint."
+        },
+        {
+          "term": "Anchor",
+          "meaning": "The link between a claim and the code it describes, with a fingerprint that changes when the code does."
+        },
+        {
+          "term": "Store",
+          "meaning": "Where the documents live: a folder in the repository, a separate folder, or Confluence."
+        }
+      ]
+    },
+    "milestones": [
+      {
+        "n": 0,
+        "title": "Foundations",
+        "status": "done",
+        "date": "2026-12-15",
+        "goal": "A public repository that is ready to build on.",
+        "built": [
+          "A monorepo with strict TypeScript, linting and tests, and a CI that runs on three operating systems and two Node versions.",
+          "The empty core package with the rule that keeps input and output out of it.",
+          "The sample app: order pricing, order placement and customer notification, with 11 tests.",
+          "The architecture overview and the first 15 decision records."
+        ],
+        "why": "Every later piece is tested against the sample app and has to pass on Windows, macOS and Linux, so both had to exist first. Keeping the core free of input and output is what lets its rules be tested without disk, network or an AI model.",
+        "see": [
+          "Pull request #1, merged into `main`",
+          "`pnpm test` runs 27 tests",
+          "`docs/architecture.md`"
+        ]
+      },
+      {
+        "n": 1,
+        "title": "Model and store",
+        "status": "in-progress",
+        "goal": "A person can create a capability, add claims to it and read the two generated views.",
+        "tasks": [
+          {
+            "text": "The core's no-I/O rule also catches `import()`, `require` and more Node modules",
+            "status": "done"
+          },
+          {
+            "text": "Decision records 16 and 17: collision-free ids, and no claim without a change record",
+            "status": "done"
+          },
+          {
+            "text": "Schemas for capabilities, claims, anchors and change records",
+            "status": "done"
+          },
+          {
+            "text": "Files written the same way every time, byte for byte",
+            "status": "done"
+          },
+          {
+            "text": "The directory store",
+            "status": "done"
+          },
+          {
+            "text": "Commands: `init`, `capability add`, `claim add`, `show`, `render`, `lint`",
+            "status": "planned"
+          },
+          {
+            "text": "The product view and the technical view of a capability",
+            "status": "done"
+          },
+          {
+            "text": "A sample store for the sample app, rebuilt and compared in CI",
+            "status": "planned"
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "title": "Anchors and check",
+        "status": "planned",
+        "goal": "Break a function and see which sentence of the documentation falls into doubt."
+      },
+      {
+        "n": 3,
+        "title": "Change cycle",
+        "status": "planned",
+        "goal": "Record a change, apply it to the documents, confirm it, and trace any claim back to where it came from."
+      },
+      {
+        "n": 4,
+        "title": "Agents: MCP server and skill",
+        "status": "planned",
+        "goal": "The same change made with two different coding agents leaves the same record.",
+        "version": "0.1 on npm"
+      },
+      {
+        "n": 5,
+        "title": "Derived layer and bootstrap",
+        "status": "planned",
+        "goal": "Point the tool at an existing repository and get a first map of its capabilities."
+      },
+      {
+        "n": 6,
+        "title": "Drafter and judge",
+        "status": "planned",
+        "goal": "A change that left no record gets a proposal written for it, with its sources.",
+        "version": "0.2"
+      },
+      {
+        "n": 7,
+        "title": "Profiles and no-trace mode",
+        "status": "planned",
+        "goal": "The whole cycle for teams that cannot add anything to their repository or pipelines."
+      },
+      {
+        "n": 8,
+        "title": "Confluence store",
+        "status": "planned",
+        "goal": "Confirm a claim and see it in Confluence.",
+        "version": "0.3"
+      },
+      {
+        "n": 9,
+        "title": "Release",
+        "status": "planned",
+        "goal": "Documentation, real metrics and a ten-minute demo for a team.",
+        "version": "1.0"
+      }
+    ]
+  },
+  "es": {
+    "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
+    "state": "En construcción. Todavía no se puede instalar: la base está puesta y se está construyendo la primera pieza utilizable.",
+    "today": {
+      "works": [
+        {
+          "text": "El repositorio se compila y se prueba solo en Linux, Windows y macOS, con Node 22 y Node 24, en cada pull request.",
+          "try": "pnpm install && pnpm lint && pnpm typecheck && pnpm test"
+        },
+        {
+          "text": "El núcleo de la herramienta no puede tocar disco, red ni procesos: una regla de lint hace fallar la compilación si lo intenta.",
+          "try": "pnpm lint"
+        },
+        {
+          "text": "Una pequeña aplicación de ejemplo (pedidos de libros) con tres capacidades de producto y tests de fuerza distinta a propósito. Es el banco de pruebas de todo lo que viene después.",
+          "try": "fixtures/sample-app/README.md"
+        },
+        {
+          "text": "El diseño está escrito en 15 registros de decisión, cada uno con las opciones descartadas y el motivo.",
+          "try": "docs/adr/README.md"
+        }
+      ],
+      "notYet": [
+        "Todavía no existe el comando `ctxdoc`.",
+        "No hay nada publicado en npm.",
+        "Aún no se puede crear, comprobar ni mostrar documentación."
+      ]
+    },
+    "explain": {
+      "problem": "Cuando el código lo escriben agentes, un equipo entrega mucho más del que nadie puede documentar a mano. Una semana después de un cambio, solo quien lo hizo sabe qué hace de verdad la funcionalidad y por qué se construyó así. La documentación que se escribe una vez y nadie comprueba deja de ser cierta sin que nadie lo note.",
+      "idea": "ContextDoc registra lo que el código no puede decir por sí mismo (para qué sirve una funcionalidad, sus reglas, las decisiones que hay detrás), ata cada frase al código que describe y avisa cuando ese código cambia.",
+      "steps": [
+        {
+          "title": "Capturar mientras se hace el cambio",
+          "text": "El agente o la persona que hace el cambio deja un registro breve: para qué es, qué se decidió y por qué."
+        },
+        {
+          "title": "Archivarlo en su capacidad",
+          "text": "El registro actualiza el documento de la capacidad del producto a la que afecta, por ejemplo «alta de pedidos», en vez de quedarse en un ticket que nadie vuelve a abrir."
+        },
+        {
+          "title": "Comprobarlo contra el código",
+          "text": "Cada frase está anclada a un trozo de código. Cuando ese código cambia, la frase queda marcada como en duda. En esta comprobación no interviene ningún modelo de IA."
+        },
+        {
+          "title": "Una persona confirma",
+          "text": "Los agentes solo proponen. Una persona confirma lo que el producto debe hacer, y solo tiene que mirar lo nuevo o lo que está en duda."
+        }
+      ],
+      "words": [
+        {
+          "term": "Capacidad",
+          "meaning": "Una cosa que hace el producto, con el nombre que le daría un usuario o un responsable de producto. Es la unidad de documentación."
+        },
+        {
+          "term": "Afirmación",
+          "meaning": "Una frase de esa documentación: un propósito, una regla, un caso límite, una decisión o una restricción."
+        },
+        {
+          "term": "Ancla",
+          "meaning": "El vínculo entre una afirmación y el código que describe, con una huella que cambia cuando cambia el código."
+        },
+        {
+          "term": "Almacén",
+          "meaning": "Dónde viven los documentos: una carpeta del repositorio, una carpeta aparte o Confluence."
+        }
+      ]
+    },
+    "milestones": [
+      {
+        "n": 0,
+        "title": "Cimientos",
+        "status": "done",
+        "date": "2026-12-15",
+        "goal": "Un repositorio público listo para construir encima.",
+        "built": [
+          "Un monorepo con TypeScript estricto, lint y tests, y una CI que se ejecuta en tres sistemas operativos y dos versiones de Node.",
+          "El paquete del núcleo, vacío, con la regla que impide la entrada y salida dentro de él.",
+          "La aplicación de ejemplo: precio del pedido, alta del pedido y aviso al cliente, con 11 tests.",
+          "El resumen de la arquitectura y los primeros 15 registros de decisión."
+        ],
+        "why": "Cada pieza posterior se prueba contra la aplicación de ejemplo y tiene que pasar en Windows, macOS y Linux, así que ambas cosas debían existir primero. Mantener el núcleo sin entrada ni salida es lo que permite probar sus reglas sin disco, sin red y sin un modelo de IA.",
+        "see": [
+          "Pull request n.º 1, fusionada en `main`",
+          "`pnpm test` ejecuta 27 tests",
+          "`docs/architecture.md` (en inglés)"
+        ]
+      },
+      {
+        "n": 1,
+        "title": "Modelo y almacén",
+        "status": "in-progress",
+        "goal": "Una persona puede crear una capacidad, añadirle afirmaciones y leer las dos vistas generadas.",
+        "tasks": [
+          {
+            "text": "La regla que impide la entrada y salida en el núcleo detecta también `import()`, `require` y más módulos de Node",
+            "status": "done"
+          },
+          {
+            "text": "Registros de decisión 16 y 17: identificadores sin colisión y ninguna afirmación sin registro de cambio",
+            "status": "done"
+          },
+          {
+            "text": "Esquemas de capacidades, afirmaciones, anclas y registros de cambio",
+            "status": "done"
+          },
+          {
+            "text": "Ficheros que se escriben siempre igual, byte a byte",
+            "status": "done"
+          },
+          {
+            "text": "El almacén de directorio",
+            "status": "done"
+          },
+          {
+            "text": "Comandos: `init`, `capability add`, `claim add`, `show`, `render`, `lint`",
+            "status": "planned"
+          },
+          {
+            "text": "La vista de producto y la vista técnica de una capacidad",
+            "status": "done"
+          },
+          {
+            "text": "Un almacén de ejemplo para la aplicación de ejemplo, regenerado y comparado en la CI",
+            "status": "planned"
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "title": "Anclas y comprobación",
+        "status": "planned",
+        "goal": "Romper una función y ver qué frase de la documentación queda en duda."
+      },
+      {
+        "n": 3,
+        "title": "Ciclo del cambio",
+        "status": "planned",
+        "goal": "Registrar un cambio, aplicarlo a los documentos, confirmarlo y seguir cualquier afirmación hasta su origen."
+      },
+      {
+        "n": 4,
+        "title": "Agentes: servidor MCP y skill",
+        "status": "planned",
+        "goal": "El mismo cambio hecho con dos agentes de código distintos deja el mismo registro.",
+        "version": "0.1 en npm"
+      },
+      {
+        "n": 5,
+        "title": "Capa derivada y arranque",
+        "status": "planned",
+        "goal": "Apuntar la herramienta a un repositorio que ya existe y obtener un primer mapa de sus capacidades."
+      },
+      {
+        "n": 6,
+        "title": "Redactor y juez",
+        "status": "planned",
+        "goal": "Un cambio que no dejó registro recibe una propuesta redactada, con sus fuentes.",
+        "version": "0.2"
+      },
+      {
+        "n": 7,
+        "title": "Perfiles y modo sin huella",
+        "status": "planned",
+        "goal": "El ciclo completo para equipos que no pueden añadir nada a su repositorio ni a sus pipelines."
+      },
+      {
+        "n": 8,
+        "title": "Almacén en Confluence",
+        "status": "planned",
+        "goal": "Confirmar una afirmación y verla en Confluence.",
+        "version": "0.3"
+      },
+      {
+        "n": 9,
+        "title": "Publicación",
+        "status": "planned",
+        "goal": "Documentación, métricas reales y una demo de diez minutos para un equipo.",
+        "version": "1.0"
+      }
+    ]
+  }
+}
+</script>
+
+<script>
+(function () {
+  var all = JSON.parse(document.getElementById('progress-data').textContent);
+  var UI = {
+    en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (d, n) { return d + ' of ' + n + ' milestones done'; },
+          updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
+          what: 'What ContextDoc is', milestones: 'Milestones', msHint: 'Each one ends with something that can be shown working.', ms: 'Milestone', version: 'version',
+          built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
+          foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
+    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', count: function (d, n) { return d + ' de ' + n + ' hitos terminados'; },
+          updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
+          what: 'Qué es ContextDoc', milestones: 'Hitos', msHint: 'Cada uno termina con algo que se puede enseñar funcionando.', ms: 'Hito', version: 'versión',
+          built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
+          foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
+  };
+  function pickLang() {
+    var q = /[?&]lang=(en|es)\b/.exec(location.search);
+    if (q) return q[1];
+    try { var s = localStorage.getItem('contextdoc-lang'); if (s === 'en' || s === 'es') return s; } catch (e) {}
+    return /^es\b/i.test(navigator.language || '') ? 'es' : 'en';
+  }
+  var lang = pickLang(), data, L;
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) rich(e, text);
+    return e;
+  }
+  // Text between backticks is shown as code. Nothing in the data is treated as HTML.
+  function rich(parent, text) {
+    String(text).split('`').forEach(function (part, i) {
+      if (i % 2) { var c = document.createElement('code'); c.textContent = part; parent.appendChild(c); }
+      else parent.appendChild(document.createTextNode(part));
+    });
+  }
+  function list(items, cls) {
+    var ul = el('ul', cls);
+    items.forEach(function (t) { ul.appendChild(el('li', '', t)); });
+    return ul;
+  }
+  function date(iso) {
+    var d = new Date(iso + 'T00:00:00');
+    return d.toLocaleDateString(L.locale, { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function render() {
+  data = all[lang]; L = UI[lang];
+  document.documentElement.lang = lang;
+  var app = document.getElementById('app');
+  app.textContent = '';
+  var sw = el('nav', 'lang');
+  ['en', 'es'].forEach(function (code) {
+    var b = el('button', code === lang ? 'on' : '', code === 'en' ? 'English' : 'Español');
+    b.type = 'button'; b.setAttribute('aria-pressed', String(code === lang));
+    b.onclick = function () { lang = code; try { localStorage.setItem('contextdoc-lang', code); } catch (e) {} render(); };
+    sw.appendChild(b);
+  });
+  app.appendChild(sw);
+  var ms = data.milestones;
+  var doneCount = ms.filter(function (m) { return m.status === 'done'; }).length;
+
+  app.appendChild(el('h1', '', 'ContextDoc'));
+  app.appendChild(el('p', 'lead', data.tagline));
+  app.appendChild(el('p', '', data.state));
+  var bar = el('div', 'bar');
+  ms.forEach(function (m) { var s = el('span', m.status); s.title = L.ms + ' ' + m.n + ': ' + m.title; bar.appendChild(s); });
+  app.appendChild(bar);
+  app.appendChild(el('p', 'meta', L.count(doneCount, ms.length) + ' · ' + L.updated + ' ' + date(all.updated)));
+
+  app.appendChild(el('h2', '', L.works));
+  app.appendChild(el('p', 'hint', L.worksHint));
+  var cols = el('div', 'cols');
+  var works = el('div', 'card'); works.appendChild(el('h3', '', L.yes));
+  var wl = el('ul');
+  data.today.works.forEach(function (w) {
+    var li = el('li', '', w.text);
+    if (w.try) { var t = el('span', 'try'); t.appendChild(document.createTextNode(L.see)); rich(t, '`' + w.try + '`'); li.appendChild(t); }
+    wl.appendChild(li);
+  });
+  works.appendChild(wl);
+  var not = el('div', 'card'); not.appendChild(el('h3', '', L.no)); not.appendChild(list(data.today.notYet));
+  cols.appendChild(works); cols.appendChild(not); app.appendChild(cols);
+
+  app.appendChild(el('h2', '', L.what));
+  app.appendChild(el('p', '', data.explain.problem));
+  app.appendChild(el('p', '', data.explain.idea));
+  var steps = el('ol', 'steps');
+  data.explain.steps.forEach(function (s) { var li = el('li'); li.appendChild(el('b', '', s.title)); li.appendChild(el('span', '', s.text)); steps.appendChild(li); });
+  app.appendChild(steps);
+  var dl = el('dl');
+  data.explain.words.forEach(function (w) { dl.appendChild(el('dt', '', w.term)); dl.appendChild(el('dd', '', w.meaning)); });
+  app.appendChild(dl);
+
+  app.appendChild(el('h2', '', L.milestones));
+  app.appendChild(el('p', 'hint', L.msHint));
+  var tl = el('div', 'timeline');
+  ms.forEach(function (m) {
+    var box = el('section', 'ms ' + m.status);
+    var head = el('header');
+    head.appendChild(el('h3', '', m.n + '. ' + m.title));
+    head.appendChild(el('span', 'pill ' + m.status, L[m.status]));
+    if (m.date) head.appendChild(el('span', 'when', date(m.date)));
+    if (m.version) head.appendChild(el('span', 'when', L.version + ' ' + m.version));
+    box.appendChild(head);
+    box.appendChild(el('p', 'goal', m.goal));
+    if (m.status !== 'planned') {
+      var card = el('div', 'card');
+      if (m.built) { card.appendChild(el('div', 'label', L.built)); card.appendChild(list(m.built)); }
+      if (m.why) { card.appendChild(el('div', 'label', L.why)); card.appendChild(el('p', '', m.why)); }
+      if (m.see) { card.appendChild(el('div', 'label', L.where)); card.appendChild(list(m.see)); }
+      if (m.tasks) {
+        card.appendChild(el('div', 'label', L.tasks));
+        var tasks = el('ul', 'tasks');
+        m.tasks.forEach(function (t) { tasks.appendChild(el('li', t.status, t.text)); });
+        card.appendChild(tasks);
+      }
+      box.appendChild(card);
+    }
+    tl.appendChild(box);
+  });
+  app.appendChild(tl);
+
+  var foot = el('footer');
+  rich(foot, L.foot);
+  app.appendChild(foot);
+  }
+  render();
+})();
+</script>
+</body>
+</html>

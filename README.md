@@ -6,6 +6,8 @@ ContextDoc is a local tool that keeps a verifiable record of what a product does
 
 Under construction: milestone 0 (repository setup). Nothing usable ships yet. The package will be published on npm as `contextdoc`, with the command `ctxdoc`.
 
+What works today and what each milestone built, in English and Spanish: [progress page](docs/progress.html) (open the file in a browser).
+
 ## Design
 
 - [Architecture overview](docs/architecture.md): layers, packages, data model and roadmap.
@@ -27,6 +29,7 @@ pnpm test
 | Path | Contents |
 |---|---|
 | `packages/core` | `@contextdoc/core`: model, routing, check and policy. Does no I/O. |
+| `packages/store-fs` | `@contextdoc/store-fs`: the store kept in a directory. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
 | `docs/` | Architecture and decision records. |
 

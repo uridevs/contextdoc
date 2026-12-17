@@ -24,3 +24,4 @@ export {
   type Store,
   type StoreKind,
 } from './ports/store.js';
+export { renderCapabilityViews, type RenderedView } from './views/render.js';
