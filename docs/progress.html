@@ -87,10 +87,10 @@
 <!-- Everything this page shows comes from the JSON below, once per language. To update the page, edit only this block, in both languages. -->
 <script type="application/json" id="progress-data">
 {
-  "updated": "2026-12-17",
+  "updated": "2026-12-18",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet: the foundations are in place and the first usable piece is being built.",
+    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -106,14 +106,26 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "The design is written down as 15 decision records, each with the options that were rejected and why.",
+          "text": "The design is written down as 17 decision records, each with the options that were rejected and why.",
           "try": "docs/adr/README.md"
+        },
+        {
+          "text": "The `ctxdoc` command line creates a store, adds capabilities and claims with their sources, shows them, writes the product and technical views and checks the store. It runs from a clone after `pnpm build`.",
+          "try": "node packages/cli/dist/bin.js --help"
+        },
+        {
+          "text": "Every claim enters through a change record that says who added it, when, from which source and at which commit.",
+          "try": "fixtures/sample-store/changes/"
+        },
+        {
+          "text": "A sample store for the sample app, written by the commands and compared byte for byte on every pull request.",
+          "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
       ],
       "notYet": [
-        "There is no `ctxdoc` command yet.",
+        "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "No documentation can be created, checked or shown yet."
+        "Claims are not tied to the code yet, so nothing is checked against it: that is the next milestone."
       ]
     },
     "explain": {
@@ -179,7 +191,8 @@
       {
         "n": 1,
         "title": "Model and store",
-        "status": "in-progress",
+        "status": "done",
+        "date": "2026-12-18",
         "goal": "A person can create a capability, add claims to it and read the two generated views.",
         "tasks": [
           {
@@ -214,6 +227,19 @@
             "text": "A sample store for the sample app, rebuilt and compared in CI",
             "status": "done"
           }
+        ],
+        "built": [
+          "Schemas for every document, with problems named by field, and files written the same way every time, byte for byte.",
+          "A store kept as plain files in the repository, with writes that never leave a half-written file.",
+          "Six commands: `init`, `capability add`, `claim add`, `show`, `render` and `lint`.",
+          "A product view and a technical view of each capability, generated from its claims.",
+          "A sample store for the sample app, checked byte for byte on every pull request."
+        ],
+        "why": "Everything that comes next (tying claims to code, checking them, confirming them) works on these files. They had to be readable in a diff and stable to the byte, so git can merge them and a change in a file always means a change in what the team knows.",
+        "see": [
+          "Pull requests #2 to #5, merged into `main`",
+          "`pnpm test` runs 297 tests",
+          "`fixtures/sample-store/`"
         ]
       },
       {
@@ -272,7 +298,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar: la base está puesta y se está construyendo la primera pieza utilizable.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -288,14 +314,26 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "El diseño está escrito en 15 registros de decisión, cada uno con las opciones descartadas y el motivo.",
+          "text": "El diseño está escrito en 17 registros de decisión, cada uno con las opciones descartadas y el motivo.",
           "try": "docs/adr/README.md"
+        },
+        {
+          "text": "La línea de comandos `ctxdoc` crea un almacén, añade capacidades y afirmaciones con sus fuentes, las muestra, escribe la vista de producto y la técnica y comprueba el almacén. Funciona desde un clon después de `pnpm build`.",
+          "try": "node packages/cli/dist/bin.js --help"
+        },
+        {
+          "text": "Cada afirmación entra mediante un registro de cambio que dice quién la añadió, cuándo, de qué fuente y en qué commit.",
+          "try": "fixtures/sample-store/changes/"
+        },
+        {
+          "text": "Un almacén de ejemplo para la aplicación de ejemplo, escrito por los comandos y comparado byte a byte en cada pull request.",
+          "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
       ],
       "notYet": [
-        "Todavía no existe el comando `ctxdoc`.",
+        "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "Aún no se puede crear, comprobar ni mostrar documentación."
+        "Las afirmaciones aún no están ligadas al código, así que nada se comprueba contra él: es el siguiente hito."
       ]
     },
     "explain": {
@@ -361,7 +399,8 @@
       {
         "n": 1,
         "title": "Modelo y almacén",
-        "status": "in-progress",
+        "status": "done",
+        "date": "2026-12-18",
         "goal": "Una persona puede crear una capacidad, añadirle afirmaciones y leer las dos vistas generadas.",
         "tasks": [
           {
@@ -396,6 +435,19 @@
             "text": "Un almacén de ejemplo para la aplicación de ejemplo, regenerado y comparado en la CI",
             "status": "done"
           }
+        ],
+        "built": [
+          "Esquemas para cada documento, con los problemas nombrados por campo, y ficheros que se escriben siempre igual, byte a byte.",
+          "Un almacén guardado como ficheros normales en el repositorio, con escrituras que nunca dejan un fichero a medias.",
+          "Seis comandos: `init`, `capability add`, `claim add`, `show`, `render` y `lint`.",
+          "Una vista de producto y una vista técnica de cada capacidad, generadas a partir de sus afirmaciones.",
+          "Un almacén de ejemplo para la aplicación de ejemplo, comprobado byte a byte en cada pull request."
+        ],
+        "why": "Todo lo que viene después (ligar las afirmaciones al código, comprobarlas, confirmarlas) trabaja sobre estos ficheros. Tenían que leerse bien en un diff y ser estables hasta el último byte, para que git pueda fusionarlos y un cambio en un fichero signifique siempre un cambio en lo que sabe el equipo.",
+        "see": [
+          "Pull requests n.º 2 a 5, fusionadas en `main`",
+          "`pnpm test` ejecuta 297 tests",
+          "`fixtures/sample-store/`"
         ]
       },
       {

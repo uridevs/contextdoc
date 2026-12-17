@@ -193,7 +193,13 @@ describe('the progress page rules', () => {
   });
 
   it('refuses two milestones in progress, and a done one after one that is not done', () => {
-    const problems = progressProblems(broken((d) => (milestone(d.en, 2)['status'] = 'in-progress')));
+    // Two milestones are set in progress, so the case holds whatever the page says today.
+    const problems = progressProblems(
+      broken((d) => {
+        milestone(d.en, 2)['status'] = 'in-progress';
+        milestone(d.en, 3)['status'] = 'in-progress';
+      }),
+    );
     expect(problems).toContain('en: at most one milestone is in-progress');
 
     const out = progressProblems(broken((d) => (milestone(d.en, 3)['status'] = 'done')));
