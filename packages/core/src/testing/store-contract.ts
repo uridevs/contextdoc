@@ -45,7 +45,29 @@ const idFor: Record<StoreKind, string> = {
 
 const text = 'contextdoc: 1\ntitle: "Précis — ünïcode, 日本語"\n';
 
-const unsafeIds = ['', '.', '..', '../x', 'x/../y', 'a/b', 'a\\b', '/abs', 'C:x', '.hidden', 'x..y'];
+const unsafeIds = [
+  '',
+  '.',
+  '..',
+  '../x',
+  'x/../y',
+  'a/b',
+  'a\\b',
+  '/abs',
+  'C:x',
+  '.hidden',
+  'x..y',
+  // Windows device names: a file named after one can reach the device instead.
+  'CON',
+  'nul',
+  'Aux',
+  'prn',
+  'COM1',
+  'lpt9',
+  'con.product',
+  // Longer than any file system keeps once the folder and extension are added.
+  'a'.repeat(129),
+];
 
 export const storeContract: readonly StoreContractCase[] = [
   {
@@ -121,6 +143,14 @@ export const storeContract: readonly StoreContractCase[] = [
         await refuses(() => store.read('view', id), `read(view, ${JSON.stringify(id)})`);
       }
       same(await store.list('capability'), [], 'list(capability) after refused writes');
+    },
+  },
+  {
+    name: 'accepts an id of 128 characters',
+    async run(store) {
+      const id = 'a'.repeat(128);
+      await store.write('view', id, 'x\n');
+      same(await store.read('view', id), 'x\n', 'read(view) of a 128-character id');
     },
   },
   {

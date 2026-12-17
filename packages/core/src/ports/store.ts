@@ -18,18 +18,26 @@ export interface Store {
 }
 
 // An id names a file, so it can never leave the store: no separators, no "..",
-// no drive letters and no leading dot.
+// no drive letters, no leading dot, no Windows device name (CON, NUL, COM1...) whatever
+// follows its first dot, and no more than 128 characters.
 const storeIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const deviceNamePattern = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
+const MAX_STORE_ID_LENGTH = 128;
 
 export class InvalidStoreIdError extends Error {
   constructor(kind: StoreKind, id: string) {
-    super(`invalid ${kind} id ${JSON.stringify(id)}: use letters, digits, ".", "_" and "-", and no ".."`);
+    super(`invalid ${kind} id ${JSON.stringify(id)}: use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name`);
     this.name = 'InvalidStoreIdError';
   }
 }
 
 export function assertStoreId(kind: StoreKind, id: string): void {
-  const valid = storeIdPattern.test(id) && !id.includes('..') && (kind !== 'settings' || id === SETTINGS_ID);
+  const valid =
+    id.length <= MAX_STORE_ID_LENGTH &&
+    storeIdPattern.test(id) &&
+    !id.includes('..') &&
+    !deviceNamePattern.test(id) &&
+    (kind !== 'settings' || id === SETTINGS_ID);
   if (!valid) {
     throw new InvalidStoreIdError(kind, id);
   }
