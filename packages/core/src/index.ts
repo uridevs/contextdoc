@@ -13,15 +13,21 @@ export type {
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
 export { timestampOf, type Clock } from './ports/clock.js';
-export type { IdPrefix, IdSource } from './ports/id-source.js';
+export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';
 export { createMemoryStore } from './ports/memory-store.js';
 export {
   InvalidStoreIdError,
   SETTINGS_ID,
   assertStoreId,
+  documentPath,
+  storeLayout,
   sortIds,
   storeKinds,
   type Store,
   type StoreKind,
 } from './ports/store.js';
 export { renderCapabilityViews, type RenderedView } from './views/render.js';
+export { CommandError } from './use-cases/command-error.js';
+export { addCapability, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
+export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
+export { lintStore, type LintProblem } from './use-cases/lint.js';
