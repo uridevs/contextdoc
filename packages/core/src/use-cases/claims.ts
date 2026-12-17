@@ -1,0 +1,86 @@
+import type { Actor, ChangeRecord, Claim, SourceRef } from '../model/schemas.js';
+import { serializeDocument } from '../model/serialize.js';
+import { validateModel } from '../model/validate.js';
+import { timestampOf, type Clock } from '../ports/clock.js';
+import type { IdSource } from '../ports/id-source.js';
+import type { Store } from '../ports/store.js';
+import { readCapability } from './capabilities.js';
+import { CommandError } from './command-error.js';
+
+export interface ClaimContext {
+  store: Store;
+  clock: Clock;
+  ids: IdSource;
+}
+
+export interface AddClaimInput {
+  capability: string;
+  kind: Claim['kind'];
+  audience: Claim['audience'];
+  text: string;
+  sources: SourceRef[];
+  alternatives: string[];
+  actor: Actor;
+  atCommit: string;
+}
+
+// ADR-0017: a claim typed by a person still enters through a change record, of origin
+// manual, applied at once. The record is written first: if the second write fails, lint
+// finds a record without its claim instead of a claim without its record.
+export async function addClaim(
+  context: ClaimContext,
+  input: AddClaimInput,
+): Promise<{ claim: Claim; changeRecord: ChangeRecord }> {
+  if (input.sources.length === 0) {
+    throw new CommandError('a claim needs at least one source');
+  }
+  if (input.alternatives.length > 0 && input.kind !== 'decision') {
+    throw new CommandError('alternatives are accepted only for a decision');
+  }
+  const capability = await readCapability(context.store, input.capability);
+
+  const changeId = context.ids.next('chg');
+  const recordedAt = timestampOf(context.clock);
+  const checkedClaim = validateModel('claim', {
+    id: context.ids.next('clm'),
+    kind: input.kind,
+    audience: input.audience,
+    text: input.text,
+    ...(input.alternatives.length > 0 ? { alternatives: input.alternatives } : {}),
+    status: 'inferred',
+    anchors: [],
+    sources: input.sources,
+    provenance: { recordedBy: input.actor, recordedAt, changeId, atCommit: input.atCommit },
+  });
+  if (!checkedClaim.ok) {
+    throw new CommandError('the claim is not valid', checkedClaim.problems);
+  }
+  const claim = checkedClaim.value;
+
+  const changeRecord: ChangeRecord = {
+    contextdoc: 1,
+    id: changeId,
+    origin: 'manual',
+    actor: input.actor,
+    intent: `Add ${article(claim.kind)} ${claim.kind} to ${capability.id} by hand.`,
+    decisions: [],
+    rules: [],
+    refs: { commits: [] },
+    files: [],
+    delta: [{ op: 'add', claim }],
+    status: 'applied',
+  };
+
+  // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
+  await context.store.write('change', `${recordedAt.slice(0, 10)}-${changeId}`, serializeDocument('changeRecord', changeRecord));
+  await context.store.write(
+    'capability',
+    capability.id,
+    serializeDocument('capability', { ...capability, claims: [...capability.claims, claim] }),
+  );
+  return { claim, changeRecord };
+}
+
+function article(word: string): string {
+  return /^[aeiou]/.test(word) ? 'an' : 'a';
+}

@@ -5,6 +5,20 @@ export type StoreKind = 'settings' | 'capability' | 'change' | 'view';
 
 export const storeKinds: readonly StoreKind[] = ['settings', 'capability', 'change', 'view'];
 
+// Where each kind lives in a store, as in the layout of docs/architecture.md.
+export const storeLayout: Readonly<Record<StoreKind, { folder: string; extension: string }>> = {
+  settings: { folder: '', extension: '.yaml' },
+  capability: { folder: 'capabilities', extension: '.yaml' },
+  change: { folder: 'changes', extension: '.yaml' },
+  view: { folder: 'views', extension: '.md' },
+};
+
+/** The path of a document inside its store, with forward slashes: capabilities/order-pricing.yaml. */
+export function documentPath(kind: StoreKind, id: string): string {
+  const { folder, extension } = storeLayout[kind];
+  return folder === '' ? `${id}${extension}` : `${folder}/${id}${extension}`;
+}
+
 // The settings kind holds one document, contextdoc.yaml.
 export const SETTINGS_ID = 'contextdoc';
 

@@ -1,16 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assertStoreId, sortIds, type Store, type StoreKind } from '@contextdoc/core';
+import { assertStoreId, documentPath, sortIds, storeLayout, type Store, type StoreKind } from '@contextdoc/core';
 
-// The layout of docs/architecture.md:
+// The layout of docs/architecture.md, kept in the core:
 //   <store>/contextdoc.yaml, capabilities/<id>.yaml, changes/<id>.yaml, views/<id>.md
-const layout: Record<StoreKind, { folder: string; extension: string }> = {
-  settings: { folder: '', extension: '.yaml' },
-  capability: { folder: 'capabilities', extension: '.yaml' },
-  change: { folder: 'changes', extension: '.yaml' },
-  view: { folder: 'views', extension: '.md' },
-};
+const layout = storeLayout;
 
 /** The file operation a test can replace, to interrupt a write. */
 export interface FileOperations {
@@ -26,7 +21,7 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
 
   function pathOf(kind: StoreKind, id: string): string {
     assertStoreId(kind, id);
-    return join(folderOf(kind), `${id}${layout[kind].extension}`);
+    return join(root, ...documentPath(kind, id).split('/'));
   }
 
   return {
