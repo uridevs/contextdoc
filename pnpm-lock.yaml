@@ -185,12 +185,18 @@ importers:
 
   .:
     devDependencies:
+      '@contextdoc/core':
+        specifier: workspace:*
+        version: link:packages/core
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.16.0)
       '@types/node':
         specifier: 22.20.7
         version: 22.20.7
+      contextdoc:
+        specifier: workspace:*
+        version: link:packages/cli
       eslint:
         specifier: 10.16.0
         version: 10.16.0
@@ -208,6 +214,18 @@ importers:
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(yaml@2.9.1))
 
   fixtures/sample-app: {}
+
+  packages/cli:
+    dependencies:
+      '@contextdoc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@contextdoc/store-fs':
+        specifier: workspace:*
+        version: link:../store-fs
+      commander:
+        specifier: 15.1.0
+        version: 15.1.0
 
   packages/core:
     dependencies:
@@ -546,6 +564,10 @@ packages:
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
+
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
+    engines: {node: '>=22.12.0'}
 
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
@@ -1323,6 +1345,8 @@ snapshots:
       qified: 0.10.1
 
   chai@6.3.0: {}
+
+  commander@15.1.0: {}
 
   cross-spawn@7.1.2:
     dependencies:

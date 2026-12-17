@@ -1,0 +1,521 @@
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { encodeId } from '@contextdoc/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
+
+const atCommit = '0123456789abcdef0123456789abcdef01234567';
+
+let workspace: string;
+
+beforeEach(async () => {
+  // realpath: on macOS the temporary folder is reached through a symlink.
+  workspace = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-cli-')));
+});
+
+afterEach(async () => {
+  await rm(workspace, { recursive: true, force: true });
+});
+
+interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+interface RunOptions {
+  cwd?: string;
+  env?: Record<string, string>;
+  git?: Partial<Record<string, string>> & { head?: string | undefined };
+}
+
+const defaultGit = { 'user.name': 'Ada Lovelace', 'user.email': 'ada@example.com', head: atCommit };
+
+async function run(args: string[], options: RunOptions = {}): Promise<Run> {
+  let stdout = '';
+  let stderr = '';
+  let counter = 0;
+  const git: Partial<Record<string, string>> = { ...defaultGit, ...options.git };
+  const gitReader: GitReader = {
+    config: (key) => Promise.resolve(git[key]),
+    head: () => Promise.resolve(git.head),
+  };
+  const environment: CliEnvironment = {
+    cwd: options.cwd ?? workspace,
+    env: options.env ?? {},
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
+    clock: { now: () => new Date('2026-12-17T10:00:00Z') },
+    ids: {
+      next(prefix) {
+        counter += 1;
+        return encodeId(prefix, [0, 0, 0, 0, counter]);
+      },
+    },
+    git: gitReader,
+  };
+  const code = await runCli(args, environment);
+  return { code, stdout, stderr };
+}
+
+const store = (...parts: string[]): string => join(workspace, '.contextdoc', ...parts);
+
+async function initWithCapability(): Promise<void> {
+  expect((await run(['init'])).code).toBe(0);
+  const added = await run([
+    'capability',
+    'add',
+    'order-pricing',
+    '--title',
+    'Order pricing',
+    '--summary',
+    'How the price of an order is computed.',
+    '--owner',
+    'zoe@example.com',
+    '--owner',
+    'ada@example.com',
+    '--path',
+    'src/pricing.ts',
+  ]);
+  expect(added).toEqual({ code: 0, stdout: 'Created capabilities/order-pricing.yaml\n', stderr: '' });
+}
+
+const bulkRule = [
+  'claim',
+  'add',
+  'order-pricing',
+  '--kind',
+  'rule',
+  '--audience',
+  'both',
+  '--text',
+  'Five or more copies of one title get 10% off that title.',
+  '--source',
+  'ticket:SHOP-12',
+];
+
+describe('ctxdoc init', () => {
+  it('creates .contextdoc/ in the current directory with the format and the project name', async () => {
+    const result = await run(['init']);
+
+    expect(result).toEqual({ code: 0, stdout: 'Created a ContextDoc store in .contextdoc\n', stderr: '' });
+    expect(await readFile(store('contextdoc.yaml'), 'utf8')).toBe(`contextdoc: 1\nproject: ${basename(workspace)}\n`);
+  });
+
+  it('creates the store where --store says', async () => {
+    const result = await run(['init', '--store', 'docs/store']);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe('Created a ContextDoc store in docs/store\n');
+    expect(await readFile(join(workspace, 'docs', 'store', 'contextdoc.yaml'), 'utf8')).toContain('contextdoc: 1\n');
+  });
+
+  it('refuses to overwrite an existing store', async () => {
+    await run(['init']);
+    await writeFile(store('contextdoc.yaml'), 'contextdoc: 1\nproject: kept\n');
+    const result = await run(['init']);
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: a ContextDoc store already exists here (contextdoc.yaml)\n',
+    });
+    expect(await readFile(store('contextdoc.yaml'), 'utf8')).toBe('contextdoc: 1\nproject: kept\n');
+  });
+});
+
+describe('finding the store', () => {
+  it('walks up from the current directory to the nearest .contextdoc/', async () => {
+    await initWithCapability();
+    const nested = join(workspace, 'src', 'deep');
+    await mkdir(nested, { recursive: true });
+
+    expect((await run(['show'], { cwd: nested })).stdout).toBe('order-pricing: Order pricing (no claims)\n');
+  });
+
+  it('takes CONTEXTDOC_STORE before walking up, and --store before both', async () => {
+    await initWithCapability();
+    await run(['init', '--store', 'other']);
+    await run(['init', '--store', 'third']);
+    await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.', '--store', 'third']);
+
+    const fromEnv = await run(['show'], { env: { CONTEXTDOC_STORE: join(workspace, 'other') } });
+    expect(fromEnv).toEqual({ code: 0, stdout: 'No capabilities yet.\n', stderr: '' });
+
+    const fromFlag = await run(['show', '--store', 'third'], { env: { CONTEXTDOC_STORE: join(workspace, 'other') } });
+    expect(fromFlag.stdout).toBe('billing: Billing (no claims)\n');
+  });
+
+  it('exits 2 and says how to create a store when none is found', async () => {
+    const result = await run(['show']);
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe(
+      'ctxdoc: no ContextDoc store found. Create one with "ctxdoc init", or name one with --store <dir> or CONTEXTDOC_STORE.\n',
+    );
+  });
+
+  it('exits 2 when --store names a folder that is not a store', async () => {
+    const result = await run(['show', '--store', 'nowhere']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe('ctxdoc: nowhere is not a ContextDoc store: it has no contextdoc.yaml\n');
+  });
+});
+
+describe('ctxdoc capability add', () => {
+  it('writes the capability, owners and paths sorted', async () => {
+    await initWithCapability();
+
+    expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toBe(
+      [
+        'contextdoc: 1',
+        'id: order-pricing',
+        'title: Order pricing',
+        'summary: How the price of an order is computed.',
+        'owners:',
+        '  - ada@example.com',
+        '  - zoe@example.com',
+        'paths:',
+        '  - src/pricing.ts',
+        'claims: []',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('refuses an id that exists', async () => {
+    await initWithCapability();
+    const result = await run(['capability', 'add', 'order-pricing', '--title', 'T', '--summary', 'S.']);
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: capability order-pricing already exists (capabilities/order-pricing.yaml)\n',
+    });
+  });
+
+  it('refuses an id that is not a kebab-case slug, with the problem', async () => {
+    await initWithCapability();
+    const result = await run(['capability', 'add', '../escape', '--title', 'T', '--summary', 'S.']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      'ctxdoc: the capability is not valid\n  id: must be a kebab-case slug of at most 64 characters\n',
+    );
+    expect(await readdir(store('capabilities'))).toEqual(['order-pricing.yaml']);
+  });
+
+  it('requires --title and --summary', async () => {
+    await initWithCapability();
+    const result = await run(['capability', 'add', 'billing', '--title', 'Billing']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("required option '--summary <summary>' not specified");
+  });
+});
+
+describe('ctxdoc claim add', () => {
+  it('writes a manual change record and adds the claim, inferred, with its provenance', async () => {
+    await initWithCapability();
+    const result = await run(bulkRule);
+
+    expect(result).toEqual({
+      code: 0,
+      stdout: 'Added claim clm-00000002 to capabilities/order-pricing.yaml through changes/2026-12-17-chg-00000001.yaml\n',
+      stderr: '',
+    });
+    const change = await readFile(store('changes', '2026-12-17-chg-00000001.yaml'), 'utf8');
+    expect(change).toContain('origin: manual\n');
+    expect(change).toContain('status: applied\n');
+    expect(change).toContain('delta:\n  - op: add\n    claim:\n      id: clm-00000002\n');
+    const capability = await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8');
+    expect(capability).toContain(
+      [
+        'claims:',
+        '  - id: clm-00000002',
+        '    kind: rule',
+        '    audience: both',
+        '    text: Five or more copies of one title get 10% off that title.',
+        '    status: inferred',
+        '    anchors: []',
+        '    sources:',
+        '      - type: ticket',
+        '        ref: SHOP-12',
+        '    provenance:',
+        '      recordedBy:',
+        '        type: human',
+        '        name: Ada Lovelace',
+        '        email: ada@example.com',
+        '      recordedAt: 2026-12-17T10:00:00Z',
+        '      changeId: chg-00000001',
+        `      atCommit: ${atCommit}`,
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('takes several sources, and a ref that holds a colon', async () => {
+    await initWithCapability();
+    const result = await run([...bulkRule, '--source', 'page:https://wiki.example.com/pricing']);
+
+    expect(result.code).toBe(0);
+    expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toContain(
+      '      - type: page\n        ref: https://wiki.example.com/pricing\n',
+    );
+  });
+
+  it('requires at least one --source', async () => {
+    await initWithCapability();
+    const result = await run(bulkRule.slice(0, -2));
+
+    expect(result).toEqual({ code: 2, stdout: '', stderr: 'ctxdoc: at least one --source <type>:<ref> is required\n' });
+    expect(await readdir(store())).not.toContain('changes');
+  });
+
+  it('refuses a --source without a type', async () => {
+    await initWithCapability();
+    const result = await run([...bulkRule.slice(0, -1), 'SHOP-12']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe('ctxdoc: --source must be <type>:<ref>, for example ticket:SHOP-12; got "SHOP-12"\n');
+  });
+
+  it('refuses an unknown source type, naming the field', async () => {
+    await initWithCapability();
+    const result = await run([...bulkRule.slice(0, -1), 'email:x']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      'ctxdoc: the claim is not valid\n  sources[0].type: Invalid option: expected one of "change"|"commit"|"pr"|"ticket"|"page"|"interview"\n',
+    );
+  });
+
+  it('accepts --alternative for a decision only', async () => {
+    await initWithCapability();
+    const decision = ['claim', 'add', 'order-pricing', '--kind', 'decision', '--audience', 'technical'];
+    const accepted = await run([
+      ...decision,
+      '--text',
+      'Tax after the discount.',
+      '--source',
+      'interview:Pricing call',
+      '--alternative',
+      'Tax first.',
+      '--alternative',
+      'No tax on discounted lines.',
+    ]);
+    expect(accepted.code).toBe(0);
+    expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toContain(
+      '    alternatives:\n      - Tax first.\n      - No tax on discounted lines.\n',
+    );
+
+    const refused = await run([...bulkRule, '--alternative', 'Something else.']);
+    expect(refused).toEqual({ code: 2, stdout: '', stderr: 'ctxdoc: --alternative is accepted only for --kind decision\n' });
+  });
+
+  it('refuses a capability that does not exist', async () => {
+    await initWithCapability();
+    const result = await run(['claim', 'add', 'billing', ...bulkRule.slice(3)]);
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: capability billing does not exist (capabilities/billing.yaml)\n',
+    });
+  });
+
+  it('takes the actor from CONTEXTDOC_ACTOR_NAME and CONTEXTDOC_ACTOR_EMAIL when they are set', async () => {
+    await initWithCapability();
+    await run(bulkRule, { env: { CONTEXTDOC_ACTOR_NAME: 'Grace Hopper', CONTEXTDOC_ACTOR_EMAIL: 'grace@example.com' } });
+
+    expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toContain(
+      '        name: Grace Hopper\n        email: grace@example.com\n',
+    );
+  });
+
+  it('records an actor without an email when git has none', async () => {
+    await initWithCapability();
+    await run(bulkRule, { git: { 'user.email': undefined } });
+    const capability = await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8');
+
+    expect(capability).toContain('        name: Ada Lovelace\n      recordedAt:');
+  });
+
+  it('exits 2 when there is no actor name', async () => {
+    await initWithCapability();
+    const result = await run(bulkRule, { git: { 'user.name': undefined } });
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME\n',
+    });
+    expect(await readdir(store())).not.toContain('changes');
+  });
+
+  it('exits 2 when the current commit cannot be read', async () => {
+    await initWithCapability();
+    const result = await run(bulkRule, { git: { head: undefined } });
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe(
+      'ctxdoc: cannot read the current commit: run ctxdoc inside a git repository that has at least one commit\n',
+    );
+  });
+});
+
+describe('ctxdoc show', () => {
+  it('lists the capabilities with their claim counts by status', async () => {
+    await initWithCapability();
+    await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.']);
+    await run(bulkRule);
+    await run([...bulkRule.slice(0, 8), 'Tax after the discount.', '--source', 'pr:7']);
+
+    expect(await run(['show'])).toEqual({
+      code: 0,
+      stdout: 'billing: Billing (no claims)\norder-pricing: Order pricing (2 claims: 2 inferred)\n',
+      stderr: '',
+    });
+  });
+
+  it('prints one capability with its claims', async () => {
+    await initWithCapability();
+    await run(bulkRule);
+
+    expect((await run(['show', 'order-pricing'])).stdout).toBe(
+      [
+        'order-pricing: Order pricing',
+        'How the price of an order is computed.',
+        'Owners: ada@example.com, zoe@example.com',
+        'Paths: src/pricing.ts',
+        'Claims:',
+        '- clm-00000002 [inferred] rule, both: Five or more copies of one title get 10% off that title.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('prints JSON with --json', async () => {
+    await initWithCapability();
+    await run(bulkRule);
+
+    const list = await run(['show', '--json']);
+    expect(JSON.parse(list.stdout)).toEqual([
+      {
+        id: 'order-pricing',
+        title: 'Order pricing',
+        claims: { proposed: 0, inferred: 1, confirmed: 0, 'in-doubt': 0, retired: 0 },
+      },
+    ]);
+    const one = await run(['show', 'order-pricing', '--json']);
+    expect(JSON.parse(one.stdout)).toMatchObject({ id: 'order-pricing', claims: [{ id: 'clm-00000002' }] });
+  });
+
+  it('exits 2 for a capability that does not exist', async () => {
+    await initWithCapability();
+
+    expect((await run(['show', 'billing'])).code).toBe(2);
+  });
+});
+
+describe('ctxdoc render', () => {
+  it('writes the two views of every capability, or of one', async () => {
+    await initWithCapability();
+    await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.']);
+    await run(bulkRule);
+
+    const one = await run(['render', 'order-pricing']);
+    expect(one).toEqual({
+      code: 0,
+      stdout: 'Wrote views/order-pricing.product.md\nWrote views/order-pricing.technical.md\n',
+      stderr: '',
+    });
+    expect(await readdir(store('views'))).toEqual(['order-pricing.product.md', 'order-pricing.technical.md']);
+    expect(await readFile(store('views', 'order-pricing.technical.md'), 'utf8')).toContain('ticket: SHOP-12');
+
+    const all = await run(['render']);
+    expect(all.stdout.split('\n').filter(Boolean)).toHaveLength(4);
+    expect(await readdir(store('views'))).toHaveLength(4);
+  });
+});
+
+describe('ctxdoc lint', () => {
+  it('exits 0 with nothing to say on a store the commands wrote', async () => {
+    await initWithCapability();
+    await run(bulkRule);
+
+    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('exits 1 and prints one problem per line as <file>: <problem>', async () => {
+    await initWithCapability();
+    await run(bulkRule);
+    await rm(store('changes'), { recursive: true });
+    await writeFile(store('capabilities', 'billing.yaml'), 'contextdoc: 1\nid: invoices\n');
+
+    expect(await run(['lint'])).toEqual({
+      code: 1,
+      stdout: [
+        'capabilities/billing.yaml: title: Invalid input: expected string, received undefined',
+        'capabilities/billing.yaml: summary: Invalid input: expected string, received undefined',
+        'capabilities/billing.yaml: owners: Invalid input: expected array, received undefined',
+        'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
+        'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+  });
+
+  it('prints the problems as JSON with --json', async () => {
+    await initWithCapability();
+    await writeFile(store('contextdoc.yaml'), 'contextdoc: 1\nproject: x\nowner: ada\n');
+    const result = await run(['lint', '--json']);
+
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stdout)).toEqual([{ file: 'contextdoc.yaml', problem: 'owner: unknown key' }]);
+  });
+});
+
+describe('exit codes and usage', () => {
+  it('exits 2 for an unknown command, an unknown option or a missing argument', async () => {
+    await initWithCapability();
+
+    expect((await run(['publish'])).code).toBe(2);
+    expect((await run(['show', '--yaml'])).code).toBe(2);
+    expect((await run(['capability', 'add'])).code).toBe(2);
+  });
+
+  it('has no command that confirms a claim', async () => {
+    await initWithCapability();
+    const result = await run(['claim', 'confirm', 'clm-00000002']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("unknown command 'confirm'");
+  });
+
+  it('prints help and exits 0 with --help', async () => {
+    const result = await run(['--help']);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Usage: ctxdoc');
+    for (const command of ['init', 'capability', 'claim', 'show', 'render', 'lint']) {
+      expect(result.stdout).toContain(command);
+    }
+  });
+
+  it('exits 2 and prints help when no command is given', async () => {
+    const result = await run([]);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('Usage: ctxdoc');
+  });
+});

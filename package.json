@@ -10,9 +10,12 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test": "vitest run",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "sample-store": "node scripts/sample-store.js"
   },
   "devDependencies": {
+    "@contextdoc/core": "workspace:*",
+    "contextdoc": "workspace:*",
     "@eslint/js": "10.0.1",
     "@types/node": "22.20.7",
     "eslint": "10.16.0",

@@ -39,3 +39,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: node packages/cli/dist/bin.js lint --store fixtures/sample-store
+      - name: Demo
+        shell: bash
+        run: bash scripts/demo.sh "$RUNNER_TEMP/ctxdoc-demo"

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The milestone 1 demo, run by CI after the build on every system and Node version:
+# init, capability add, three claims, render and lint, in a new git repository.
+# Usage: bash scripts/demo.sh <folder that does not exist yet>
+set -euo pipefail
+
+ctxdoc="$(cd "$(dirname "$0")/.." && pwd)/packages/cli/dist/bin.js"
+demo="$1"
+
+mkdir "$demo"
+cd "$demo"
+git init --quiet
+git -c user.name=Demo -c user.email=demo@example.com commit --quiet --allow-empty -m "Start the demo"
+export CONTEXTDOC_ACTOR_NAME="Demo Author"
+export CONTEXTDOC_ACTOR_EMAIL="demo@example.com"
+
+node "$ctxdoc" init
+node "$ctxdoc" capability add order-pricing --title "Order price" \
+  --summary "How the price of a book order is computed." --path src/pricing.ts
+node "$ctxdoc" claim add order-pricing --kind rule --audience both \
+  --text "Five or more copies of the same title get 10% off that title." --source ticket:SHOP-12
+node "$ctxdoc" claim add order-pricing --kind rule --audience both \
+  --text "The tax is applied after the discount." --source ticket:SHOP-13
+node "$ctxdoc" claim add order-pricing --kind rule --audience both \
+  --text "Amounts are rounded to the cent, half up." --source ticket:SHOP-14
+node "$ctxdoc" render
+node "$ctxdoc" lint
+node "$ctxdoc" show order-pricing
