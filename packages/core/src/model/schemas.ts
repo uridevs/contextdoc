@@ -1,0 +1,171 @@
+import * as z from 'zod';
+
+// The model of docs/architecture.md, as it stands in milestone 1. Behaviors and derived sections
+// arrive in milestone 5 as optional fields. Object keys are listed in the order files are written.
+
+export const FORMAT_VERSION = 1;
+
+// Lowercase Crockford base32: digits and letters without i, l, o and u (ADR-0016).
+const crockford = '[0-9a-hjkmnp-tv-z]{8}';
+const claimIdPattern = new RegExp(`^clm-${crockford}$`);
+const changeIdPattern = new RegExp(`^chg-${crockford}$`);
+const capabilityIdPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const commitPattern = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
+
+const text = z.string().min(1);
+
+export const claimId = z.string().regex(claimIdPattern, 'must be clm- and 8 characters of lowercase Crockford base32');
+export const changeId = z.string().regex(changeIdPattern, 'must be chg- and 8 characters of lowercase Crockford base32');
+// One message for every way an id can be wrong, so a person reads the rule and not a regex.
+export const capabilityId = z
+  .string()
+  .refine(
+    (id) => id.length <= 64 && capabilityIdPattern.test(id),
+    'must be a kebab-case slug of at most 64 characters',
+  );
+
+const timestamp = z.iso.datetime({
+  precision: 0,
+  error: 'must be an ISO 8601 time in UTC with seconds, like 2026-12-17T10:00:00Z',
+});
+
+const commit = z.string().regex(commitPattern, 'must be a full commit hash');
+
+// A path relative to the repository root, with forward slashes on every operating system.
+function isRepositoryPath(path: string): boolean {
+  return (
+    path.length > 0 &&
+    !path.includes('\\') &&
+    !path.startsWith('/') &&
+    !/^[A-Za-z]:/.test(path) &&
+    !path.split('/').includes('..')
+  );
+}
+
+const repositoryPathMessage = 'must be relative to the repository root and use forward slashes';
+const repositoryPath = z.string().refine(isRepositoryPath, repositoryPathMessage);
+
+// "<path>#<name>": only the path part follows the path rules; a test name may hold slashes.
+const repositoryTarget = z
+  .string()
+  .refine((target) => isRepositoryPath(target.split('#', 1)[0] ?? ''), repositoryPathMessage);
+
+export const actor = z
+  .strictObject({
+    type: z.enum(['human', 'agent']),
+    name: text,
+    email: text.exactOptional(),
+    model: text.exactOptional(),
+  })
+  .refine((value) => value.type === 'agent' || value.model === undefined, {
+    error: 'only an agent has a model',
+    path: ['model'],
+  });
+
+export const sourceRef = z.strictObject({
+  type: z.enum(['change', 'commit', 'pr', 'ticket', 'page', 'interview']),
+  ref: text,
+  note: text.exactOptional(),
+});
+
+export const anchor = z.strictObject({
+  target: repositoryTarget,
+  mode: z.enum(['body', 'signature', 'file']),
+  fingerprint: text,
+  lang: text,
+});
+
+export const testRef = z.strictObject({
+  target: repositoryTarget,
+  fingerprint: text,
+  strength: z.enum(['none', 'runs-only', 'asserts-with-fakes', 'asserts-real']).exactOptional(),
+  strengthSource: z.enum(['person', 'import', 'probe']).exactOptional(),
+});
+
+const provenance = z
+  .strictObject({
+    recordedBy: actor,
+    recordedAt: timestamp,
+    changeId,
+    confirmedBy: actor.exactOptional(),
+    confirmedAt: timestamp.exactOptional(),
+    atCommit: commit,
+  })
+  .refine((value) => value.confirmedBy === undefined || value.confirmedBy.type === 'human', {
+    error: 'only a person confirms a claim',
+    path: ['confirmedBy'],
+  });
+
+export const claim = z
+  .strictObject({
+    id: claimId,
+    kind: z.enum(['purpose', 'rule', 'edge-case', 'decision', 'constraint']),
+    audience: z.enum(['product', 'technical', 'both']),
+    text,
+    alternatives: z.array(text).exactOptional(),
+    status: z.enum(['proposed', 'inferred', 'confirmed', 'in-doubt', 'retired']),
+    anchors: z.array(anchor),
+    tests: z.array(testRef).exactOptional(),
+    sources: z.array(sourceRef),
+    provenance,
+  })
+  .refine((value) => value.kind === 'decision' || value.alternatives === undefined, {
+    error: 'only a decision has alternatives',
+    path: ['alternatives'],
+  })
+  .refine((value) => value.kind === 'rule' || value.kind === 'edge-case' || value.tests === undefined, {
+    error: 'only a rule or an edge case has tests',
+    path: ['tests'],
+  });
+
+const formatVersion = z.literal(FORMAT_VERSION);
+
+export const settings = z.strictObject({
+  contextdoc: formatVersion,
+  project: text,
+});
+
+export const capability = z.strictObject({
+  contextdoc: formatVersion,
+  id: capabilityId,
+  title: text,
+  summary: text,
+  owners: z.array(text),
+  paths: z.array(repositoryPath),
+  claims: z.array(claim),
+});
+
+// Milestone 1 has one delta operation. Milestone 3 adds the others.
+export const deltaOp = z.strictObject({
+  op: z.literal('add'),
+  claim,
+});
+
+export const changeRecord = z.strictObject({
+  contextdoc: formatVersion,
+  id: changeId,
+  origin: z.enum(['session', 'manual', 'inferred']),
+  actor,
+  intent: text,
+  decisions: z.array(z.strictObject({ what: text, why: text, alternatives: z.array(text) })),
+  rules: z.array(z.strictObject({ text, kind: z.enum(['rule', 'edge-case']) })),
+  refs: z.strictObject({
+    branch: text.exactOptional(),
+    commits: z.array(commit),
+    pr: text.exactOptional(),
+    ticket: text.exactOptional(),
+  }),
+  files: z.array(repositoryPath),
+  delta: z.array(deltaOp),
+  status: z.enum(['open', 'applied', 'discarded']),
+});
+
+export type Settings = z.infer<typeof settings>;
+export type Capability = z.infer<typeof capability>;
+export type Claim = z.infer<typeof claim>;
+export type Anchor = z.infer<typeof anchor>;
+export type TestRef = z.infer<typeof testRef>;
+export type SourceRef = z.infer<typeof sourceRef>;
+export type Actor = z.infer<typeof actor>;
+export type DeltaOp = z.infer<typeof deltaOp>;
+export type ChangeRecord = z.infer<typeof changeRecord>;
