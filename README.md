@@ -63,4 +63,10 @@ Every command but `init` finds the store through `--store <dir>`, then the `CONT
 
 ## License
 
-[MIT](LICENSE)
+ContextDoc is source available under the [Functional Source License, Version 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT).
+
+- The code is public. Anyone may use, copy and change it, also inside a company, for anything except offering a product or service that competes with ContextDoc.
+- Each version becomes available under the MIT license two years after it is released.
+- Commits published before this license was adopted, on 2026-12-18, were published under MIT and remain available under it.
+
+The full terms are in [`LICENSE`](LICENSE). The reasons are in [ADR-0018](docs/adr/0018-fsl-license.md).

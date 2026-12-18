@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "ContextDoc command line: ctxdoc.",
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "type": "module",
   "bin": {
     "ctxdoc": "./dist/bin.js"
