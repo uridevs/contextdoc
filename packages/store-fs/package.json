@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "ContextDoc store kept in a directory, usually .contextdoc/ in the repository.",
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "type": "module",
   "exports": {
     ".": {

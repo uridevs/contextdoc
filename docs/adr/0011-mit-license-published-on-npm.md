@@ -1,6 +1,6 @@
 # ADR-0011: MIT license, published on npm
 
-- Status: accepted
+- Status: superseded by ADR-0018
 - Date: 2026-12-10
 
 ## Context and problem statement

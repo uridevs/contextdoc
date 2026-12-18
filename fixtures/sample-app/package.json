@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Test bench for ContextDoc: a small library that places book orders.",
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -21,3 +21,4 @@ One record per decision, in the order they were taken. All were accepted on 2026
 | [0015](0015-interoperate-with-external-behavior-catalogs.md) | Interoperate with external behavior catalogs through importers |
 | [0016](0016-collision-free-ids-behind-a-port.md) | Collision-free ids behind a port |
 | [0017](0017-no-claim-without-a-change-record.md) | No claim without a change record |
+| [0018](0018-fsl-license.md) | Functional Source License instead of MIT |
