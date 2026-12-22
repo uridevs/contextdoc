@@ -27,6 +27,15 @@ Strengths follow `TestStrength` in [`docs/architecture.md`](../../docs/architect
 - `runs-only`: runs the code and checks nothing.
 - `none`: no test.
 
+## Known limits
+
+The sample app is a test bench, and its flaws are useful to it. These four are known and kept on purpose: they are not oversights, so do not fix them.
+
+- The customer notice has no timeout, and its retries have no backoff.
+- An error while the reservation is released can mask the `PaymentFailedError` that explains the failed charge.
+- Sharing one in-flight placement between two requests with the same order id, and the forget-on-failure that lets a failed id be placed again, are not tested.
+- Idempotency is by `orderId` only: a second request with the same id and other lines gets the first order.
+
 ## Run the tests
 
 From the repository root:
