@@ -35,7 +35,7 @@ export function validateModel<K extends ModelKind>(kind: K, data: unknown): Vali
 }
 
 // A file from a newer ContextDoc is refused before its fields are read: they may mean other things.
-function newerFormat(data: unknown): number | undefined {
+export function newerFormat(data: unknown): number | undefined {
   if (typeof data !== 'object' || data === null || !('contextdoc' in data)) {
     return undefined;
   }

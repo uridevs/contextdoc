@@ -45,7 +45,7 @@ node packages/cli/dist/bin.js lint
 | `ctxdoc claim add <capability> --kind <k> --audience <a> --text <t> --source <type>:<ref>... [--alternative <a>]...` | Adds a claim, through a change record of origin `manual`. `--alternative` is for `--kind decision` only. |
 | `ctxdoc show [<capability>] [--json]` | Lists the capabilities with their claim counts, or prints one with its claims. |
 | `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |
-| `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines. |
+| `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines; a YAML syntax error also names its line. A file with problems does not stop the checks across the other files. |
 
 Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim is `git config user.name` and `user.email`, or `CONTEXTDOC_ACTOR_NAME` and `CONTEXTDOC_ACTOR_EMAIL` when they are set. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
 

@@ -475,6 +475,23 @@ describe('ctxdoc lint', () => {
     });
   });
 
+  it('exits 1 and prints the file and the line of a YAML syntax error, and still checks the other files', async () => {
+    await initWithCapability();
+    await run(bulkRule);
+    await rm(store('changes'), { recursive: true });
+    await writeFile(store('capabilities', 'billing.yaml'), 'contextdoc: 1\nid: *missing\n');
+
+    expect(await run(['lint'])).toEqual({
+      code: 1,
+      stdout: [
+        'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+  });
+
   it('prints the problems as JSON with --json', async () => {
     await initWithCapability();
     await writeFile(store('contextdoc.yaml'), 'contextdoc: 1\nproject: x\nowner: ada\n');
