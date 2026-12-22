@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
 
 // The real git, read through the real environment, in a folder of its own.
@@ -30,6 +30,13 @@ function environmentWith(extra: Record<string, string>): Record<string, string |
     GIT_CEILING_DIRECTORIES: tmpdir(),
     ...extra,
   };
+}
+
+// An environment whose only folder on PATH is this one.
+function withPath(folder: string, extra: Record<string, string>): Record<string, string | undefined> {
+  // Windows spells the variable Path, so every spelling goes.
+  const others = Object.entries(environmentWith(extra)).filter(([name]) => name.toUpperCase() !== 'PATH');
+  return { ...Object.fromEntries(others), PATH: folder };
 }
 
 async function run(
@@ -68,7 +75,10 @@ describe('ctxdoc claim add, when git cannot be read', () => {
 
   it('says that the folder is not in a git repository', async () => {
     expect(await run(addRule)).toEqual(
-      refused('cannot read the current commit: this folder is not in a git repository'),
+      refused(
+        'cannot read the current commit: this folder is not in a git repository. ' +
+          'Run ctxdoc inside one that has at least one commit',
+      ),
     );
   });
 
@@ -76,22 +86,39 @@ describe('ctxdoc claim add, when git cannot be read', () => {
     git('init', '--quiet');
 
     expect(await run(addRule)).toEqual(
-      refused('cannot read the current commit: the git repository has no commits yet'),
+      refused(
+        'cannot read the current commit: the git repository has no commits yet. ' +
+          'Make the first commit, then run this again',
+      ),
     );
   });
 
   it('says that git was not found, also when it is the author that is asked for', async () => {
     const empty = join(workspace, 'empty');
     await mkdir(empty);
-    // Windows spells the variable Path, so every spelling goes.
-    const noGit = (extra: Record<string, string>): Record<string, string | undefined> => ({
-      ...Object.fromEntries(Object.entries(environmentWith(extra)).filter(([name]) => name.toUpperCase() !== 'PATH')),
-      PATH: empty,
-    });
     const notFound = refused('cannot read git: the git command was not found. Install git, or add it to PATH');
 
-    expect(await run(addRule, noGit(author))).toEqual(notFound);
-    expect(await run(addRule, noGit({}))).toEqual(notFound);
+    expect(await run(addRule, withPath(empty, author))).toEqual(notFound);
+    expect(await run(addRule, withPath(empty, {}))).toEqual(notFound);
+  });
+
+  it('says that git could not be started, also when it is the author that is asked for', async () => {
+    git('init', '--quiet');
+    const broken = join(workspace, 'broken');
+    await mkdir(broken);
+    // One byte is not a program. Windows looks for git.exe; the others find a git that is not executable.
+    for (const name of ['git', 'git.exe']) {
+      await writeFile(join(broken, name), 'x', { mode: 0o644 });
+    }
+
+    for (const env of [withPath(broken, author), withPath(broken, {})]) {
+      const result = await run(addRule, env);
+      expect(result.code).toBe(2);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toMatch(
+        /^ctxdoc: cannot read git: the git command could not be started \(spawn [^\n]+\)\. Check that git --version works, or install git again\n$/,
+      );
+    }
   });
 
   it('repeats what git says for any other reason', async () => {
@@ -101,7 +128,44 @@ describe('ctxdoc claim add, when git cannot be read', () => {
 
     expect(result.code).toBe(2);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toMatch(/^ctxdoc: cannot read the current commit: git says "fatal: bad config line 1 .*"\n$/);
+    expect(result.stderr).toMatch(
+      /^ctxdoc: cannot read the current commit: git says "fatal: bad config line 1 [^\n]*"\. Run git status here to see all of it, and correct that first\n$/,
+    );
+  });
+});
+
+describe('ctxdoc claim add, when git stops without a word', () => {
+  // A program that starts on every system and does what each case says: Node itself, under the name of git.
+  let folder: string;
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'contextdoc-fake-git-'));
+    await copyFile(process.execPath, join(folder, process.platform === 'win32' ? 'git.exe' : 'git'));
+  });
+
+  afterAll(async () => {
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['fails', 'process.exit(3)', /git ended with exit code 3 and said nothing/],
+    ['fails with the exit code 1', 'process.exit(1)', /git ended with exit code 1 and said nothing/],
+    // Windows has no signals: there, a killed program ends with exit code 1.
+    ['is killed', "process.kill(process.pid, 'SIGKILL')", /git (was stopped by SIGKILL|ended with exit code 1) and said nothing/],
+    ['succeeds', 'process.exit(0)', /git did not answer with a commit/],
+  ])('says so when git %s', async (_case, script, reason) => {
+    const preload = join(folder, 'preload.cjs');
+    await writeFile(preload, script);
+    const env = { ...withPath(folder, author), NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` };
+    const result = await run(addRule, env);
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(reason);
+    expect(result.stderr).toMatch(
+      /^ctxdoc: cannot read the current commit: [^\n]+\. Check that git --version works, or install git again\n$/,
+    );
+    expect(await readdir(join(workspace, '.contextdoc'))).not.toContain('changes');
   });
 });
 

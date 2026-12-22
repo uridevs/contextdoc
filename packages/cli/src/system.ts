@@ -21,6 +21,9 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
   };
 }
 
+// Every message about git says why, and then what to do next.
+const CHECK_GIT = 'Check that git --version works, or install git again';
+
 function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
   // LC_ALL: the reasons below are read from git's own messages, so they must be in English.
   const git = async (args: string[]): Promise<string> =>
@@ -37,34 +40,55 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       }
     },
     async head() {
+      let commit: string;
       try {
-        return await git(['rev-parse', '--verify', '--quiet', 'HEAD']);
+        // Without --quiet: a git that fails in silence must not pass for a repository with no commits.
+        commit = await git(['rev-parse', '--verify', 'HEAD']);
       } catch (error) {
-        // With --quiet, git exits 1 and says nothing when HEAD names no commit.
-        if (exitOf(error).code === 1) {
-          throw new CommandError('cannot read the current commit: the git repository has no commits yet');
-        }
         throw gitProblem('the current commit', error);
       }
+      if (!/^[0-9a-f]{40,64}$/.test(commit)) {
+        throw new CommandError(`cannot read the current commit: git did not answer with a commit. ${CHECK_GIT}`);
+      }
+      return commit;
     },
   };
 }
 
-// Why git could not answer, for the cases every git command shares.
-function gitProblem(what: string, error: unknown): unknown {
-  const { code, stderr } = exitOf(error);
+// Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
+function gitProblem(what: string, error: unknown): CommandError {
+  const { code, signal, stderr } = exitOf(error);
   if (code === 'ENOENT') {
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
   }
   if (stderr.includes('not a git repository')) {
-    return new CommandError(`cannot read ${what}: this folder is not in a git repository`);
+    return new CommandError(
+      `cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one that has at least one commit`,
+    );
+  }
+  if (stderr.includes('Needed a single revision')) {
+    return new CommandError(
+      `cannot read ${what}: the git repository has no commits yet. Make the first commit, then run this again`,
+    );
   }
   const [firstLine = ''] = stderr.trim().split(/\r?\n/);
-  return firstLine === '' ? error : new CommandError(`cannot read ${what}: git says "${firstLine}"`);
+  if (firstLine !== '') {
+    return new CommandError(
+      `cannot read ${what}: git says "${firstLine}". Run git status here to see all of it, and correct that first`,
+    );
+  }
+  if (typeof code === 'number') {
+    return new CommandError(`cannot read ${what}: git ended with exit code ${String(code)} and said nothing. ${CHECK_GIT}`);
+  }
+  if (typeof signal === 'string') {
+    return new CommandError(`cannot read ${what}: git was stopped by ${signal} and said nothing. ${CHECK_GIT}`);
+  }
+  const reason = error instanceof Error ? error.message : String(error);
+  return new CommandError(`cannot read git: the git command could not be started (${reason}). ${CHECK_GIT}`);
 }
 
-/** How a command ended: its exit code, or the system's code when it could not be started. */
-function exitOf(error: unknown): { code: unknown; stderr: string } {
-  const { code, stderr } = error as { code?: unknown; stderr?: unknown };
-  return { code, stderr: typeof stderr === 'string' ? stderr : '' };
+/** How a command ended: its exit code or the signal that stopped it, or the system's code when it could not be started. */
+function exitOf(error: unknown): { code: unknown; signal: unknown; stderr: string } {
+  const { code, signal, stderr } = error as { code?: unknown; signal?: unknown; stderr?: unknown };
+  return { code, signal, stderr: typeof stderr === 'string' ? stderr : '' };
 }
