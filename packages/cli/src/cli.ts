@@ -5,6 +5,7 @@ import {
   SETTINGS_ID,
   addCapability,
   addClaim,
+  assertCapabilityId,
   documentPath,
   initStore,
   lintStore,
@@ -112,6 +113,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         }
         const sources = options.source.map(parseSource);
         const store = await openStore();
+        // Before git is read, so that a wrong id is never reported as a problem of git.
+        assertCapabilityId(capabilityId);
         const actor = await currentActor(environment);
         const atCommit = await environment.git.head();
         const { claim: added, changeRecord } = await addClaim(

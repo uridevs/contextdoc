@@ -132,6 +132,18 @@ describe('ctxdoc claim add, when git cannot be read', () => {
       /^ctxdoc: cannot read the current commit: git says "fatal: bad config line 1 [^\n]*"\. Run git status here to see all of it, and correct that first\n$/,
     );
   });
+
+  it.each([
+    ['Order_Pricing', 'must be a kebab-case slug of at most 64 characters'],
+    ['con', 'must not be a name Windows reserves for a device'],
+  ])('refuses an invalid capability id before it asks git for anything: %s', async (id, problem) => {
+    const command = ['claim', 'add', id, ...addRule.slice(3)];
+    const invalid = refused(`the capability is not valid\n  id: ${problem}`);
+
+    expect(await run(command, environmentWith({}))).toEqual(invalid);
+    git('init', '--quiet');
+    expect(await run(command)).toEqual(invalid);
+  });
 });
 
 describe('ctxdoc claim add, when git stops without a word', () => {

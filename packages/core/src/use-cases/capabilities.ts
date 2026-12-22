@@ -49,8 +49,8 @@ export async function readListedCapability(store: Store, id: string): Promise<Ca
   return read.value;
 }
 
-// Every command refuses an invalid id with the same words, whichever rule it breaks.
-function assertCapabilityId(id: string): void {
+/** Every command refuses an invalid id with the same words, whichever rule it breaks. */
+export function assertCapabilityId(id: string): void {
   const checked = capabilityId.safeParse(id);
   if (!checked.success) {
     throw notValid(checked.error.issues.map((issue) => `id: ${issue.message}`));
