@@ -114,11 +114,6 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         const store = await openStore();
         const actor = await currentActor(environment);
         const atCommit = await environment.git.head();
-        if (atCommit === undefined) {
-          throw new CommandError(
-            'cannot read the current commit: run ctxdoc inside a git repository that has at least one commit',
-          );
-        }
         const { claim: added, changeRecord } = await addClaim(
           { store, clock: environment.clock, ids: environment.ids },
           {

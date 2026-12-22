@@ -27,7 +27,7 @@ interface Run {
 interface RunOptions {
   cwd?: string;
   env?: Record<string, string>;
-  git?: Partial<Record<string, string>> & { head?: string | undefined };
+  git?: Partial<Record<string, string>>;
   replace?: Partial<CliEnvironment>;
 }
 
@@ -37,7 +37,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
   let stdout = '';
   let stderr = '';
   let counter = 0;
-  const git: Partial<Record<string, string>> = { ...defaultGit, ...options.git };
+  const git: Partial<Record<string, string>> & { head: string } = { ...defaultGit, ...options.git };
   const gitReader: GitReader = {
     config: (key) => Promise.resolve(git[key]),
     head: () => Promise.resolve(git.head),
@@ -360,16 +360,6 @@ describe('ctxdoc claim add', () => {
       stderr: 'ctxdoc: no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME\n',
     });
     expect(await readdir(store())).not.toContain('changes');
-  });
-
-  it('exits 2 when the current commit cannot be read', async () => {
-    await initWithCapability();
-    const result = await run(bulkRule, { git: { head: undefined } });
-
-    expect(result.code).toBe(2);
-    expect(result.stderr).toBe(
-      'ctxdoc: cannot read the current commit: run ctxdoc inside a git repository that has at least one commit\n',
-    );
   });
 });
 
