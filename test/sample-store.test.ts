@@ -1,8 +1,8 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { writeSampleStore } from '../scripts/sample-store.js';
+import { replaceSampleStore, writeSampleStore } from '../scripts/sample-store.js';
 
 const repository = join(import.meta.dirname, '..');
 const committed = join(repository, 'fixtures', 'sample-store');
@@ -51,5 +51,44 @@ describe('fixtures/sample-store', () => {
     ]);
     const capability = await readFile(join(committed, 'capabilities', 'order-pricing.yaml'), 'utf8');
     expect(capability.match(/^ {4}kind: rule$/gm)).toHaveLength(3);
+  });
+});
+
+describe('regenerating the sample store', () => {
+  let folder: string;
+
+  beforeEach(async () => {
+    folder = join(scratch, 'sample-store');
+    await mkdir(folder);
+    await writeFile(join(folder, 'old.yaml'), 'old\n');
+  });
+
+  it('leaves the old store whole, and no temporary folder, when it does not finish', async () => {
+    const seen: string[][] = [];
+    const interrupted = async (target: string): Promise<void> => {
+      await mkdir(target);
+      await writeFile(join(target, 'half.yaml'), 'half\n');
+      seen.push(await readdir(folder));
+      throw new Error('ctxdoc lint exited 1');
+    };
+
+    await expect(replaceSampleStore(folder, interrupted)).rejects.toThrow('ctxdoc lint exited 1');
+    expect(seen).toEqual([['old.yaml']]);
+    expect(await readdir(scratch)).toEqual(['sample-store']);
+    expect(await readFile(join(folder, 'old.yaml'), 'utf8')).toBe('old\n');
+  });
+
+  it('replaces the old store whole, and leaves no temporary folder, when it finishes', async () => {
+    await replaceSampleStore(folder);
+
+    expect(await readdir(scratch)).toEqual(['sample-store']);
+    expect(await filesUnder(folder)).toEqual(await filesUnder(committed));
+  });
+
+  it('creates the store when there was none', async () => {
+    await rm(folder, { recursive: true });
+    await replaceSampleStore(folder);
+
+    expect(await filesUnder(folder)).toEqual(await filesUnder(committed));
   });
 });
