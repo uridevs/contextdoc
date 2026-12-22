@@ -502,6 +502,38 @@ describe('ctxdoc lint', () => {
   });
 });
 
+describe('an invalid capability id', () => {
+  const refused = (problem: string): Run => ({
+    code: 2,
+    stdout: '',
+    stderr: `ctxdoc: the capability is not valid\n  id: ${problem}\n`,
+  });
+  const commandsWith = (id: string): string[][] => [
+    ['capability', 'add', id, '--title', 'T', '--summary', 'S.'],
+    ['claim', 'add', id, ...bulkRule.slice(3)],
+    ['show', id],
+    ['render', id],
+  ];
+
+  it.each(['../escape', 'Order_Pricing'])('gets the same message from every command: %s', async (id) => {
+    await initWithCapability();
+
+    for (const command of commandsWith(id)) {
+      expect(await run(command)).toEqual(refused('must be a kebab-case slug of at most 64 characters'));
+    }
+    expect(await readdir(store())).toEqual(['capabilities', 'contextdoc.yaml']);
+  });
+
+  it('gets that message too when it is a name Windows reserves', async () => {
+    await initWithCapability();
+
+    for (const command of commandsWith('con')) {
+      expect(await run(command)).toEqual(refused('must not be a name Windows reserves for a device'));
+    }
+    expect(await readdir(store('capabilities'))).toEqual(['order-pricing.yaml']);
+  });
+});
+
 describe('exit codes and usage', () => {
   it('exits 2 for an unknown command, an unknown option or a missing argument', async () => {
     await initWithCapability();

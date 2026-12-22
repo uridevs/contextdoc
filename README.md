@@ -41,7 +41,7 @@ node packages/cli/dist/bin.js lint
 | Command | What it does |
 |---|---|
 | `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. |
-| `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. |
+| `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. `<id>` is a kebab-case slug; every command refuses an invalid one with the same message. |
 | `ctxdoc claim add <capability> --kind <k> --audience <a> --text <t> --source <type>:<ref>... [--alternative <a>]...` | Adds a claim, through a change record of origin `manual`. `--alternative` is for `--kind decision` only. |
 | `ctxdoc show [<capability>] [--json]` | Lists the capabilities with their claim counts, or prints one with its claims. |
 | `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |

@@ -1,7 +1,7 @@
-import type { Capability, Claim } from '../model/schemas.js';
+import { capabilityId, type Capability, type Claim } from '../model/schemas.js';
 import { parseDocument, serializeDocument } from '../model/serialize.js';
 import { validateModel } from '../model/validate.js';
-import { SETTINGS_ID, documentPath, type Store } from '../ports/store.js';
+import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
 
 export async function initStore(store: Store, input: { project: string }): Promise<void> {
@@ -16,9 +16,10 @@ export type NewCapability = Pick<Capability, 'id' | 'title' | 'summary' | 'owner
 export async function addCapability(store: Store, input: NewCapability): Promise<Capability> {
   const checked = validateModel('capability', { contextdoc: 1, ...input, claims: [] });
   if (!checked.ok) {
-    throw new CommandError('the capability is not valid', checked.problems);
+    throw notValid(checked.problems);
   }
   const capability = checked.value;
+  assertCapabilityId(capability.id);
   if ((await store.read('capability', capability.id)) !== undefined) {
     throw new CommandError(
       `capability ${capability.id} already exists (${documentPath('capability', capability.id)})`,
@@ -28,7 +29,14 @@ export async function addCapability(store: Store, input: NewCapability): Promise
   return capability;
 }
 
+/** Reads the capability a person named. */
 export async function readCapability(store: Store, id: string): Promise<Capability> {
+  assertCapabilityId(id);
+  return readListedCapability(store, id);
+}
+
+/** Reads a capability by an id the store listed, which is the name of a file whatever its form. */
+export async function readListedCapability(store: Store, id: string): Promise<Capability> {
   const path = documentPath('capability', id);
   const text = await store.read('capability', id);
   if (text === undefined) {
@@ -41,6 +49,27 @@ export async function readCapability(store: Store, id: string): Promise<Capabili
   return read.value;
 }
 
+// Every command refuses an invalid id with the same words, whichever rule it breaks.
+function assertCapabilityId(id: string): void {
+  const checked = capabilityId.safeParse(id);
+  if (!checked.success) {
+    throw notValid(checked.error.issues.map((issue) => `id: ${issue.message}`));
+  }
+  try {
+    assertStoreId('capability', id);
+  } catch (error) {
+    // The store takes every kebab-case slug but con, nul and the like.
+    if (error instanceof InvalidStoreIdError) {
+      throw notValid(['id: must not be a name Windows reserves for a device']);
+    }
+    throw error;
+  }
+}
+
+function notValid(problems: readonly string[]): CommandError {
+  return new CommandError('the capability is not valid', problems);
+}
+
 export interface CapabilitySummary {
   id: string;
   title: string;
@@ -50,7 +79,7 @@ export interface CapabilitySummary {
 export async function listCapabilities(store: Store): Promise<CapabilitySummary[]> {
   const summaries: CapabilitySummary[] = [];
   for (const id of await store.list('capability')) {
-    const capability = await readCapability(store, id);
+    const capability = await readListedCapability(store, id);
     const claims: Record<Claim['status'], number> = { proposed: 0, inferred: 0, confirmed: 0, 'in-doubt': 0, retired: 0 };
     for (const claim of capability.claims) {
       claims[claim.status] += 1;
