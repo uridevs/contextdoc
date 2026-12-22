@@ -28,6 +28,7 @@ interface RunOptions {
   cwd?: string;
   env?: Record<string, string>;
   git?: Partial<Record<string, string>> & { head?: string | undefined };
+  replace?: Partial<CliEnvironment>;
 }
 
 const defaultGit = { 'user.name': 'Ada Lovelace', 'user.email': 'ada@example.com', head: atCommit };
@@ -58,6 +59,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
       },
     },
     git: gitReader,
+    ...options.replace,
   };
   const code = await runCli(args, environment);
   return { code, stdout, stderr };
@@ -531,6 +533,73 @@ describe('an invalid capability id', () => {
       expect(await run(command)).toEqual(refused('must not be a name Windows reserves for a device'));
     }
     expect(await readdir(store('capabilities'))).toEqual(['order-pricing.yaml']);
+  });
+});
+
+describe('an unexpected error', () => {
+  it('is reported as a bug in ContextDoc, with exit code 70', async () => {
+    await initWithCapability();
+    const result = await run(bulkRule, {
+      replace: {
+        clock: {
+          now: () => {
+            throw new TypeError('the clock is broken');
+          },
+        },
+      },
+    });
+
+    expect(result.code).toBe(70);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(
+      /^ctxdoc: unexpected error\. This is a bug in ContextDoc, not in your store or in how you called it\.\nTypeError: the clock is broken\n/,
+    );
+  });
+
+  it('is a bug too when it is a system error that does not come from the store', async () => {
+    await initWithCapability();
+    const elsewhere = Object.assign(new Error('EACCES: permission denied, open /dev/random'), {
+      code: 'EACCES',
+      syscall: 'open',
+    });
+    const result = await run(bulkRule, {
+      replace: {
+        ids: {
+          next: () => {
+            throw elsewhere;
+          },
+        },
+      },
+    });
+
+    expect(result.code).toBe(70);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('This is a bug in ContextDoc');
+    expect(result.stderr).toContain('EACCES: permission denied, open /dev/random');
+  });
+
+  it('is not what a store that cannot be read or written gives: that is still exit code 2', async () => {
+    await initWithCapability();
+    await writeFile(store('changes'), 'a file where the folder should be\n');
+    const written = await run(bulkRule);
+    expect(written.code).toBe(2);
+    expect(written.stdout).toBe('');
+    expect(written.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+
+    await mkdir(store('capabilities', 'billing.yaml'));
+    const read = await run(['show', 'billing']);
+    expect(read.code).toBe(2);
+    expect(read.stdout).toBe('');
+    expect(read.stderr).toMatch(/^ctxdoc: EISDIR: .+\n$/);
+
+    await rm(store('capabilities'), { recursive: true });
+    await writeFile(store('capabilities'), 'a file where the folder should be\n');
+    for (const command of [['show'], ['lint'], ['render']]) {
+      const listed = await run(command);
+      expect(listed.code).toBe(2);
+      expect(listed.stdout).toBe('');
+      expect(listed.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+    }
   });
 });
 
