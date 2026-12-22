@@ -7,13 +7,15 @@ import { assertStoreId, documentPath, sortIds, storeLayout, type Store, type Sto
 //   <store>/contextdoc.yaml, capabilities/<id>.yaml, changes/<id>.yaml, views/<id>.md
 const layout = storeLayout;
 
-/** The file operation a test can replace, to interrupt a write. */
+/** The file operations a test can replace, to interrupt a write. */
 export interface FileOperations {
   rename(from: string, to: string): Promise<void>;
+  remove(path: string): Promise<void>;
 }
 
 export function createDirectoryStore(root: string, files: Partial<FileOperations> = {}): Store {
   const renameFile = files.rename ?? rename;
+  const removeFile = files.remove ?? ((path: string) => rm(path, { force: true }));
 
   function folderOf(kind: StoreKind): string {
     return join(root, layout[kind].folder);
@@ -67,7 +69,11 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
         await writeFile(temporary, text, 'utf8');
         await renameFile(temporary, target);
       } catch (error) {
-        await rm(temporary, { force: true });
+        try {
+          await removeFile(temporary);
+        } catch {
+          // The first error is the one that says what went wrong. The file left behind is never listed.
+        }
         throw error;
       }
     },
