@@ -120,6 +120,19 @@ describe('directory store', () => {
     await refused.toMatchObject({ message: leftOut, problems: [`capabilities/${name}: ${problem}`] });
   });
 
+  it.each<[string, string, (path: string) => Promise<unknown>]>([
+    ['the lock of Emacs, a symbolic link that leads nowhere', '.#order-pricing.yaml', (path) => symlink('ada@host.1234:1', path, 'file')],
+    ['the file macOS leaves beside another', '._order-pricing.yaml', (path) => writeFile(path, 'x\n')],
+    ['the settings of another program', '.prettierrc.yml', (path) => writeFile(path, 'x\n')],
+    ['a folder', '.drafts.yaml', (path) => mkdir(path)],
+  ])('ignores what starts with a dot, which no id does: %s', async (_kind, name, make) => {
+    const store = createDirectoryStore(root);
+    await store.write('capability', 'order-pricing', 'x\n');
+    await make(join(root, 'capabilities', name));
+
+    expect(await store.list('capability')).toEqual(['order-pricing']);
+  });
+
   it('names all of them, sorted', async () => {
     await mkdir(join(root, 'capabilities', 'b.yaml'), { recursive: true });
     await writeFile(join(root, 'capabilities', 'c.yml'), 'x\n');

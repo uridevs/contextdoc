@@ -106,6 +106,8 @@ function refuseLeftOut(entries: readonly Dirent[]): void {
 /** Why something that looks like a capability is not read as one, or undefined when it is, or does not look like one. */
 function whyLeftOut(entry: Dirent): string | undefined {
   const { extension } = layout.capability;
+  // No id starts with a dot. Editors and systems leave such files: .#x.yaml is a lock of Emacs, ._x.yaml is of macOS.
+  if (entry.name.startsWith('.')) return undefined;
   if (!/\.ya?ml$/i.test(entry.name)) return undefined;
   if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
   if (!entry.isFile()) return 'is not a file';
