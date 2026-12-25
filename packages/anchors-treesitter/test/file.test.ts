@@ -71,8 +71,8 @@ describe('the value of a file changes with', () => {
 });
 
 describe('a file', () => {
-  it.each([['src/code.ts', 'typescript'], ['src/code.tsx', 'tsx'], ['src/code.mjs', 'javascript']])('is found with its language: %s', async (path, lang) => {
-    expect(await resolveFileIn(path, 'a();')).toEqual({ ok: true, fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string, lang });
+  it.each(['src/code.ts', 'src/code.tsx', 'src/code.mjs'])('is found: %s', async (path) => {
+    expect(await resolveFileIn(path, 'a();')).toEqual({ ok: true, fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string });
   });
 
   it.each(['src/data.json', 'src/View.vue', 'README'])('is refused in a language it does not read: %s', async (path) => {

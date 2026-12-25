@@ -75,20 +75,19 @@ const typedKinds: [string, string][] = [
 
 describe('naming a piece of code', () => {
   describe.each([
-    ['src/code.ts', 'typescript', ''],
-    ['src/code.mts', 'typescript', ''],
-    ['src/code.cts', 'typescript', ''],
-    ['src/code.tsx', 'tsx', 'export const View = () => <b>Hi</b>;'],
-    ['src/code.js', 'javascript', 'export const View = () => <b>Hi</b>;'],
-    ['src/code.mjs', 'javascript', ''],
-    ['src/code.cjs', 'javascript', ''],
-    ['src/code.jsx', 'javascript', 'export const View = () => <b>Hi</b>;'],
-  ])('in %s', (path, lang, extra) => {
+    ['src/code.ts', ''],
+    ['src/code.mts', ''],
+    ['src/code.cts', ''],
+    ['src/code.tsx', 'export const View = () => <b>Hi</b>;'],
+    ['src/code.js', 'export const View = () => <b>Hi</b>;'],
+    ['src/code.mjs', ''],
+    ['src/code.cjs', ''],
+    ['src/code.jsx', 'export const View = () => <b>Hi</b>;'],
+  ])('in %s', (path, extra) => {
     it.each(sharedKinds)(`finds %s`, async (_, symbol) => {
       expect(await resolveIn(path, sharedCode + extra, symbol)).toEqual({
         ok: true,
         fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string,
-        lang,
         pieces: [{ kind: expect.any(String) as string, line: expect.any(Number) as number }],
       });
     });

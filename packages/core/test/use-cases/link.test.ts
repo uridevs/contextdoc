@@ -46,7 +46,7 @@ const anchoring: Anchoring = {
     asked.push(target);
     return Promise.resolve(
       code.has(target)
-        ? { ok: true, fingerprint: `v1:${symbol}`, lang: 'typescript', pieces: piecesOf(symbol) }
+        ? { ok: true, fingerprint: `v1:${symbol}`, pieces: piecesOf(symbol) }
         : { ok: false, problem: `${path} has nothing named ${symbol}` },
     );
   },
@@ -58,7 +58,6 @@ const anchoring: Anchoring = {
         ? {
             ok: true,
             fingerprint: `v1:signature of ${symbol}`,
-            lang: 'typescript',
             pieces: piecesOf(symbol),
             leavesOut: symbol !== 'BULK_QUANTITY',
             returnsNotWritten: symbol === 'Cart.#total' ? [3] : [],
@@ -70,7 +69,7 @@ const anchoring: Anchoring = {
     asked.push(path);
     return Promise.resolve(
       path === 'src/pricing.ts'
-        ? { ok: true, fingerprint: 'v1:all of it', lang: 'typescript' }
+        ? { ok: true, fingerprint: 'v1:all of it' }
         : { ok: false, problem: `there is no file ${path}` },
     );
   },
@@ -93,7 +92,6 @@ const anchorOf = (path: string, symbol: string): object => ({
   target: `${path}#${symbol}`,
   mode: 'body',
   fingerprint: `v1:${symbol}`,
-  lang: 'typescript',
 });
 
 const at = (time: string): { store: Store; ids: IdSource; anchoring: Anchoring; clock: { now: () => Date } } => ({
@@ -256,7 +254,6 @@ describe('linkClaim with a part of the code', () => {
       target,
       mode: 'signature',
       fingerprint: `v1:signature of ${target.slice(target.indexOf('#') + 1)}`,
-      lang: 'typescript',
     }));
     expect((await readCapability(store, 'order-pricing')).claims[0]?.anchors).toEqual(anchors);
     expect(changeRecord.delta).toEqual([{ op: 'link', claim: 'clm-00000002', anchors, recordedAt: '2026-12-18T09:30:00Z' }]);
@@ -276,7 +273,7 @@ describe('linkClaim with a part of the code', () => {
       actor: pedro,
     });
     expect((await readCapability(store, 'order-pricing')).claims[0]?.anchors).toEqual([
-      { target: 'src/pricing.ts', mode: 'file', fingerprint: 'v1:all of it', lang: 'typescript' },
+      { target: 'src/pricing.ts', mode: 'file', fingerprint: 'v1:all of it' },
       anchorOf('src/pricing.ts', 'priceOrder'),
     ]);
     expect(links[0]).toEqual({ target: 'src/pricing.ts', mode: 'file', pieces: [] });

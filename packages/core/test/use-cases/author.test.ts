@@ -84,7 +84,7 @@ describe('the author that is stored', () => {
       anchoring: {
         resolve: () => Promise.reject(new Error('not used')),
         resolveSignature: () => Promise.reject(new Error('not used')),
-        resolveFile: () => Promise.resolve({ ok: true, fingerprint: 'v1:all of it', lang: 'typescript' }),
+        resolveFile: () => Promise.resolve({ ok: true, fingerprint: 'v1:all of it' }),
         resolveTest: () => Promise.reject(new Error('not used')),
       },
     };

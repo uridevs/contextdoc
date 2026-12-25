@@ -77,7 +77,6 @@ export const anchor = z
     target: repositoryTarget,
     mode: z.enum(anchorModes),
     fingerprint: text,
-    lang: text,
   })
   .refine(({ target, mode }) => mode !== 'file' || !target.includes('#'), {
     error: 'a whole file is a path without #',

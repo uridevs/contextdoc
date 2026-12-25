@@ -372,10 +372,10 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 function openCode(root: string): Anchoring {
   const anchoring = createTreeSitterAnchoring(root);
   return {
-    resolve: (target) => reportingIo(anchoring.resolve(target)),
-    resolveSignature: (target) => reportingIo(anchoring.resolveSignature(target)),
-    resolveFile: (path) => reportingIo(anchoring.resolveFile(path)),
-    resolveTest: (target) => reportingIo(anchoring.resolveTest(target)),
+    resolve: (target, rules) => reportingIo(anchoring.resolve(target, rules)),
+    resolveSignature: (target, rules) => reportingIo(anchoring.resolveSignature(target, rules)),
+    resolveFile: (path, rules) => reportingIo(anchoring.resolveFile(path, rules)),
+    resolveTest: (target, rules) => reportingIo(anchoring.resolveTest(target, rules)),
   };
 }
 

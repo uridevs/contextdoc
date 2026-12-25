@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
 import { Language, Parser, type Node } from 'web-tree-sitter';
-import { fingerprintOf, fingerprintOfFile } from './fingerprint.js';
+import { fingerprintOf, fingerprintOfFile, VERSION } from './fingerprint.js';
 import { insideOfPieces } from './signature.js';
 import { errorOf, errorTouching, findSymbol, type Piece } from './symbols.js';
 import { findTest } from './tests.js';
@@ -24,11 +24,11 @@ const langOfExtension: Readonly<Record<string, Lang>> = {
 /** Finds and fingerprints symbols, tests and whole files, in the files of a repository, given by its root folder. */
 export function createTreeSitterAnchoring(repository: string): Anchoring {
   return {
-    resolve: ({ path, symbol }) => readTree(repository, path, (program, lang) => resolveIn(program, path, symbol, lang)),
-    resolveSignature: ({ path, symbol }) =>
-      readTree(repository, path, (program, lang) => resolveSignatureIn(program, path, symbol, lang)),
-    resolveFile: (path) => readTree(repository, path, (program, lang) => resolveFileIn(program, path, lang)),
-    resolveTest: ({ path, title }) => readTree(repository, path, (program, lang) => resolveTestIn(program, path, title, lang)),
+    resolve: ({ path, symbol }, rules) => readTree(repository, path, rules, (program, lang) => resolveIn(program, path, symbol, lang)),
+    resolveSignature: ({ path, symbol }, rules) =>
+      readTree(repository, path, rules, (program, lang) => resolveSignatureIn(program, path, symbol, lang)),
+    resolveFile: (path, rules) => readTree(repository, path, rules, (program, lang) => resolveFileIn(program, path, lang)),
+    resolveTest: ({ path, title }, rules) => readTree(repository, path, rules, (program, lang) => resolveTestIn(program, path, title, lang)),
   };
 }
 
@@ -36,6 +36,7 @@ export function createTreeSitterAnchoring(repository: string): Anchoring {
 async function readTree<T>(
   repository: string,
   path: string,
+  rules: string | undefined,
   find: (program: Node, lang: Lang) => T,
 ): Promise<T | { ok: false; problem: string }> {
   const lang = langOfExtension[extname(path)];
@@ -54,6 +55,10 @@ async function readTree<T>(
   }
   if (lang === undefined) {
     return { ok: false, problem: `${path} is not TypeScript, TSX or JavaScript` };
+  }
+
+  if (rules !== undefined && rules !== VERSION) {
+    return { ok: false, problem: `cannot be compared: it was linked with rules (${rules}) that this version does not have` };
   }
 
   const grammar = await grammarOf(lang);
@@ -87,13 +92,13 @@ function resolveTestIn(program: Node, path: string, title: string, lang: Lang): 
 function resolveFileIn(program: Node, path: string, lang: Lang): FileResolution {
   const error = errorOf(program);
   if (error !== undefined) return { ok: false, problem: `${path} cannot be read: ${whyUnreadable(error, lang)}` };
-  return { ok: true, fingerprint: fingerprintOfFile(program), lang };
+  return { ok: true, fingerprint: fingerprintOfFile(program) };
 }
 
 function resolveIn(program: Node, path: string, symbol: string, lang: Lang): AnchorResolution {
   const found = piecesIn(program, path, symbol, lang);
   if (!found.ok) return found;
-  return { ok: true, fingerprint: fingerprintOf(nodesOf(found.pieces)), lang, pieces: withoutNodes(found.pieces) };
+  return { ok: true, fingerprint: fingerprintOf(nodesOf(found.pieces)), pieces: withoutNodes(found.pieces) };
 }
 
 function resolveSignatureIn(program: Node, path: string, symbol: string, lang: Lang): SignatureResolution {
@@ -103,7 +108,6 @@ function resolveSignatureIn(program: Node, path: string, symbol: string, lang: L
   return {
     ok: true,
     fingerprint: fingerprintOf(nodesOf(found.pieces), leftOut),
-    lang,
     pieces: withoutNodes(found.pieces),
     leavesOut: leftOut.size > 0,
     returnsNotWritten,

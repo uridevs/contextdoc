@@ -206,11 +206,10 @@ describe('a signature says', () => {
     expect(signature.fingerprint === (await wholeOf('code.ts', code, symbol ?? 'f'))).toBe(!leavesOut);
   });
 
-  it('what the name stands for and its language, as for the whole piece', async () => {
+  it('what the name stands for, as for the whole piece', async () => {
     expect(await found('code.tsx', 'type f = 1;\nfunction f(): 1 { return 1; }')).toEqual({
       ok: true,
       fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string,
-      lang: 'tsx',
       pieces: [{ kind: 'type', line: 1 }, { kind: 'function', line: 2 }],
       leavesOut: true,
       returnsNotWritten: [],

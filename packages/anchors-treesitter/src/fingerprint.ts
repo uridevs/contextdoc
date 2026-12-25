@@ -4,7 +4,7 @@ import { fieldDeclarations, identifierIn, nameOfMember } from './symbols.js';
 
 // The fingerprint is stored with each claim. Changing what goes into it makes every stored one
 // differ, so a change here needs a new version in front: v2.
-const VERSION = 'v1';
+export const VERSION = 'v1';
 
 /**
  * The sha256 of the syntax trees of a symbol: the type of every node and the text of every token,

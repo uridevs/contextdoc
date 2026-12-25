@@ -95,8 +95,7 @@ interface Claim {
 interface Anchor {
   target: string;             // "src/orders/placeOrder.ts#placeOrder"
   mode: 'body' | 'signature' | 'file';
-  fingerprint: string;        // hash of the normalized syntax tree
-  lang: string;
+  fingerprint: string;        // "<rules>:<sha256>", for example "ts1:9f2c…": the rules of the language that made it (ADR-0023)
 }
 
 interface TestRef {

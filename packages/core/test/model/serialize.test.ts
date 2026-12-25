@@ -22,8 +22,8 @@ const capability = {
         { type: 'interview', ref: 'Pricing call', note: 'With sales' },
       ],
       anchors: [
-        { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:2', lang: 'typescript' },
-        { target: 'src/money.ts#percentOf', mode: 'body', fingerprint: 'sha256:1', lang: 'typescript' },
+        { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:2' },
+        { target: 'src/money.ts#percentOf', mode: 'body', fingerprint: 'sha256:1' },
       ],
       status: 'confirmed',
       text: longText,
@@ -75,11 +75,9 @@ claims:
       - target: src/pricing.ts#priceOrder
         mode: body
         fingerprint: sha256:2
-        lang: typescript
       - target: src/money.ts#percentOf
         mode: body
         fingerprint: sha256:1
-        lang: typescript
     sources:
       - type: ticket
         ref: SHOP-12

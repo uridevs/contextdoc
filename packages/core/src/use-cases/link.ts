@@ -177,7 +177,7 @@ async function anchorsFor(
     const mode = isFile ? 'file' : signature ? 'signature' : 'body';
     const resolved = await resolveAnchor(anchoring, target, mode);
     if (resolved.ok) {
-      found.made.push({ target, mode, fingerprint: resolved.fingerprint, lang: resolved.lang });
+      found.made.push({ target, mode, fingerprint: resolved.fingerprint });
       found.links.push({
         target,
         mode,
@@ -191,20 +191,21 @@ async function anchorsFor(
   return found;
 }
 
-/** Reads the part of the code that counts for a target of that mode. */
+/** Reads the part of the code that counts for a target of that mode, under the rules of a stored value when they are given. */
 export function resolveAnchor(
   anchoring: Anchoring,
   target: string,
   mode: AnchorMode,
+  rules?: string,
 ): Promise<AnchorResolution | SignatureResolution | FileResolution> {
   const [path, symbol] = splitTarget(target);
   switch (mode) {
     case 'body':
-      return anchoring.resolve({ path, symbol });
+      return anchoring.resolve({ path, symbol }, rules);
     case 'signature':
-      return anchoring.resolveSignature({ path, symbol });
+      return anchoring.resolveSignature({ path, symbol }, rules);
     case 'file':
-      return anchoring.resolveFile(path);
+      return anchoring.resolveFile(path, rules);
   }
 }
 

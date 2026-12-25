@@ -894,7 +894,7 @@ describe('ctxdoc check', () => {
     const denied = Object.assign(new Error("EACCES: permission denied, open 'notice.ts'"), { code: 'EACCES', syscall: 'open' });
     vi.mocked(createTreeSitterAnchoring).mockImplementationOnce((root) => {
       const real = createTreeSitterAnchoring(root);
-      return { ...real, resolve: (target) => (target.path === 'src/notice.ts' ? Promise.reject(denied) : real.resolve(target)) };
+      return { ...real, resolve: (target, rules) => (target.path === 'src/notice.ts' ? Promise.reject(denied) : real.resolve(target, rules)) };
     });
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
     const result = await run(['check']);
