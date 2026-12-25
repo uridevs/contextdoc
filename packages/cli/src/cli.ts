@@ -242,7 +242,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       if (options.file !== undefined) {
         const capabilities = await claimsOfFile({ store, files: openRepository(await environment.git.root()) }, options.file);
         if (options.json === true) {
-          out(JSON.stringify(capabilities, null, 2));
+          out(JSON.stringify(capabilities, withoutEmail, 2));
           return;
         }
         capabilities.forEach(({ id, title, claims }) => {
@@ -256,7 +256,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       if (capabilityId !== undefined) {
         const shown = await readCapability(store, capabilityId);
         if (options.json === true) {
-          out(JSON.stringify(shown, null, 2));
+          out(JSON.stringify(shown, withoutEmail, 2));
           return;
         }
         out(`${shown.id}: ${shown.title}`);
@@ -331,6 +331,11 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     );
     return BUG;
   }
+}
+
+/** For JSON.stringify: an author in a file of an earlier version may have an e-mail, which is not printed. */
+function withoutEmail(key: string, value: unknown): unknown {
+  return key === 'email' ? undefined : value;
 }
 
 /** A claim as show prints it, with the code and the tests it is tied to. */

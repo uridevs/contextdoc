@@ -134,6 +134,25 @@ describe('in a store that already has e-mails', () => {
     expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
+  it('show --json gives the name and the type of an author, with a capability and with --file', async () => {
+    expect((await run(linkTo(first))).code).toBe(0);
+    const before = await storeLines();
+
+    for (const args of [['show', 'order-pricing', '--json'], ['show', '--file', 'src/pricing.ts', '--json']]) {
+      const shown = await run(args);
+      expect(shown).toMatchObject({ code: 0, stderr: '' });
+      const [capability] = [JSON.parse(shown.stdout)].flat() as [{ claims: { id: string; provenance: object }[] }];
+      expect(capability.claims[0]).toMatchObject({
+        id: first,
+        provenance: { recordedAt: '2026-12-17T10:00:00Z', changeId: 'chg-00000001' },
+      });
+      expect(capability.claims[0]?.provenance).toHaveProperty('recordedBy', { type: 'human', name: 'Pedro Example' });
+      expect(shown.stdout).not.toContain('email');
+      expect(shown.stdout).not.toContain('pedro@example.com');
+    }
+    expect(await storeLines()).toEqual(before);
+  });
+
   it('claim add and link add no e-mail, and leave what was there as it was', async () => {
     const before = await storeLines();
     expect(await run(addRule)).toMatchObject({ code: 0, stderr: '' });
