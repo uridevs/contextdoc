@@ -4,6 +4,7 @@ import { validateModel } from '../model/validate.js';
 import { timestampOf, type Clock } from '../ports/clock.js';
 import type { IdSource } from '../ports/id-source.js';
 import type { Store } from '../ports/store.js';
+import { authorToStore } from './author.js';
 import { readCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
 
@@ -37,6 +38,7 @@ export async function addClaim(
   if (input.alternatives.length > 0 && input.kind !== 'decision') {
     throw new CommandError('alternatives are accepted only for a decision');
   }
+  const author = authorToStore(input.actor);
   const capability = await readCapability(context.store, input.capability);
 
   const changeId = context.ids.next('chg');
@@ -50,7 +52,7 @@ export async function addClaim(
     status: 'inferred',
     anchors: [],
     sources: input.sources,
-    provenance: { recordedBy: input.actor, recordedAt, changeId, atCommit: input.atCommit },
+    provenance: { recordedBy: author, recordedAt, changeId, atCommit: input.atCommit },
   });
   if (!checkedClaim.ok) {
     throw new CommandError('the claim is not valid', checkedClaim.problems);
@@ -61,7 +63,7 @@ export async function addClaim(
     contextdoc: 1,
     id: changeId,
     origin: 'manual',
-    actor: input.actor,
+    actor: author,
     intent: `Add ${article(claim.kind)} ${claim.kind} to ${capability.id} by hand.`,
     decisions: [],
     rules: [],

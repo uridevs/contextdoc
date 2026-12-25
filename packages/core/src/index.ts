@@ -42,6 +42,7 @@ export {
 } from './ports/store.js';
 export { renderCapabilityViews, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
+export { holdsEmail } from './use-cases/author.js';
 export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type ClaimToReview } from './use-cases/check.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';

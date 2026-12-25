@@ -11,6 +11,7 @@ import {
   checkClaims,
   claimsOfFile,
   documentPath,
+  holdsEmail,
   initStore,
   linkClaim,
   lintStore,
@@ -399,10 +400,15 @@ function parseTest(value: string): TestToLink {
 
 // The person is the actor: CONTEXTDOC_ACTOR_NAME when set, else the name in git config. Nothing else is asked.
 async function currentActor(environment: CliEnvironment): Promise<Actor> {
-  const name =
-    nonEmpty(environment.env['CONTEXTDOC_ACTOR_NAME']) ?? nonEmpty(await environment.git.config('user.name'));
+  const fromVariable = nonEmpty(environment.env['CONTEXTDOC_ACTOR_NAME']);
+  const name = fromVariable ?? nonEmpty(await environment.git.config('user.name'));
   if (name === undefined) {
     throw new CommandError('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME');
+  }
+  // The core refuses it too, but only here is it known which setting to correct.
+  if (holdsEmail(name)) {
+    const setting = fromVariable === undefined ? 'git config user.name' : 'CONTEXTDOC_ACTOR_NAME';
+    throw new CommandError(`${setting} holds an e-mail, and only names are stored. Nothing was saved: set it to your name and surname`);
   }
   return { type: 'human', name };
 }

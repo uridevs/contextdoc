@@ -3,6 +3,7 @@ import { serializeDocument } from '../model/serialize.js';
 import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
+import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
@@ -57,6 +58,7 @@ export async function linkClaim(
   if (input.signature === true && input.targets.length === 0) {
     throw new CommandError('a signature needs at least one target in the code');
   }
+  const author = authorToStore(input.actor);
   const { capability, claim } = await findClaim(context, input.claim);
   // A test cannot say why (ADR-0012).
   if (testsToLink.length > 0 && claim.kind !== 'rule' && claim.kind !== 'edge-case') {
@@ -77,7 +79,7 @@ export async function linkClaim(
     contextdoc: 1,
     id: changeId,
     origin: 'manual',
-    actor: input.actor,
+    actor: author,
     intent: `Link ${claim.id} of ${capability.id} to ${whatIsLinked(anchors, testRefs)} by hand.`,
     decisions: [],
     rules: [],

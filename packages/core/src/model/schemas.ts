@@ -54,6 +54,7 @@ export const actor = z
   .strictObject({
     type: z.enum(['human', 'agent']),
     name: text,
+    // Only in files of earlier versions, which are still read. No command stores one: see authorToStore.
     email: text.exactOptional(),
     model: text.exactOptional(),
   })
