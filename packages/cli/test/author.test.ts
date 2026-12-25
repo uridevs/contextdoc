@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseDocument } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
 
@@ -111,5 +112,51 @@ describe('in a new store', () => {
       });
     }
     expect(await storeLines()).toEqual(before);
+  });
+});
+
+// Written by an earlier version: the first claim has the e-mail of its author, and the second has one as the name.
+describe('in a store that already has e-mails', () => {
+  const [first, second] = ['clm-00000002', 'clm-00000004'] as const;
+
+  beforeEach(async () => {
+    await cp(join(import.meta.dirname, 'fixtures', 'old-store'), join(workspace, '.contextdoc'), { recursive: true });
+  });
+
+  it('show, check, render and lint work', async () => {
+    const shown = await run(['show', 'order-pricing']);
+    expect(shown).toMatchObject({ code: 0, stderr: '' });
+    expect(shown.stdout).toContain(first);
+    expect(shown.stdout).toContain(second);
+    expect(await run(['show', 'order-pricing', '--json'])).toMatchObject({ code: 0, stderr: '' });
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
+    expect(await run(['render'])).toMatchObject({ code: 0, stderr: '' });
+    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('claim add and link add no e-mail, and leave what was there as it was', async () => {
+    const before = await storeLines();
+    expect(await run(addRule)).toMatchObject({ code: 0, stderr: '' });
+    for (const claim of [first, second]) {
+      expect(await run(linkTo(claim))).toMatchObject({ code: 0, stderr: '' });
+    }
+
+    const after = await storeLines();
+    const holdingOne = (lines: string[] | undefined = []): string[] => lines.filter((line) => /@|email/.test(line));
+    for (const [file, lines] of after) {
+      expect({ file, lines: holdingOne(lines) }).toEqual({ file, lines: holdingOne(before.get(file)) });
+    }
+    const [capability, ...records] = before.keys();
+    for (const file of records) {
+      expect(after.get(file)).toEqual(before.get(file));
+    }
+    const claimsOf = (lines: string[] | undefined = []): unknown[] => {
+      const read = parseDocument('capability', lines.join('\n'));
+      return read.ok ? read.value.claims.map((claim) => ({ ...claim, anchors: [] })) : read.problems;
+    };
+    // But for the code that they are tied to now.
+    expect(claimsOf(after.get(capability ?? '')).slice(0, 2)).toEqual(claimsOf(before.get(capability ?? '')));
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
+    expect((await run(['lint'])).code).toBe(0);
   });
 });
