@@ -29,6 +29,12 @@ export type SymbolSearch =
   /** Whether there is a constant with that name that cannot be used, and why. */
   | { found: false; constant?: 'not exported' | 'exported in another way' };
 
+/** A declaration or a member, with its decorators in nodes. */
+interface Part {
+  node: Node;
+  nodes: Node[];
+}
+
 interface Declaration extends Piece {
   name: string;
   /** Whether a target can name it on its own. If not, it still comes with another one of that name. */
@@ -82,19 +88,22 @@ function declarationsOf(program: Node): TopDeclaration[] {
     const name = node.childForFieldName('name');
     const kind = kindOfDeclaration[node.type];
     if (name === null || kind === undefined) return [];
-    // The decorators of an exported class hang from the export, not from the class.
-    const decorators = statement.namedChildren.filter((child) => child.type === 'decorator' && node !== statement);
     return [
       {
         name: name.text,
         kind,
         line: lineOf(name),
-        nodes: [...decorators, node],
+        nodes: withDecorators(statement, node),
         nameable: kind === 'namespace' ? 'no' : 'yes',
         body: kind === 'namespace' ? null : node.childForFieldName('body'),
       },
     ];
   });
+}
+
+/** The decorators of an exported class hang from the export, not from the class. */
+function withDecorators(statement: Node, node: Node): Node[] {
+  return [...statement.namedChildren.filter((child) => child.type === 'decorator' && node !== statement), node];
 }
 
 /** What a statement declares, without the "export" or the "declare" around it. */
@@ -157,29 +166,37 @@ function namesIn(pattern: Node): Node[] {
 }
 
 function membersOf(body: Node | null): Declaration[] {
-  const members: Declaration[] = [];
-  // The TypeScript grammar puts the decorators of a method before it, as its siblings.
-  let decorators: Node[] = [];
-  for (const member of body?.namedChildren ?? []) {
-    if (member.type === 'comment') continue;
-    if (member.type === 'decorator') {
-      decorators.push(member);
-      continue;
-    }
+  return memberParts(body).flatMap(({ node: member, nodes }): Declaration[] => {
     const name = nameOfMember(member);
     const kind = kindOfMember(member);
-    if (name !== null && kind !== undefined) {
-      members.push({
+    if (name === null || kind === undefined) return [];
+    return [
+      {
         name: (name.type === 'string' ? identifierIn(name) : undefined) ?? name.text,
         kind: member.children.some((child) => child.type === 'static') ? `static ${kind}` : kind,
         line: lineOf(name),
-        nodes: [...decorators, member],
+        nodes,
         nameable: kind === 'field' ? 'no' : 'yes',
-      });
+      },
+    ];
+  });
+}
+
+/** The members of a class or an interface, with or without a name. What cannot be read is not one. */
+function memberParts(body: Node | null): Part[] {
+  const parts: Part[] = [];
+  // The TypeScript grammar puts the decorators of a method before it, as its siblings.
+  let decorators: Node[] = [];
+  for (const node of body?.namedChildren ?? []) {
+    if (node.type === 'comment') continue;
+    if (node.type === 'decorator') {
+      decorators.push(node);
+      continue;
     }
+    if (!node.isError && !node.isMissing) parts.push({ node, nodes: [...decorators, node] });
     decorators = [];
   }
-  return members;
+  return parts;
 }
 
 /** The JavaScript grammar calls the name of a field "property". */
@@ -251,4 +268,81 @@ function withoutType(expression: Node): Node | undefined {
     default:
       return expression;
   }
+}
+
+/**
+ * The first error of the file that can have hidden or cut something of a name, found or not
+ * (ADR-0020). One inside a declaration touches the names written in it, its own among them, and one
+ * outside every declaration touches them all. A class or an interface is looked into for its
+ * members in the same way.
+ */
+export function errorTouching(program: Node, symbol: string): Node | undefined {
+  if (!program.hasError) return undefined;
+  // When the whole file is one error, it starts at the first piece left loose, not at line 1.
+  if (program.isError) return program.children.find(({ isNamed, hasError }) => !isNamed || hasError) ?? program;
+  const dot = symbol.indexOf('.');
+  if (dot < 0) return firstError([program], topParts(program), (part) => errorIfWritten(symbol, part));
+
+  const owner = symbol.slice(0, dot);
+  const member = symbol.slice(dot + 1);
+  const bodies = new Map(declarationsOf(program).filter(({ name }) => name === owner).map(({ nodes, body }) => [nodes.at(-1)?.id, body]));
+  return firstError([program], topParts(program), (part) => {
+    const body = bodies.get(part.node.id) ?? null;
+    if (body === null) return errorIfWritten(owner, part);
+    return firstError(part.nodes, memberParts(body), (inner) => errorIfWritten(member, inner));
+  });
+}
+
+/** The declarations of a file, with or without a name, and what it takes from other files. */
+function topParts(program: Node): Part[] {
+  return program.namedChildren.flatMap((statement): Part[] => {
+    if (namesAnotherFile(statement)) return [{ node: statement, nodes: [statement] }];
+    const node = declared(statement);
+    if (variableDeclarations.has(node.type)) {
+      return node.namedChildren.filter(({ type }) => type === 'variable_declarator').map((one) => ({ node: one, nodes: [one] }));
+    }
+    const declares = kindOfDeclaration[node.type] !== undefined || functionValues.has(node.type) || node.type === 'class';
+    return declares ? [{ node, nodes: withDecorators(statement, node) }] : [];
+  });
+}
+
+/** import ... from "a", import a = require("a") and export ... from "a". */
+function namesAnotherFile(statement: Node): boolean {
+  if (statement.type !== 'import_statement' && statement.type !== 'export_statement') return false;
+  const required = statement.namedChildren.find(({ type }) => type === 'import_require_clause');
+  return (required ?? statement).childForFieldName('source') !== null;
+}
+
+function errorIfWritten(name: string, { nodes }: Part): Node | undefined {
+  return nodes.some((node) => isWritten(name, node.text)) ? firstError(nodes) : undefined;
+}
+
+/** Whether a name is in a text as a whole word: C is in <C> and in "C", and not in Cart or C$. */
+function isWritten(name: string, text: string): boolean {
+  const inWord = '[\\p{ID_Continue}$\\u200c\\u200d]';
+  // A name such as #total or 'a-b' ends its own word where it starts or ends with a sign.
+  const before = new RegExp(`^${inWord}`, 'u').test(name) ? `(?<!${inWord})` : '';
+  const after = new RegExp(`${inWord}$`, 'u').test(name) ? `(?!${inWord})` : '';
+  return new RegExp(`${before}${name.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}${after}`, 'u').test(text);
+}
+
+/** The first thing in the nodes that could not be read. What is inside a part, inPart decides. */
+function firstError(
+  nodes: readonly Node[],
+  parts: readonly Part[] = [],
+  inPart: (part: Part) => Node | undefined = () => undefined,
+): Node | undefined {
+  const partOf = new Map(parts.flatMap((part) => part.nodes.map((node) => [node.id, part])));
+  const search = (among: readonly Node[]): Node | undefined => {
+    for (const node of among.filter(({ hasError }) => hasError)) {
+      const part = partOf.get(node.id);
+      const found = part === undefined ? errorIn(node) : inPart(part);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  // An error that no child has is taken as one of the node itself, never passed over.
+  const errorIn = (node: Node): Node | undefined =>
+    node.isError || node.isMissing || !node.children.some(({ hasError }) => hasError) ? node : search(node.children);
+  return search(nodes);
 }

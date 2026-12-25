@@ -4,7 +4,7 @@ import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import type { AnchorResolution, Anchoring } from '@contextdoc/core';
 import { Language, Parser, type Node } from 'web-tree-sitter';
 import { fingerprintOf } from './fingerprint.js';
-import { findSymbol } from './symbols.js';
+import { errorTouching, findSymbol } from './symbols.js';
 
 type Lang = 'typescript' | 'tsx' | 'javascript';
 
@@ -60,6 +60,9 @@ export function createTreeSitterAnchoring(repository: string): Anchoring {
 }
 
 function resolveIn(program: Node, path: string, symbol: string, lang: Lang): AnchorResolution {
+  const error = errorTouching(program, symbol);
+  if (error !== undefined) return { ok: false, problem: `${symbol} in ${path} cannot be read: ${whyUnreadable(error, lang)}` };
+
   const search = findSymbol(program, symbol);
   if (!search.found) {
     if (search.constant === 'not exported') {
@@ -74,19 +77,10 @@ function resolveIn(program: Node, path: string, symbol: string, lang: Lang): Anc
         problem: `${symbol} in ${path} is a constant exported in a way that cannot be read yet: use "export const", "export { ${symbol} }" or "export default ${symbol}"`,
       };
     }
-    const line = errorLine(program);
-    const doubt = line === undefined ? '' : `; the file has a syntax error at line ${String(line)}, which may hide it`;
     return {
       ok: false,
-      problem: `${path} has no function, class, method, type or exported constant named ${symbol}${doubt}`,
+      problem: `${path} has no function, class, method, type or exported constant named ${symbol}`,
     };
-  }
-  // An error elsewhere in the file does not matter: the grammar does not know every new syntax.
-  for (const node of search.pieces.flatMap(({ nodes }) => nodes)) {
-    const line = errorLine(node);
-    if (line !== undefined) {
-      return { ok: false, problem: `${symbol} in ${path} has a syntax error at line ${String(line)}` };
-    }
   }
   return {
     ok: true,
@@ -96,11 +90,12 @@ function resolveIn(program: Node, path: string, symbol: string, lang: Lang): Anc
   };
 }
 
-/** The line of the first thing the grammar could not read, or undefined when it read everything. */
-function errorLine(node: Node): number | undefined {
-  if (!node.hasError) return undefined;
-  if (node.isError || node.isMissing) return node.startPosition.row + 1;
-  return errorLine(node.children.find((child) => child.hasError) ?? node.child(0) ?? node);
+/** The grammars do not know all valid code, so this never says that the code is wrong. */
+function whyUnreadable(error: Node, lang: Lang): string {
+  const line = String(error.startPosition.row + 1);
+  // The usual one: browsers and compilers take a & that starts no entity, and the grammars do not.
+  const advice = lang !== 'typescript' && error.text.startsWith('&') ? '; between tags and in attributes, write & as &amp;' : '';
+  return `line ${line} has a syntax error, or valid code that this version does not know${advice}`;
 }
 
 /**

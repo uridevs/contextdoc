@@ -509,6 +509,29 @@ describe('ctxdoc link', () => {
     expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toBe(before);
   });
 
+  it.each([
+    ['a bare & in the markup', 'export const Tag = () => <p>R&D</p>;\n', 1, '; between tags and in attributes, write & as &amp;'],
+    [
+      'a function that the parser loses',
+      'export interface Tag { a: string }\nexport function Tag() { return <p>&nbsp</p>; }\n',
+      2,
+      '',
+    ],
+  ])('refuses code that cannot be read, for %s, and writes nothing', async (_, code, line, advice) => {
+    await writeFile(join(workspace, 'src', 'tag.tsx'), code);
+    const before = await everyFile();
+    const result = await run(['link', 'clm-00000002', priceTarget, 'src/tag.tsx#Tag'], { replace: linkIds });
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr:
+        'ctxdoc: clm-00000002 was not linked\n' +
+        `  Tag in src/tag.tsx cannot be read: line ${String(line)} has a syntax error, or valid code that this version does not know${advice}\n`,
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
   it('asks for at least one target', async () => {
     const result = await run(['link', 'clm-00000002']);
     expect(result.code).toBe(2);

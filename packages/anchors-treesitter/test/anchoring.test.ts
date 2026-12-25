@@ -253,18 +253,6 @@ describe('refusing what is not there', () => {
       'src/code.py is not TypeScript, TSX or JavaScript',
     );
   });
-
-  it('refuses a symbol with a syntax error inside, naming its line', async () => {
-    const code = 'export function good() { return 1; }\nexport function bad() {\n  const a = ;\n}\n';
-    expect(await problemOf('src/code.ts', code, 'bad')).toBe('bad in src/code.ts has a syntax error at line 3');
-    expect((await resolveIn('src/code.ts', code, 'good')).ok).toBe(true);
-  });
-
-  it('says that a syntax error may be hiding a symbol it does not find', async () => {
-    expect(await problemOf('src/code.ts', 'export function good() {}\nexport function (', 'bad')).toBe(
-      `${nothing('bad')}; the file has a syntax error at line 2, which may hide it`,
-    );
-  });
 });
 
 const price = `export function price(quantity: number): number {
