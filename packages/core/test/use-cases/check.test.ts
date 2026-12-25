@@ -106,6 +106,14 @@ describe('checkClaims', () => {
     });
   });
 
+  it('names every piece of a claim that changed, not only the first', async () => {
+    code.set(price, 'another sum');
+    code.set(quantity, '6');
+    const { toReview } = await checkClaims({ store, anchoring });
+    const pieces = toReview.find(({ claim }) => claim === ids.bulk)?.code ?? [];
+    expect(pieces.map(({ target }) => target).sort()).toEqual([quantity, price]);
+  });
+
   it('names every claim tied to code that changed, capability by capability', async () => {
     code.set(price, 'another sum');
     code.set(retry, 'three times');
@@ -151,6 +159,16 @@ describe('checkClaims', () => {
     const { toReview } = await checkClaims({ store, anchoring });
     expect(toReview.map(({ code: pieces }) => pieces)).toEqual([
       [{ target: retry, problem: `cannot be checked: its mode is ${mode}, and only body can be compared` }],
+    ]);
+  });
+
+  it('does not say that an anchor without a symbol, which it cannot compare, is as it was', async () => {
+    const text = (await store.read('capability', 'customer-notice')) ?? '';
+    expect(text).toContain(retry);
+    await store.write('capability', 'customer-notice', text.replace(retry, 'src/notice.ts'));
+    const { toReview } = await checkClaims({ store, anchoring });
+    expect(toReview.map(({ code: pieces }) => pieces)).toEqual([
+      [{ target: 'src/notice.ts', problem: 'cannot be checked: it names no symbol' }],
     ]);
   });
 

@@ -627,6 +627,19 @@ describe('ctxdoc check', () => {
     });
   });
 
+  it('names every piece of a claim that changed, not only the first', async () => {
+    await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6').replace('90', '80'));
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    const [claim, ...pieces] = result.stdout.split('\n').slice(0, 3);
+    expect(claim).toBe(`capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`);
+    expect(pieces.sort()).toEqual([
+      '  src/pricing.ts#BULK_QUANTITY: has changed since it was linked',
+      '  src/pricing.ts#priceOrder: has changed since it was linked',
+    ]);
+    expect(result.stdout).toContain('2 of 3 claims to review.\n');
+  });
+
   it('writes nothing, and linking the claim to the same code again does not take the warning away', async () => {
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
     const before = await everyFile();
