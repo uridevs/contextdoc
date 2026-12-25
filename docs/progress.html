@@ -90,7 +90,7 @@
   "updated": "2026-12-25",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it, see which ones have code that changed since, and read them back as documents.",
+    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -122,7 +122,11 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
-          "text": "`ctxdoc check` names each claim whose code has changed since it was tied, with the piece of code that changed. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
+          "text": "`ctxdoc link --test` ties a rule or an edge case to a test, by its title. The person says how much the test proves: nothing, only that the code runs, results checked with fakes, or real results. The tool reads the test and does not run it.",
+          "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
@@ -133,7 +137,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "`ctxdoc check` only informs: a claim whose code changed is not marked as in doubt yet, and there is no command to review it."
+        "`ctxdoc check` only informs: a claim whose code or tests changed is not marked as in doubt yet, and there is no command to review it."
       ]
     },
     "explain": {
@@ -340,7 +344,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple, ver cuáles tienen código que ha cambiado desde entonces y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -372,7 +376,11 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
-          "text": "`ctxdoc check` nombra cada afirmación cuyo código ha cambiado desde que se ató, con el trozo de código que cambió. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
+          "text": "`ctxdoc link --test` ata una regla o un caso límite a un test, por su título. La persona dice cuánto prueba el test: nada, solo que el código se ejecuta, resultados comprobados con piezas simuladas o resultados reales. La herramienta lee el test y no lo ejecuta.",
+          "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
@@ -383,7 +391,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "`ctxdoc check` solo informa: una afirmación cuyo código ha cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
+        "`ctxdoc check` solo informa: una afirmación cuyo código o cuyos tests han cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
       ]
     },
     "explain": {

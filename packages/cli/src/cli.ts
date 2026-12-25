@@ -17,6 +17,7 @@ import {
   parseDocument,
   readCapability,
   renderStoreViews,
+  testStrengths,
   type Actor,
   type AnchorPiece,
   type Anchoring,
@@ -24,6 +25,7 @@ import {
   type Claim,
   type SourceRef,
   type Store,
+  type TestToLink,
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
@@ -143,27 +145,40 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('link')
-    .description('tie a claim to the code that fulfils it, through a change record of origin manual')
+    .description('tie a claim to the code that fulfils it and to its tests, through a change record of origin manual')
     .argument('<claim>', 'the claim id, as show prints it')
     .argument(
-      '<target...>',
+      '[target...]',
       'a function, class, method, type or exported constant: src/cart.ts#total, src/cart.ts#Cart.add (path from the repository root)',
     )
-    .action(async (claimId: string, targets: string[]) => {
+    .option(
+      '--test <strength:path#title>',
+      `a test of a rule or an edge case, by its title as it is in the file, and how much it proves: ${listOr(testStrengths)} (repeatable)`,
+      collect,
+      [],
+    )
+    .action(async (claimId: string, targets: string[], options: { test: string[] }) => {
+      if (targets.length === 0 && options.test.length === 0) {
+        throw new CommandError('give at least one <path>#<symbol>, or a test with --test <strength>:<path>#<title>');
+      }
+      const testsToLink = options.test.map(parseTest);
       const store = await openStore();
       // Before git is read, so that a wrong id is never reported as a problem of git.
       assertClaimId(claimId);
       const anchoring = openCode(await environment.git.root());
       const actor = await currentActor(environment);
-      const { capability: capabilityId, changeFile, links } = await linkClaim(
+      const { capability: capabilityId, changeFile, links, tests } = await linkClaim(
         { store, clock: environment.clock, ids: environment.ids, anchoring },
-        { claim: claimId, targets, actor },
+        { claim: claimId, targets, tests: testsToLink, actor },
       );
       out(`Linked ${claimId} of ${documentPath('capability', capabilityId)} through ${changeFile}:`);
       targets.forEach((target) => {
         out(`  ${target}`);
       });
-      links.filter(({ pieces }) => pieces.length > 1 && !isGetterWithSetter(pieces)).forEach(({ target, pieces }) => {
+      testsToLink.forEach(({ target, strength }) => {
+        out(`  Test (${strength}): ${target}`);
+      });
+      [...links, ...tests].filter(({ pieces }) => pieces.length > 1 && !isGetterWithSetter(pieces)).forEach(({ target, pieces }) => {
         const list = pieces.map(({ kind, line }) => `a ${kind} (line ${String(line)})`).join(', ');
         out(`${target} is ${String(pieces.length)} things in that file, and the claim is tied to all of them: ${list}`);
       });
@@ -171,14 +186,17 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code it is tied to; exit 1 when some have code that changed. Changes no file')
+    .description('compare every claim with the code and the tests it is tied to; exit 1 when some changed. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
       const { checked, toReview } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
-      toReview.forEach(({ capability: capabilityId, claim: claimId, text, code }) => {
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, code, tests }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
         code.forEach(({ target, problem }) => {
-          out(`  ${target}: ${problem}`);
+          out(`  Code: ${target}: ${problem}`);
+        });
+        tests.forEach(({ target, problem }) => {
+          out(`  Test: ${target}: ${problem}`);
         });
       });
       const claims = `${String(checked)} ${checked === 1 ? 'claim' : 'claims'}`;
@@ -186,7 +204,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(`${String(toReview.length)} of ${claims} to review.`);
         exitCode = PROBLEMS_FOUND;
       } else {
-        out(`Nothing to review: ${checked === 0 ? 'no claim is tied to code yet' : `${claims} checked`}.`);
+        out(`Nothing to review: ${checked === 0 ? 'no claim is tied to code or tests yet' : `${claims} checked`}.`);
       }
     });
 
@@ -215,6 +233,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
             out(`- ${item.id} [${item.status}] ${item.kind}, ${item.audience}: ${item.text}`);
             item.anchors.forEach(({ target }) => {
               out(`  - Code: ${target}`);
+            });
+            item.tests?.forEach(({ target, strength }) => {
+              out(`  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`);
             });
           }
         }
@@ -309,6 +330,18 @@ function parseSource(value: string): SourceRef {
   return { type: value.slice(0, colon) as SourceRef['type'], ref: value.slice(colon + 1) };
 }
 
+/** The strength comes first and is never assumed: only a person knows what a test proves (ADR-0012). */
+function parseTest(value: string): TestToLink {
+  const colon = value.indexOf(':');
+  const strength = testStrengths.find((name) => name === value.slice(0, colon));
+  if (strength === undefined || colon === value.length - 1) {
+    throw new CommandError(
+      `--test must be <strength>:<path>#<title>, and the strength is ${listOr(testStrengths)}; got ${JSON.stringify(value)}`,
+    );
+  }
+  return { target: value.slice(colon + 1), strength };
+}
+
 // The person is the actor: CONTEXTDOC_ACTOR_NAME and CONTEXTDOC_ACTOR_EMAIL when set, else git config.
 async function currentActor(environment: CliEnvironment): Promise<Actor> {
   const name =
@@ -331,6 +364,11 @@ function claimCounts(summary: CapabilitySummary): string {
     .map((status) => `${String(summary.claims[status])} ${status}`)
     .join(', ');
   return `${String(total)} ${total === 1 ? 'claim' : 'claims'}: ${byStatus}`;
+}
+
+/** a, b or c */
+function listOr(items: readonly string[]): string {
+  return `${items.slice(0, -1).join(', ')} or ${items.at(-1) ?? ''}`;
 }
 
 function listOrNone(items: readonly string[]): string {

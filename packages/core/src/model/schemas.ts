@@ -75,10 +75,13 @@ export const anchor = z.strictObject({
   lang: text,
 });
 
+/** How much a test proves about a claim (ADR-0012). */
+export const testStrengths = ['none', 'runs-only', 'asserts-with-fakes', 'asserts-real'] as const;
+
 export const testRef = z.strictObject({
   target: repositoryTarget,
   fingerprint: text,
-  strength: z.enum(['none', 'runs-only', 'asserts-with-fakes', 'asserts-real']).exactOptional(),
+  strength: z.enum(testStrengths).exactOptional(),
   strengthSource: z.enum(['person', 'import', 'probe']).exactOptional(),
 });
 
@@ -140,14 +143,17 @@ const addOp = z.strictObject({
   claim,
 });
 
-// The anchors a claim gained. When it happened is here because the record itself has no time:
+// The anchors and the tests a claim gained. When it happened is here because the record itself has no time:
 // an add keeps its own in the provenance of its claim.
-const linkOp = z.strictObject({
-  op: z.literal('link'),
-  claim: claimId,
-  anchors: z.array(anchor).min(1, 'must have at least one anchor'),
-  recordedAt: timestamp,
-});
+const linkOp = z
+  .strictObject({
+    op: z.literal('link'),
+    claim: claimId,
+    anchors: z.array(anchor).min(1, 'must have at least one anchor').exactOptional(),
+    tests: z.array(testRef).min(1, 'must have at least one test').exactOptional(),
+    recordedAt: timestamp,
+  })
+  .refine((value) => value.anchors !== undefined || value.tests !== undefined, 'must have anchors, tests or both');
 
 // Milestone 3 adds the other delta operations.
 export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp], { error: 'must be add or link' });
@@ -176,6 +182,7 @@ export type Capability = z.infer<typeof capability>;
 export type Claim = z.infer<typeof claim>;
 export type Anchor = z.infer<typeof anchor>;
 export type TestRef = z.infer<typeof testRef>;
+export type TestStrength = (typeof testStrengths)[number];
 export type SourceRef = z.infer<typeof sourceRef>;
 export type Actor = z.infer<typeof actor>;
 export type DeltaOp = z.infer<typeof deltaOp>;

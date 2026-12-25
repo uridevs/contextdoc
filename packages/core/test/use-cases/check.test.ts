@@ -8,6 +8,7 @@ import {
   encodeId,
   initStore,
   linkClaim,
+  readCapability,
   type Anchoring,
   type Store,
 } from '../../src/index.js';
@@ -16,6 +17,8 @@ const pedro = { type: 'human', name: 'Pedro Example' } as const;
 const quantity = 'src/pricing.ts#BULK_QUANTITY';
 const price = 'src/pricing.ts#priceOrder';
 const retry = 'src/notice.ts#sendNotice';
+const bulkTest = 'test/pricing.test.ts#takes 10 % off: order #2';
+const euroTest = 'test/pricing.test.ts#is in euros';
 
 let store: Store;
 /** The code: what each target holds now. A target that is not here is not found. */
@@ -23,7 +26,6 @@ let code: Map<string, string>;
 let unreadable: Map<string, Error>;
 
 const anchoring: Anchoring = {
-  resolveTest: ({ title }) => Promise.reject(new Error(`no test is looked for, and ${title} was`)),
   resolve({ path, symbol }) {
     const target = `${path}#${symbol}`;
     const failure = unreadable.get(target);
@@ -33,6 +35,16 @@ const anchoring: Anchoring = {
       text === undefined
         ? { ok: false, problem: `${path} has nothing named ${symbol}` }
         : { ok: true, fingerprint: `v1:${text}`, lang: 'typescript', pieces: [{ kind: 'function', line: 1 }] },
+    );
+  },
+  resolveTest({ path, title }) {
+    const failure = unreadable.get(`${path}#${title}`);
+    if (failure !== undefined) return Promise.reject(failure);
+    const text = code.get(`${path}#${title}`);
+    return Promise.resolve(
+      text === undefined
+        ? { ok: false, problem: `${path} has no test titled "${title}"` }
+        : { ok: true, fingerprint: `v1:${text}`, pieces: [{ kind: 'test', line: 1 }] },
     );
   },
 };
@@ -59,7 +71,7 @@ beforeEach(async () => {
     anchoring,
   };
   store = context.store;
-  code = new Map([[quantity, '5'], [price, 'sum'], [retry, 'twice']]);
+  code = new Map([[quantity, '5'], [price, 'sum'], [retry, 'twice'], [bulkTest, '9000'], [euroTest, 'EUR']]);
   unreadable = new Map();
   await initStore(store, { project: 'sample-app' });
   for (const id of ['order-pricing', 'customer-notice']) {
@@ -92,6 +104,7 @@ const bulkToReview = (target: string, problem: string): object => ({
   claim: ids.bulk,
   text: texts.bulk,
   code: [{ target, problem }],
+  tests: [],
 });
 
 describe('checkClaims', () => {
@@ -144,6 +157,7 @@ describe('checkClaims', () => {
         claim: ids.retry,
         text: texts.retry,
         code: [{ target: retry, problem: 'EACCES: permission denied' }],
+        tests: [],
       },
       bulkToReview(quantity, 'has changed since it was linked'),
     ]);
@@ -183,5 +197,89 @@ describe('checkClaims', () => {
   it('refuses a store with a capability that cannot be read, instead of leaving its claims out', async () => {
     await store.write('capability', 'customer-notice', 'contextdoc: 1\n');
     await expect(checkClaims({ store, anchoring })).rejects.toThrow('capabilities/customer-notice.yaml cannot be read');
+  });
+});
+
+describe('checkClaims with tests', () => {
+  const testChanged = 'the test, or something around it in its file, has changed since it was linked';
+  let euros: string;
+
+  // The bulk rule has code and a test, and the one about euros has only a test.
+  beforeEach(async () => {
+    const { claims } = await readCapability(store, 'order-pricing');
+    euros = claims.find(({ text }) => text === 'Prices are in euros.')?.id ?? '';
+    const link = (claim: string, target: string, second: number): Promise<unknown> =>
+      linkClaim(
+        {
+          store,
+          anchoring,
+          // The ones before came from another counter.
+          ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 1, second]) },
+          clock: { now: () => new Date('2026-12-18T09:30:00Z') },
+        },
+        { claim, targets: [], tests: [{ target, strength: 'asserts-real' }], actor: pedro },
+      );
+    await link(ids.bulk, bulkTest, 1);
+    await link(euros, euroTest, 2);
+  });
+
+  const review = async (): Promise<object[]> =>
+    (await checkClaims({ store, anchoring })).toReview.map(({ claim, code: pieces, tests }) => ({ claim, code: pieces, tests }));
+
+  it('counts a claim that has tests and no code', async () => {
+    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 4, toReview: [] });
+  });
+
+  it('says that it is the test that changed, and not the code', async () => {
+    code.set(bulkTest, '8000');
+    expect(await review()).toEqual([
+      { claim: ids.bulk, code: [], tests: [{ target: bulkTest, problem: `${testChanged}, and not the code` }] },
+    ]);
+  });
+
+  it('says nothing of the test when only the code changed', async () => {
+    code.set(quantity, '6');
+    expect(await review()).toEqual([
+      { claim: ids.bulk, code: [{ target: quantity, problem: 'has changed since it was linked' }], tests: [] },
+    ]);
+  });
+
+  it('names the code and the test apart when both changed, and does not say that the code is as it was', async () => {
+    code.set(quantity, '6');
+    code.set(bulkTest, '8000');
+    expect(await review()).toEqual([
+      {
+        claim: ids.bulk,
+        code: [{ target: quantity, problem: 'has changed since it was linked' }],
+        tests: [{ target: bulkTest, problem: testChanged }],
+      },
+    ]);
+  });
+
+  it('reviews a claim with only a test, and says nothing of a code it does not have', async () => {
+    code.set(euroTest, 'USD');
+    expect(await review()).toEqual([{ claim: euros, code: [], tests: [{ target: euroTest, problem: testChanged }] }]);
+  });
+
+  it('names the claims whose test is not found or cannot be read', async () => {
+    code.delete(bulkTest);
+    unreadable.set(euroTest, new CommandError('EACCES: permission denied'));
+    expect(await review()).toEqual([
+      {
+        claim: ids.bulk,
+        code: [],
+        tests: [{ target: bulkTest, problem: 'test/pricing.test.ts has no test titled "takes 10 % off: order #2"' }],
+      },
+      { claim: euros, code: [], tests: [{ target: euroTest, problem: 'EACCES: permission denied' }] },
+    ]);
+  });
+
+  it('does not say that a test without a title, which it cannot compare, is as it was', async () => {
+    const text = (await store.read('capability', 'order-pricing')) ?? '';
+    expect(text).toContain(euroTest);
+    await store.write('capability', 'order-pricing', text.replace(euroTest, 'test/pricing.test.ts'));
+    expect(await review()).toEqual([
+      { claim: euros, code: [], tests: [{ target: 'test/pricing.test.ts', problem: 'cannot be checked: it names no test' }] },
+    ]);
   });
 });

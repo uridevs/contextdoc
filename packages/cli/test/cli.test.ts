@@ -539,7 +539,7 @@ describe('ctxdoc link', () => {
   it('asks for at least one target', async () => {
     const result = await run(['link', 'clm-00000002']);
     expect(result.code).toBe(2);
-    expect(result.stderr).toContain("missing required argument 'target'");
+    expect(result.stderr).toBe('ctxdoc: give at least one <path>#<symbol>, or a test with --test <strength>:<path>#<title>\n');
   });
 
   it('says that the code cannot be read, and not that ContextDoc has a bug', async () => {
@@ -547,6 +547,111 @@ describe('ctxdoc link', () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toMatch(/^ctxdoc: ENOENT: [^\n]*gone'\n$/);
   });
+});
+
+describe('ctxdoc link and check, with tests', () => {
+  const testFile = (): string => join(workspace, 'test', 'pricing.test.ts');
+  const title = 'takes 10 % off: five copies, order #2';
+  const target = `test/pricing.test.ts#${title}`;
+  const tests = [
+    "import { priceOrder } from '../src/pricing.js';",
+    'const check = (copies, price) => { expect(priceOrder(copies)).toBe(price); };',
+    `it('${title}', () => { check(5, 90); });`,
+    "it('has another one', () => { check(4, 100); });",
+    "it.skip('is slow', () => {});",
+    "it('is here twice', () => {});",
+    "it('is here twice', () => {});",
+    '',
+  ].join('\n');
+  const pricing = 'export function priceOrder(copies: number): number {\n  return copies < 5 ? 100 : 90;\n}\n';
+  const linkIds: Partial<CliEnvironment> = { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, 9]) } };
+  const link = (...args: string[]): Promise<Run> => run(['link', 'clm-00000002', ...args], { replace: linkIds });
+  const claimLine = 'capabilities/order-pricing.yaml: clm-00000002: Five or more copies of one title get 10% off that title.';
+  const changed = 'the test, or something around it in its file, has changed since it was linked';
+
+  beforeEach(async () => {
+    await initWithCapability();
+    await run(bulkRule);
+    await mkdir(join(workspace, 'src'));
+    await mkdir(join(workspace, 'test'));
+    await writeFile(join(workspace, 'src', 'pricing.ts'), pricing);
+    await writeFile(testFile(), tests);
+  });
+
+  it('ties a rule to a test, and show prints it under the rule with its strength', async () => {
+    expect(await link('src/pricing.ts#priceOrder', '--test', `asserts-real:${target}`)).toEqual({
+      code: 0,
+      stdout:
+        'Linked clm-00000002 of capabilities/order-pricing.yaml through changes/2026-12-17-chg-00000009.yaml:\n' +
+        `  src/pricing.ts#priceOrder\n  Test (asserts-real): ${target}\n`,
+      stderr: '',
+    });
+    expect((await run(['show', 'order-pricing'])).stdout).toContain(
+      `  - Code: src/pricing.ts#priceOrder\n  - Test (asserts-real): ${target}\n`,
+    );
+    const change = await readFile(store('changes', '2026-12-17-chg-00000009.yaml'), 'utf8');
+    expect(change).toContain('    strength: asserts-real\n        strengthSource: person\n');
+    expect((await run(['lint'])).code).toBe(0);
+    expect(await run(['check'])).toEqual({ code: 0, stdout: 'Nothing to review: 1 claim checked.\n', stderr: '' });
+  });
+
+  it('says when several tests have that title, with the line of each', async () => {
+    const result = await link('--test', 'none:test/pricing.test.ts#is here twice');
+    expect(result.stdout).toContain(
+      'test/pricing.test.ts#is here twice is 2 things in that file, and the claim is tied to all of them: a test (line 6), a test (line 7)\n',
+    );
+  });
+
+  it.each([
+    [[tests.replace('5, 90', '5, 80'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
+    [[tests.replace('toBe(price)', 'toBeDefined()'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
+    [[tests, pricing.replace('< 5', '< 6')], ['Code: src/pricing.ts#priceOrder: has changed since it was linked']],
+    [
+      [tests.replace('5, 90', '5, 80'), pricing.replace('< 5', '< 6')],
+      ['Code: src/pricing.ts#priceOrder: has changed since it was linked', `Test: ${target}: ${changed}`],
+    ],
+  ])('check says whether the code or the test changed, and exits 1', async ([test, code], lines) => {
+    await link('src/pricing.ts#priceOrder', '--test', `asserts-real:${target}`);
+    await writeFile(testFile(), test ?? '');
+    await writeFile(join(workspace, 'src', 'pricing.ts'), code ?? '');
+    expect(await run(['check'])).toEqual({
+      code: 1,
+      stdout: [claimLine, ...lines.map((line) => `  ${line}`), '1 of 1 claim to review.', ''].join('\n'),
+      stderr: '',
+    });
+  });
+
+  it('check says nothing when only another test changed', async () => {
+    await link('--test', `asserts-real:${target}`);
+    await writeFile(testFile(), tests.replace('4, 100', '3, 100'));
+    expect((await run(['check'])).code).toBe(0);
+  });
+
+  it.each([
+    ['asserts-real:test/pricing.test.ts#gone', 'test/pricing.test.ts has no test titled "gone" (write the title as it is in the file, with the same capital letters and spaces)'],
+    ['runs-only:test/pricing.test.ts#is slow', 'test/pricing.test.ts#is slow: does not run, because of the "skip" in line 5, so it proves nothing: it can only be tied with strength none'],
+  ])('refuses %s, and writes nothing', async (test, problem) => {
+    const before = await everyFile();
+    expect(await link('src/pricing.ts#priceOrder', '--test', test)).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: `ctxdoc: clm-00000002 was not linked\n  ${problem}\n`,
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it.each([target, `asserts:${target}`, `:${target}`, 'asserts-real', 'asserts-real:'])(
+    'refuses a test without one of the four strengths, and names them: %s',
+    async (test) => {
+      const before = await everyFile();
+      expect(await link('--test', test)).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: `ctxdoc: --test must be <strength>:<path>#<title>, and the strength is none, runs-only, asserts-with-fakes or asserts-real; got ${JSON.stringify(test)}\n`,
+      });
+      expect(await everyFile()).toEqual(before);
+    },
+  );
 });
 
 describe('ctxdoc check', () => {
@@ -619,7 +724,7 @@ describe('ctxdoc check', () => {
       code: 1,
       stdout: [
         `capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`,
-        '  src/pricing.ts#BULK_QUANTITY: has changed since it was linked',
+        '  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked',
         '1 of 3 claims to review.',
         '',
       ].join('\n'),
@@ -634,8 +739,8 @@ describe('ctxdoc check', () => {
     const [claim, ...pieces] = result.stdout.split('\n').slice(0, 3);
     expect(claim).toBe(`capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`);
     expect(pieces.sort()).toEqual([
-      '  src/pricing.ts#BULK_QUANTITY: has changed since it was linked',
-      '  src/pricing.ts#priceOrder: has changed since it was linked',
+      '  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked',
+      '  Code: src/pricing.ts#priceOrder: has changed since it was linked',
     ]);
     expect(result.stdout).toContain('2 of 3 claims to review.\n');
   });
@@ -661,8 +766,8 @@ describe('ctxdoc check', () => {
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
     const result = await run(['check']);
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain('  src/notice.ts#sendNotice: there is no file src/notice.ts in the repository');
-    expect(result.stdout).toContain('  src/pricing.ts#BULK_QUANTITY: has changed since it was linked\n');
+    expect(result.stdout).toContain('  Code: src/notice.ts#sendNotice: there is no file src/notice.ts in the repository');
+    expect(result.stdout).toContain('  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked\n');
     expect(result.stdout).toContain('2 of 3 claims to review.\n');
   });
 
@@ -676,15 +781,15 @@ describe('ctxdoc check', () => {
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
     const result = await run(['check']);
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain("  src/notice.ts#sendNotice: EACCES: permission denied, open 'notice.ts'\n");
-    expect(result.stdout).toContain('  src/pricing.ts#BULK_QUANTITY: has changed since it was linked\n');
+    expect(result.stdout).toContain("  Code: src/notice.ts#sendNotice: EACCES: permission denied, open 'notice.ts'\n");
+    expect(result.stdout).toContain('  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked\n');
   });
 
   it('says that no claim is tied to code when none is', async () => {
     await run(['init', '--store', 'empty']);
     expect(await run(['check', '--store', 'empty'])).toEqual({
       code: 0,
-      stdout: 'Nothing to review: no claim is tied to code yet.\n',
+      stdout: 'Nothing to review: no claim is tied to code or tests yet.\n',
       stderr: '',
     });
   });

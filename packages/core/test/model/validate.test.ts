@@ -250,6 +250,16 @@ describe('validateModel', () => {
     it('needs at least one anchor', () => {
       expect(problemsOfLink({ anchors: [] })).toEqual(['delta[0].anchors: must have at least one anchor']);
     });
+
+    it('has anchors, tests or both, and at least one', () => {
+      const test = { target: 'test/pricing.test.ts#a', fingerprint: 'v1:a', strength: 'asserts-real', strengthSource: 'person' };
+      const { anchors, ...without } = link;
+      const problems = (operation: object): string[] => problemsOf('changeRecord', { ...changeRecord, delta: [operation] });
+      expect(problems({ ...without, tests: [test] })).toEqual([]);
+      expect(problems({ ...without, anchors, tests: [test] })).toEqual([]);
+      expect(problems({ ...without, tests: [] })).toEqual(['delta[0].tests: must have at least one test']);
+      expect(problems(without)).toEqual(['delta[0]: must have anchors, tests or both']);
+    });
   });
 
   it('lists every problem of a document', () => {

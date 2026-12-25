@@ -15,6 +15,7 @@ import {
   type Anchoring,
   type IdSource,
   type Store,
+  type TestToLink,
 } from '../../src/index.js';
 
 const pedro = { type: 'human', name: 'Pedro Example' } as const;
@@ -40,7 +41,6 @@ let asked: string[];
 const code = new Set(['src/pricing.ts#priceOrder', 'src/pricing.ts#BULK_QUANTITY', 'src/cart.ts#Cart.#total']);
 const piecesOf = (symbol: string): AnchorPiece[] => [{ kind: 'function', line: symbol.length }];
 const anchoring: Anchoring = {
-  resolveTest: ({ title }) => Promise.reject(new Error(`no test is looked for, and ${title} was`)),
   resolve({ path, symbol }) {
     const target = `${path}#${symbol}`;
     asked.push(target);
@@ -50,7 +50,21 @@ const anchoring: Anchoring = {
         : { ok: false, problem: `${path} has nothing named ${symbol}` },
     );
   },
+  resolveTest({ path, title }) {
+    asked.push(`${path}#${title}`);
+    const pieces = [{ kind: 'test', line: 7 }];
+    if (title === 'is slow') {
+      return Promise.resolve({ ok: true, fingerprint: 'v1:slow', pieces, stoppedBy: { word: 'skip', line: 7 } });
+    }
+    return Promise.resolve(
+      title.startsWith('takes')
+        ? { ok: true, fingerprint: `v1:${title}`, pieces }
+        : { ok: false, problem: `${path} has no test titled "${title}"` },
+    );
+  },
 };
+const takes10 = 'test/pricing.test.ts#takes 10 % off';
+const takesMore = 'test/pricing.test.ts#takes more: 20 % off, order #2';
 const anchorOf = (path: string, symbol: string): object => ({
   target: `${path}#${symbol}`,
   mode: 'body',
@@ -93,10 +107,10 @@ async function everything(): Promise<string[]> {
 }
 
 /** The error of a link that must leave the store exactly as it was. */
-async function refusal(claim: string, targets: string[]): Promise<CommandError> {
+async function refusal(claim: string, targets: string[], tests: TestToLink[] = []): Promise<CommandError> {
   const before = await everything();
   try {
-    await linkClaim(at('2026-12-18T09:30:00Z'), { claim, targets, actor: pedro });
+    await linkClaim(at('2026-12-18T09:30:00Z'), { claim, targets, tests, actor: pedro });
   } catch (error) {
     expect(await everything()).toEqual(before);
     if (error instanceof CommandError) return error;
@@ -205,6 +219,129 @@ describe('linkClaim', () => {
       actor: pedro,
     });
     expect(asked).toEqual(['src/cart.ts#Cart.#total']);
+  });
+});
+
+describe('linkClaim with tests', () => {
+  const testRef = (target: string, title: string, strength: string): object => ({
+    target,
+    fingerprint: `v1:${title}`,
+    strength,
+    strengthSource: 'person',
+  });
+
+  it('adds each test to the claim with the strength the person gives it, and not to its anchors', async () => {
+    const [first, second] = (await readCapability(store, 'order-pricing')).claims;
+    const { changeRecord, tests } = await linkClaim(at('2026-12-18T09:30:00Z'), {
+      claim: 'clm-00000002',
+      targets: [],
+      tests: [{ target: takes10, strength: 'asserts-real' }, { target: takesMore, strength: 'runs-only' }],
+      actor: pedro,
+    });
+
+    const refs = [
+      testRef(takes10, 'takes 10 % off', 'asserts-real'),
+      testRef(takesMore, 'takes more: 20 % off, order #2', 'runs-only'),
+    ];
+    expect((await readCapability(store, 'order-pricing')).claims).toEqual([{ ...first, tests: refs }, second]);
+    expect(changeRecord.delta).toEqual([
+      { op: 'link', claim: 'clm-00000002', tests: refs, recordedAt: '2026-12-18T09:30:00Z' },
+    ]);
+    expect(changeRecord.intent).toBe('Link clm-00000002 of order-pricing to its tests by hand.');
+    expect(tests).toEqual([
+      { target: takes10, pieces: [{ kind: 'test', line: 7 }] },
+      { target: takesMore, pieces: [{ kind: 'test', line: 7 }] },
+    ]);
+    expect(await lintStore(store)).toEqual([]);
+  });
+
+  it('ties code and tests through one record', async () => {
+    const { changeRecord } = await linkClaim(at('2026-12-18T09:30:00Z'), {
+      claim: 'clm-00000002',
+      targets: ['src/pricing.ts#priceOrder'],
+      tests: [{ target: takes10, strength: 'asserts-with-fakes' }],
+      actor: pedro,
+    });
+    expect(changeRecord.delta).toEqual([
+      {
+        op: 'link',
+        claim: 'clm-00000002',
+        anchors: [anchorOf('src/pricing.ts', 'priceOrder')],
+        tests: [testRef(takes10, 'takes 10 % off', 'asserts-with-fakes')],
+        recordedAt: '2026-12-18T09:30:00Z',
+      },
+    ]);
+    expect(changeRecord.intent).toBe('Link clm-00000002 of order-pricing to its code and its tests by hand.');
+  });
+
+  it('keeps the tests and the anchors the claim already had', async () => {
+    const link = (targets: string[], tests: TestToLink[]): Promise<unknown> =>
+      linkClaim(at('2026-12-18T09:30:00Z'), { claim: 'clm-00000002', targets, tests, actor: pedro });
+    await link(['src/pricing.ts#priceOrder'], [{ target: takes10, strength: 'asserts-real' }]);
+    await link([], [{ target: takesMore, strength: 'none' }]);
+    await link(['src/pricing.ts#BULK_QUANTITY'], []);
+    const [claim] = (await readCapability(store, 'order-pricing')).claims;
+    expect(claim?.anchors).toHaveLength(2);
+    expect(claim?.tests?.map(({ target }) => target)).toEqual([takes10, takesMore]);
+  });
+
+  it('takes an edge case too, and a test that does not run with strength none', async () => {
+    const { claim } = await addClaim(at('2026-12-17T10:00:00Z'), { ...bulkRule, kind: 'edge-case', text: 'An empty order.' });
+    const slow = { target: 'test/pricing.test.ts#is slow', strength: 'none' } as const;
+    await linkClaim(at('2026-12-18T09:30:00Z'), { claim: claim.id, targets: [], tests: [slow], actor: pedro });
+    expect((await readCapability(store, 'order-pricing')).claims.at(-1)?.tests).toHaveLength(1);
+  });
+
+  it.each(['runs-only', 'asserts-with-fakes', 'asserts-real'] as const)(
+    'refuses a test that does not run with strength %s, and writes nothing',
+    async (strength) => {
+      const error = await refusal('clm-00000002', [], [{ target: 'test/pricing.test.ts#is slow', strength }]);
+      expect(error.problems).toEqual([
+        'test/pricing.test.ts#is slow: does not run, because of the "skip" in line 7, so it proves nothing: it can only be tied with strength none',
+      ]);
+    },
+  );
+
+  it('refuses a test that is not there, and does not tie the code given with it', async () => {
+    const error = await refusal('clm-00000002', ['src/pricing.ts#priceOrder'], [
+      { target: takes10, strength: 'asserts-real' },
+      { target: 'test/pricing.test.ts#is gone', strength: 'asserts-real' },
+    ]);
+    expect(error.message).toBe('clm-00000002 was not linked');
+    expect(error.problems).toEqual(['test/pricing.test.ts has no test titled "is gone"']);
+  });
+
+  it.each(['purpose', 'decision', 'constraint'] as const)('refuses a %s, before looking for the test', async (kind) => {
+    const { claim } = await addClaim(at('2026-12-17T10:00:00Z'), { ...bulkRule, kind });
+    const error = await refusal(claim.id, ['src/pricing.ts#priceOrder'], [{ target: takes10, strength: 'none' }]);
+    expect(error.message).toBe(`${claim.id} is a ${kind}: only a rule or an edge case can be tied to tests`);
+    expect(asked).toEqual([]);
+  });
+
+  it('refuses a test given twice, with one strength or two, and one the claim already has', async () => {
+    const real = { target: takes10, strength: 'asserts-real' } as const;
+    const twice = await refusal('clm-00000002', [], [real, { ...real, strength: 'none' }]);
+    expect(twice.problems).toEqual([`${takes10}: is given twice`]);
+
+    await linkClaim(at('2026-12-18T09:30:00Z'), { claim: 'clm-00000002', targets: [], tests: [real], actor: pedro });
+    const again = await refusal('clm-00000002', [], [{ ...real, strength: 'none' }]);
+    expect(again.problems).toEqual([`${takes10}: the claim is already linked to it`]);
+  });
+
+  it.each(['test/pricing.test.ts', 'test/pricing.test.ts#', '#takes 10 % off'])(
+    'refuses a target that is not a path and a title: %s',
+    async (target) => {
+      const error = await refusal('clm-00000002', [], [{ target, strength: 'none' }]);
+      expect(error.problems).toEqual([
+        `${target}: must be <path>#<title of the test>, for example test/pricing.test.ts#rounds half a cent up`,
+      ]);
+    },
+  );
+
+  it('refuses a test outside the repository', async () => {
+    const error = await refusal('clm-00000002', [], [{ target: '../a.test.ts#a', strength: 'none' }]);
+    expect(error.problems).toEqual(['../a.test.ts#a: must be relative to the repository root and use forward slashes']);
+    expect(asked).toEqual([]);
   });
 });
 
