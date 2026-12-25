@@ -1,6 +1,6 @@
 # ADR-0019: What a fingerprint ignores, and what a name takes
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-25
 - Refines: ADR-0004
 
