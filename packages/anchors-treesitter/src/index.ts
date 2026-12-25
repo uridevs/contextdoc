@@ -1,6 +1,6 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { extname, join } from 'node:path';
+import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import type { AnchorResolution, Anchoring } from '@contextdoc/core';
 import { Language, Parser, type Node } from 'web-tree-sitter';
 import { fingerprintOf } from './fingerprint.js';
@@ -25,7 +25,10 @@ export function createTreeSitterAnchoring(repository: string): Anchoring {
     async resolve({ path, symbol }): Promise<AnchorResolution> {
       const lang = langOfExtension[extname(path)];
       const code = await readSource(repository, path);
-      if (code === undefined) {
+      if (code === 'outside') {
+        return { ok: false, problem: `${path} leads outside the repository through a symbolic link` };
+      }
+      if (code === 'missing') {
         return {
           ok: false,
           problem: `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`,
@@ -38,7 +41,7 @@ export function createTreeSitterAnchoring(repository: string): Anchoring {
       const grammar = await grammarOf(lang);
       const parser = new Parser();
       try {
-        const tree = parser.setLanguage(grammar).parse(code);
+        const tree = parser.setLanguage(grammar).parse(code.text);
         // Without a language or with a cancelled parse there is no tree; neither can happen here.
         if (tree === null) throw new Error(`tree-sitter gave no tree for ${path}`);
         try {
@@ -98,19 +101,28 @@ function errorLine(node: Node): number | undefined {
 }
 
 /**
- * The text of a file, or undefined when there is none with exactly that path. Windows and macOS
- * open src/Pricing.ts when the file is src/pricing.ts and Linux does not, so every name on the way
- * is compared with what the folder lists: a target is good on every system or on none.
+ * The text of a file, unless there is none with exactly that path, or a symbolic link on the way
+ * leads out of the repository: nothing is listed or read there. Windows and macOS open
+ * src/Pricing.ts when the file is src/pricing.ts and Linux does not, so every name on the way is
+ * compared with what the folder lists: a target is good on every system or on none.
  */
-async function readSource(repository: string, path: string): Promise<string | undefined> {
-  let folder = repository;
+async function readSource(repository: string, path: string): Promise<{ text: string } | 'missing' | 'outside'> {
+  const root = await realpath(repository);
+  let folder = root;
   for (const name of path.split('/')) {
-    if (!(await isFolder(folder)) || !(await readdir(folder)).includes(name)) return undefined;
-    folder = join(folder, name);
+    if (!(await isFolder(folder)) || !(await readdir(folder)).includes(name)) return 'missing';
+    folder = await realpath(join(folder, name));
+    if (!isInside(root, folder)) return 'outside';
   }
-  if (await isFolder(folder)) return undefined;
+  if (await isFolder(folder)) return 'missing';
   // Line ends depend on how git checked the file out, and they would count inside a template.
-  return (await readFile(folder, 'utf8')).replace(/\r\n?/g, '\n');
+  return { text: (await readFile(folder, 'utf8')).replace(/\r\n?/g, '\n') };
+}
+
+/** Whether a real path is under a real folder. Between two drives of Windows it stays absolute. */
+function isInside(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 
 async function isFolder(path: string): Promise<boolean> {

@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AnchorResolution } from '@contextdoc/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTreeSitterAnchoring } from '../src/index.js';
 import { fingerprintOf, problemOf, repository, resolveIn } from './repository.js';
 
@@ -159,6 +163,67 @@ describe('refusing what is not there', () => {
       });
     },
   );
+
+  describe('when a symbolic link leads', () => {
+    let outside: string;
+
+    beforeEach(async () => {
+      outside = await mkdtemp(join(tmpdir(), 'contextdoc-outside-'));
+      await writeFile(join(outside, 'secret.ts'), 'export function plain() {}');
+      await resolveIn('src/code.ts', sharedCode, 'plain');
+    });
+
+    afterEach(async () => {
+      await rm(outside, { recursive: true, force: true });
+    });
+
+    const plainOf = (path: string, root = repository): Promise<AnchorResolution> =>
+      createTreeSitterAnchoring(root).resolve({ path, symbol: 'plain' });
+    const refusal = (path: string): AnchorResolution => ({
+      ok: false,
+      problem: `${path} leads outside the repository through a symbolic link`,
+    });
+
+    it('refuses a file outside the repository', async () => {
+      await symlink(join(outside, 'secret.ts'), join(repository, 'src', 'linked.ts'), 'file');
+      expect(await plainOf('src/linked.ts')).toEqual(refusal('src/linked.ts'));
+    });
+
+    it('refuses a folder outside the repository, whether the file is there or not', async () => {
+      await symlink(outside, join(repository, 'linked'), 'junction');
+      expect(await plainOf('linked/secret.ts')).toEqual(refusal('linked/secret.ts'));
+      expect(await plainOf('linked/none.ts')).toEqual(refusal('linked/none.ts'));
+    });
+
+    it('refuses a folder next to the repository whose name starts like it', async () => {
+      const next = `${repository}-next`;
+      await mkdir(next);
+      try {
+        await writeFile(join(next, 'secret.ts'), 'export function plain() {}');
+        await symlink(next, join(repository, 'linked'), 'junction');
+        expect(await plainOf('linked/secret.ts')).toEqual(refusal('linked/secret.ts'));
+      } finally {
+        await rm(next, { recursive: true, force: true });
+      }
+    });
+
+    it('takes a file or a folder that is inside the repository', async () => {
+      await symlink(join(repository, 'src'), join(repository, 'linked'), 'junction');
+      await symlink(join(repository, 'src', 'code.ts'), join(repository, 'linked.ts'), 'file');
+      expect((await plainOf('linked/code.ts')).ok).toBe(true);
+      expect((await plainOf('linked.ts')).ok).toBe(true);
+    });
+
+    it('takes the code of a repository that is itself reached through one', async () => {
+      await symlink(repository, join(outside, 'repository'), 'junction');
+      expect((await plainOf('src/code.ts', join(outside, 'repository'))).ok).toBe(true);
+    });
+
+    it('takes a folder of the repository whose name starts with two dots', async () => {
+      await resolveIn('..code/code.ts', sharedCode, 'plain');
+      expect((await plainOf('..code/code.ts')).ok).toBe(true);
+    });
+  });
 
   it('refuses a language it does not read', async () => {
     expect(await problemOf('src/code.py', 'def plain(): pass', 'plain')).toBe(

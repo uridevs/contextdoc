@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { encodeId } from '@contextdoc/core';
@@ -67,6 +67,13 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
 }
 
 const store = (...parts: string[]): string => join(workspace, '.contextdoc', ...parts);
+
+/** The path and the text of every file of the store. */
+async function everyFile(): Promise<[string, string][]> {
+  const entries = await readdir(store(), { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  return Promise.all(files.sort().map(async (file): Promise<[string, string]> => [file, await readFile(file, 'utf8')]));
+}
 
 async function initWithCapability(): Promise<void> {
   expect((await run(['init'])).code).toBe(0);
@@ -439,6 +446,27 @@ describe('ctxdoc link', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  it('refuses code outside the repository, reached through a link, and writes nothing', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'contextdoc-outside-'));
+    try {
+      await writeFile(join(outside, 'secret.ts'), 'export function secret() {}\n');
+      await symlink(outside, join(workspace, 'src', 'linked'), 'junction');
+      const before = await everyFile();
+      const result = await run(['link', 'clm-00000002', priceTarget, 'src/linked/secret.ts#secret'], { replace: linkIds });
+
+      expect(result).toEqual({
+        code: 2,
+        stdout: '',
+        stderr:
+          'ctxdoc: clm-00000002 was not linked\n' +
+          '  src/linked/secret.ts leads outside the repository through a symbolic link\n',
+      });
+      expect(await everyFile()).toEqual(before);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   it('reads the path from the root of the repository, wherever it is run', async () => {
