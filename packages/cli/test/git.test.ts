@@ -218,8 +218,7 @@ describe('ctxdoc link', () => {
   it('says that the folder is not in a git repository', async () => {
     expect(await run(link('clm-00000001'))).toEqual(
       refused(
-        'cannot read the root of the repository: this folder is not in a git repository. ' +
-          'Run ctxdoc inside one that has at least one commit',
+        'cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one',
       ),
     );
   });
@@ -232,5 +231,19 @@ describe('ctxdoc link', () => {
     const id = /clm-[0-9a-z]{8}/.exec((await run(addRule)).stdout)?.[0] ?? '';
 
     expect(await run(link(id), environmentWith(author), join(workspace, 'src'))).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe('ctxdoc check', () => {
+  it('says that the folder is not in a git repository, and asks for no commit', async () => {
+    expect(await run(['check'])).toEqual(
+      refused('cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one'),
+    );
+  });
+
+  it('needs no commit', async () => {
+    git('init', '--quiet');
+
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
   });
 });

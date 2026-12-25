@@ -45,7 +45,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
         // Without --quiet: a git that fails in silence must not pass for a repository with no commits.
         commit = await git(['rev-parse', '--verify', 'HEAD']);
       } catch (error) {
-        throw gitProblem('the current commit', error);
+        throw gitProblem('the current commit', error, ' that has at least one commit');
       }
       if (!/^[0-9a-f]{40,64}$/.test(commit)) {
         throw new CommandError(`cannot read the current commit: git did not answer with a commit. ${CHECK_GIT}`);
@@ -63,15 +63,14 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
 }
 
 // Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
-function gitProblem(what: string, error: unknown): CommandError {
+// needed is what the repository must also have, for a person who is outside one.
+function gitProblem(what: string, error: unknown, needed = ''): CommandError {
   const { code, signal, stderr } = exitOf(error);
   if (code === 'ENOENT') {
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
   }
   if (stderr.includes('not a git repository')) {
-    return new CommandError(
-      `cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one that has at least one commit`,
-    );
+    return new CommandError(`cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one${needed}`);
   }
   if (stderr.includes('Needed a single revision')) {
     return new CommandError(
