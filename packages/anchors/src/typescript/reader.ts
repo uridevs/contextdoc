@@ -2,6 +2,7 @@ import type ts from 'typescript';
 import type { Reader, Token, Unreadable } from '../reader.js';
 import { findName, topDeclarations, type TopDeclaration } from './names.js';
 import { lineAt, parse } from './parse.js';
+import { findTest } from './tests.js';
 import { commentsBetween, cut } from './tokens.js';
 
 /** The reader of TypeScript, TSX and JavaScript, on the compiler of TypeScript (ADR-0023). */
@@ -17,6 +18,7 @@ export const reader: Reader = {
         tokens,
         comments: commentsBetween(tokens, source),
         find: (symbol) => findName((declarations ??= topDeclarations(file, pieces)), file, pieces, symbol),
+        findTest: (title) => findTest(file, pieces, title),
       }
     );
   },

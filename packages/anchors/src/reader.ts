@@ -71,6 +71,8 @@ export interface Reading {
   comments: readonly Stretch[];
   /** Looks for what the text after the # names. */
   find(symbol: string): NameSearch;
+  /** Looks for the tests with a title. Undefined when there is none. */
+  findTest(title: string): TestSearch | undefined;
 }
 
 export type NameSearch =
@@ -88,6 +90,20 @@ export type NameSearch =
 export interface Declaration extends AnchorPiece {
   /** What it covers, without what is written around it, such as "export". */
   spans: readonly Span[];
+}
+
+/** What the text that is left out does to the rest: an only that is left out stops the tied test. */
+export type Mark = 'only';
+
+/** The tests with one title, which are the file without the others (ADR-0021). */
+export interface TestSearch {
+  /** Where the title of each one is. */
+  lines: readonly number[];
+  /** The other tests, and the groups that have nothing else. */
+  leftOut: readonly Span[];
+  marks: readonly Mark[];
+  /** The word because of which one of them is written not to run. With no word, it has no code to run. */
+  stoppedBy?: { word?: string; line: number };
 }
 
 export interface Inside {

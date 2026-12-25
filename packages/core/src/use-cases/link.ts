@@ -228,8 +228,9 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
       found.problems.push(resolved.problem);
     } else if (resolved.stoppedBy !== undefined && strength !== 'none') {
       const { word, line } = resolved.stoppedBy;
+      const why = word === undefined ? 'it has no code to run' : `of the "${word}"`;
       found.problems.push(
-        `${target}: does not run, because of the "${word}" in line ${String(line)}, so it proves nothing: it can only be tied with strength none`,
+        `${target}: does not run, because ${why} in line ${String(line)}, so it proves nothing: it can only be tied with strength none`,
       );
     } else {
       found.made.push({ target, fingerprint: resolved.fingerprint, strength, strengthSource: 'person' });

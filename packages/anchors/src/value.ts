@@ -1,12 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { AnchorPiece } from '@contextdoc/core';
-import type { Declaration, Reading, Span, Stretch, Token } from './reader.js';
+import type { Declaration, Mark, Reading, Span, Stretch, Token } from './reader.js';
 
 // The text that is hashed, the same for every language (ADR-0023). A value is stored with each
 // claim, so changing anything here is a new version of the rules of every language.
-
-/** What the text that is left out does to the rest: an only that is left out stops the tied test. */
-export type Mark = 'only';
 
 interface Without {
   leftOut?: readonly Span[];

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { AnchorResolution, FileResolution, SignatureResolution } from '@contextdoc/core';
+import type { AnchorResolution, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
 import { afterEach, beforeEach } from 'vitest';
 import { createAnchoring } from '../src/index.js';
 
@@ -35,6 +35,11 @@ export async function resolveSignatureIn(path: string, code: string, symbol: str
 export async function resolveFileIn(path: string, code: string): Promise<FileResolution> {
   await write(path, code);
   return createAnchoring(repository).resolveFile(path);
+}
+
+export async function resolveTestIn(path: string, code: string, title: string): Promise<TestResolution> {
+  await write(path, code);
+  return createAnchoring(repository).resolveTest({ path, title });
 }
 
 export async function fingerprintOf(path: string, code: string, symbol: string): Promise<string> {

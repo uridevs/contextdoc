@@ -57,8 +57,8 @@ export type TestResolution =
       fingerprint: string;
       /** One for each test with that title, in the order of the file. */
       pieces: readonly AnchorPiece[];
-      /** The word that keeps one of them from running, such as skip, and its line. */
-      stoppedBy?: { word: string; line: number };
+      /** The word that keeps one of them from running, such as skip, and its line. With no word, it has no code to run. */
+      stoppedBy?: { word?: string; line: number };
     }
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };

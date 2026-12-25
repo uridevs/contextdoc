@@ -79,6 +79,9 @@ const anchoring: Anchoring = {
     if (title === 'is slow') {
       return Promise.resolve({ ok: true, fingerprint: 'v1:slow', pieces, stoppedBy: { word: 'skip', line: 7 } });
     }
+    if (title === 'is empty') {
+      return Promise.resolve({ ok: true, fingerprint: 'v1:empty', pieces, stoppedBy: { line: 7 } });
+    }
     return Promise.resolve(
       title.startsWith('takes')
         ? { ok: true, fingerprint: `v1:${title}`, pieces }
@@ -349,6 +352,13 @@ describe('linkClaim with tests', () => {
     const slow = { target: 'test/pricing.test.ts#is slow', strength: 'none' } as const;
     await linkClaim(at('2026-12-18T09:30:00Z'), { claim: claim.id, targets: [], tests: [slow], actor: pedro });
     expect((await readCapability(store, 'order-pricing')).claims.at(-1)?.tests).toHaveLength(1);
+  });
+
+  it('refuses a test that has nothing to run, which no word says', async () => {
+    const error = await refusal('clm-00000002', [], [{ target: 'test/pricing.test.ts#is empty', strength: 'asserts-real' }]);
+    expect(error.problems).toEqual([
+      'test/pricing.test.ts#is empty: does not run, because it has no code to run in line 7, so it proves nothing: it can only be tied with strength none',
+    ]);
   });
 
   it.each(['runs-only', 'asserts-with-fakes', 'asserts-real'] as const)(

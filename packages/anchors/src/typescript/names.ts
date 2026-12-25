@@ -57,7 +57,7 @@ export function topDeclarations(file: ts.SourceFile, cut: Cut): TopDeclaration[]
   };
 
   const addVariables = (list: ts.VariableDeclarationList, isInFile: boolean): void => {
-    const scope: ts.NodeFlags = list.flags & ts.NodeFlags.BlockScoped;
+    const scope = scopeOf(list);
     // const, using and await using.
     const isFixed = scope !== ts.NodeFlags.None && scope !== ts.NodeFlags.Let;
     const kind = isFixed ? 'constant' : 'variable';
@@ -87,7 +87,7 @@ export function topDeclarations(file: ts.SourceFile, cut: Cut): TopDeclaration[]
     }
     if (ts.isFunctionLike(node) || ts.isClassLike(node) || ts.isModuleDeclaration(node)) return;
     if (ts.isVariableDeclarationList(node)) {
-      if ((node.flags & ts.NodeFlags.BlockScoped) === 0) addVariables(node, false);
+      if (scopeOf(node) === ts.NodeFlags.None) addVariables(node, false);
       return;
     }
     ts.forEachChild(node, addFromInside);
@@ -186,6 +186,11 @@ function withoutSpace(text: string): string {
 
 export function hasModifier(node: ts.HasModifiers, kind: ts.SyntaxKind): boolean {
   return ts.getModifiers(node)?.some((modifier) => modifier.kind === kind) === true;
+}
+
+/** None for var, and Let, Const, Using or AwaitUsing. */
+export function scopeOf({ flags }: ts.VariableDeclarationList): ts.NodeFlags {
+  return flags & ts.NodeFlags.BlockScoped;
 }
 
 export function isFunctionValue(node: ts.Node | undefined): node is ts.ArrowFunction | ts.FunctionExpression {

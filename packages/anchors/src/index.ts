@@ -1,5 +1,5 @@
 import { basename, extname } from 'node:path';
-import type { AnchorResolution, Anchoring, FileResolution, SignatureResolution } from '@contextdoc/core';
+import type { AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
 import { readSource } from './files.js';
 import type { Language, NameSearch, Reading } from './reader.js';
 import { typescript } from './typescript/index.js';
@@ -12,8 +12,8 @@ export const readableFiles = `${names.slice(0, -1).join(', ')} or ${names.at(-1)
 
 type Problem = { ok: false; problem: string };
 
-/** Finds and gives a value to symbols and whole files, in the files of a repository, given by its root folder. */
-export function createAnchoring(repository: string): Omit<Anchoring, 'resolveTest'> {
+/** Finds and gives a value to symbols, whole files and tests, in the files of a repository, given by its root folder. */
+export function createAnchoring(repository: string): Anchoring {
   return {
     resolve: ({ path, symbol }, rules) =>
       ask(repository, path, rules, `${symbol} in ${path}`, (reading, language): AnchorResolution => {
@@ -40,6 +40,21 @@ export function createAnchoring(repository: string): Omit<Anchoring, 'resolveTes
 
     resolveFile: (path, rules) =>
       ask(repository, path, rules, path, (reading, language): FileResolution => ({ ok: true, fingerprint: valueOfFile(language.rules, reading) })),
+
+    resolveTest: ({ path, title }, rules) =>
+      ask(repository, path, rules, `"${title}" in ${path}`, (reading, language): TestResolution => {
+        const test = reading.findTest(title);
+        if (test === undefined) {
+          return problem(`${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
+        }
+        const { lines, leftOut, marks, stoppedBy } = test;
+        return {
+          ok: true,
+          fingerprint: valueOfFile(language.rules, reading, { leftOut, marks }),
+          pieces: lines.map((line) => ({ kind: 'test', line })),
+          ...(stoppedBy === undefined ? {} : { stoppedBy }),
+        };
+      }),
   };
 }
 

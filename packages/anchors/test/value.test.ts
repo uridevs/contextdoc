@@ -58,7 +58,7 @@ const token = (kind: TokenKind, written: string, start = 0): Token => ({ kind, t
 describe('a value', () => {
   it('has its marks after the pieces of the text, and the rules it is given in front', () => {
     const tokens = [token('word', 'a'), token('layout', ' ', 1), token('word', 'b', 2)];
-    const reading = { tokens, comments: [], find: () => ({ found: false as const }) };
+    const reading = { tokens, comments: [], find: () => ({ found: false as const }), findTest: () => undefined };
     expect(valueOfFile('ts1', reading, { leftOut: [[2, 3]], marks: ['only'] })).toBe(valueOf('["word","a"]["mark","only"]|'));
     expect(valueOfDeclarations('xx9', reading, [{ kind: 'function', line: 1, spans: [[0, 1], [2, 3]] }])).toBe(valueOf('["word","a"]["word","b"]|').replace('ts1', 'xx9'));
   });
