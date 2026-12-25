@@ -12,7 +12,7 @@ export type {
 } from './model/schemas.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
-export type { AnchorResolution, AnchorTarget, Anchoring } from './ports/anchoring.js';
+export type { AnchorPiece, AnchorResolution, AnchorTarget, Anchoring } from './ports/anchoring.js';
 export { timestampOf, type Clock } from './ports/clock.js';
 export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';
 export { createMemoryStore } from './ports/memory-store.js';
@@ -31,6 +31,6 @@ export { renderCapabilityViews, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
 export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
-export { assertClaimId, linkClaim, type LinkClaimInput, type LinkContext } from './use-cases/link.js';
+export { assertClaimId, linkClaim, type Link, type LinkClaimInput, type LinkContext } from './use-cases/link.js';
 export { lintStore, type LintProblem } from './use-cases/lint.js';
 export { renderStoreViews } from './use-cases/render-views.js';

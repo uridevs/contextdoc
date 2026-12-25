@@ -407,6 +407,40 @@ describe('ctxdoc link', () => {
     expect((await run(['lint'])).code).toBe(0);
   });
 
+  it('says when a name is more than one thing, with the kind and the line of each', async () => {
+    await writeFile(
+      join(workspace, 'src', 'cart.ts'),
+      [
+        'export type Price = number;',
+        'const Price = 1;',
+        'export class Cart {',
+        '  static add() {}',
+        '  add() {}',
+        '  get total() { return 1; }',
+        '  set total(a) {}',
+        '  static set total(a) {}',
+        '  get size() { return 1; }',
+        '  set size(a) {}',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const targets = ['Price', 'Cart.add', 'Cart.total', 'Cart.size', 'Cart'].map((symbol) => `src/cart.ts#${symbol}`);
+    const result = await run(['link', 'clm-00000002', ...targets], { replace: linkIds });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      [
+        'Linked clm-00000002 of capabilities/order-pricing.yaml through changes/2026-12-17-chg-00000009.yaml:',
+        ...targets.map((target) => `  ${target}`),
+        'src/cart.ts#Price is 2 things in that file, and the claim is tied to all of them: a type (line 1), a constant (line 2)',
+        'src/cart.ts#Cart.add is 2 things in that file, and the claim is tied to all of them: a static method (line 4), a method (line 5)',
+        'src/cart.ts#Cart.total is 3 things in that file, and the claim is tied to all of them: a getter (line 6), a setter (line 7), a static setter (line 8)',
+        '',
+      ].join('\n'),
+    );
+  });
+
   it('reads the path from the root of the repository, wherever it is run', async () => {
     const result = await run(['link', 'clm-00000002', priceTarget], { cwd: join(workspace, 'src'), replace: linkIds });
     expect(result.code).toBe(0);

@@ -1,6 +1,6 @@
 import { claimId, repositoryTarget, type Actor, type Anchor, type Capability, type ChangeRecord, type Claim } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
-import type { Anchoring } from '../ports/anchoring.js';
+import type { AnchorPiece, Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
 import { readListedCapability } from './capabilities.js';
@@ -18,6 +18,12 @@ export interface LinkClaimInput {
   actor: Actor;
 }
 
+/** What a target stands for. It is told to the person and not stored: nothing would read it. */
+export interface Link {
+  target: string;
+  pieces: readonly AnchorPiece[];
+}
+
 /**
  * Ties a claim to the code that fulfils it, through a change record of origin manual (ADR-0017).
  * Every target is found before anything is written, so one wrong name leaves the store as it was.
@@ -25,13 +31,13 @@ export interface LinkClaimInput {
 export async function linkClaim(
   context: LinkContext,
   input: LinkClaimInput,
-): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string }> {
+): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string; links: Link[] }> {
   assertClaimId(input.claim);
   if (input.targets.length === 0) {
     throw new CommandError('a link needs at least one target');
   }
   const { capability, claim } = await findClaim(context, input.claim);
-  const anchors = await anchorsFor(context.anchoring, claim, input.targets);
+  const { anchors, links } = await anchorsFor(context.anchoring, claim, input.targets);
 
   const changeId = context.ids.next('chg');
   const recordedAt = timestampOf(context.clock);
@@ -61,7 +67,7 @@ export async function linkClaim(
   const changeName = `${recordedAt.slice(0, 10)}-${changeId}`;
   await context.store.write('change', changeName, changeText);
   await context.store.write('capability', capability.id, capabilityText);
-  return { capability: capability.id, changeRecord, changeFile: documentPath('change', changeName) };
+  return { capability: capability.id, changeRecord, changeFile: documentPath('change', changeName), links };
 }
 
 export function assertClaimId(id: string): void {
@@ -88,8 +94,13 @@ async function findClaim({ store }: LinkContext, id: string): Promise<{ capabili
   return first;
 }
 
-async function anchorsFor(anchoring: Anchoring, claim: Claim, targets: readonly string[]): Promise<Anchor[]> {
+async function anchorsFor(
+  anchoring: Anchoring,
+  claim: Claim,
+  targets: readonly string[],
+): Promise<{ anchors: Anchor[]; links: Link[] }> {
   const anchors: Anchor[] = [];
+  const links: Link[] = [];
   const problems: string[] = [];
   for (const [index, target] of targets.entries()) {
     const hash = target.indexOf('#');
@@ -114,6 +125,7 @@ async function anchorsFor(anchoring: Anchoring, claim: Claim, targets: readonly 
     const resolved = await anchoring.resolve({ path: target.slice(0, hash), symbol: target.slice(hash + 1) });
     if (resolved.ok) {
       anchors.push({ target, mode: 'body', fingerprint: resolved.fingerprint, lang: resolved.lang });
+      links.push({ target, pieces: resolved.pieces });
     } else {
       problems.push(resolved.problem);
     }
@@ -121,5 +133,5 @@ async function anchorsFor(anchoring: Anchoring, claim: Claim, targets: readonly 
   if (problems.length > 0) {
     throw new CommandError(`${claim.id} was not linked`, problems);
   }
-  return anchors;
+  return { anchors, links };
 }

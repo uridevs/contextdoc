@@ -11,6 +11,7 @@ import {
   readCapability,
   storeKinds,
   type AddClaimInput,
+  type AnchorPiece,
   type Anchoring,
   type IdSource,
   type Store,
@@ -37,13 +38,14 @@ let ids: IdSource;
 let asked: string[];
 
 const code = new Set(['src/pricing.ts#priceOrder', 'src/pricing.ts#BULK_QUANTITY', 'src/cart.ts#Cart.#total']);
+const piecesOf = (symbol: string): AnchorPiece[] => [{ kind: 'function', line: symbol.length }];
 const anchoring: Anchoring = {
   resolve({ path, symbol }) {
     const target = `${path}#${symbol}`;
     asked.push(target);
     return Promise.resolve(
       code.has(target)
-        ? { ok: true, fingerprint: `v1:${symbol}`, lang: 'typescript' }
+        ? { ok: true, fingerprint: `v1:${symbol}`, lang: 'typescript', pieces: piecesOf(symbol) }
         : { ok: false, problem: `${path} has nothing named ${symbol}` },
     );
   },
@@ -148,6 +150,20 @@ describe('linkClaim', () => {
       status: 'applied',
     });
     expect(await store.read('change', '2026-12-18-chg-00000005')).toContain('name: Pedro Example\n');
+  });
+
+  it('gives back what each target stands for, which is not kept in the store', async () => {
+    const { links } = await linkClaim(at('2026-12-18T09:30:00Z'), {
+      claim: 'clm-00000002',
+      targets: ['src/pricing.ts#priceOrder', 'src/pricing.ts#BULK_QUANTITY'],
+      actor: pedro,
+    });
+
+    expect(links).toEqual([
+      { target: 'src/pricing.ts#priceOrder', pieces: [{ kind: 'function', line: 10 }] },
+      { target: 'src/pricing.ts#BULK_QUANTITY', pieces: [{ kind: 'function', line: 13 }] },
+    ]);
+    expect((await everything()).join('\n')).not.toMatch(/pieces|kind: function/);
   });
 
   it('keeps the anchors the claim already had', async () => {

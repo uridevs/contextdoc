@@ -8,8 +8,17 @@ export interface AnchorTarget {
   symbol: string;
 }
 
+/** One of the things a name stands for: a type and a constant can share it. */
+export interface AnchorPiece {
+  /** What it is, as a noun without its article: "type", "static method". */
+  kind: string;
+  /** The line of its name, or of the first one when it is declared in parts. */
+  line: number;
+}
+
 export type AnchorResolution =
-  | { ok: true; fingerprint: string; lang: string }
+  /** The fingerprint covers every piece. They come in the order of the file. */
+  | { ok: true; fingerprint: string; lang: string; pieces: readonly AnchorPiece[] }
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 

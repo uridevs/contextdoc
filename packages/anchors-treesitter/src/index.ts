@@ -70,13 +70,18 @@ function resolveIn(program: Node, path: string, symbol: string, lang: Lang): Anc
     };
   }
   // An error elsewhere in the file does not matter: the grammar does not know every new syntax.
-  for (const node of search.nodes) {
+  for (const node of search.pieces.flatMap(({ nodes }) => nodes)) {
     const line = errorLine(node);
     if (line !== undefined) {
       return { ok: false, problem: `${symbol} in ${path} has a syntax error at line ${String(line)}` };
     }
   }
-  return { ok: true, fingerprint: fingerprintOf([search.nodes]), lang };
+  return {
+    ok: true,
+    fingerprint: fingerprintOf(search.pieces.map(({ nodes }) => nodes)),
+    lang,
+    pieces: search.pieces.map(({ kind, line }) => ({ kind, line })),
+  };
 }
 
 /** The line of the first thing the grammar could not read, or undefined when it read everything. */

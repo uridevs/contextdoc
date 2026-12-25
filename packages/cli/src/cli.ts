@@ -17,6 +17,7 @@ import {
   readCapability,
   renderStoreViews,
   type Actor,
+  type AnchorPiece,
   type Anchoring,
   type CapabilitySummary,
   type Claim,
@@ -153,13 +154,17 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       assertClaimId(claimId);
       const anchoring = openCode(await environment.git.root());
       const actor = await currentActor(environment);
-      const { capability: capabilityId, changeFile } = await linkClaim(
+      const { capability: capabilityId, changeFile, links } = await linkClaim(
         { store, clock: environment.clock, ids: environment.ids, anchoring },
         { claim: claimId, targets, actor },
       );
       out(`Linked ${claimId} of ${documentPath('capability', capabilityId)} through ${changeFile}:`);
       targets.forEach((target) => {
         out(`  ${target}`);
+      });
+      links.filter(({ pieces }) => pieces.length > 1 && !isGetterWithSetter(pieces)).forEach(({ target, pieces }) => {
+        const list = pieces.map(({ kind, line }) => `a ${kind} (line ${String(line)})`).join(', ');
+        out(`${target} is ${String(pieces.length)} things in that file, and the claim is tied to all of them: ${list}`);
       });
     });
 
@@ -253,6 +258,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     );
     return BUG;
   }
+}
+
+/** The two halves of one property, which nobody would call two things. */
+function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
+  const kinds = pieces.map(({ kind }) => kind).sort().join();
+  return kinds === 'getter,setter' || kinds === 'static getter,static setter';
 }
 
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */

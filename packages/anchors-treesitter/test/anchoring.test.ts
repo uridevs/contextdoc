@@ -85,6 +85,7 @@ describe('naming a piece of code', () => {
         ok: true,
         fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string,
         lang,
+        pieces: [{ kind: expect.any(String) as string, line: expect.any(Number) as number }],
       });
     });
   });

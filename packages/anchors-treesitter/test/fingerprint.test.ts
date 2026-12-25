@@ -277,4 +277,8 @@ describe('the written-down fingerprint', () => {
   it.each(writtenDown)('of row %s, in %s', async (_, path, code, fingerprint) => {
     expect(await valueOf(path, code)).toBe(fingerprint);
   });
+
+  it('of a name that is two things', async () => {
+    expect(await fingerprintOf('code.ts', 'export type f = 1;\nconst f = 2;', 'f')).toBe('v1:43f85b397e4c2a9ee85cc6052c00aef7267257f0068985735d52c780a69e848e');
+  });
 });
