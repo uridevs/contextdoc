@@ -131,7 +131,8 @@ function refuseLeftOut(kind: StoreKind, entries: readonly Dirent[]): void {
 
 const yamlEnding = /\.ya?ml$/i;
 // Emacs makes `.#<name>` while a file has changes that are not saved, and macOS `._<name>` on some disks.
-const madeByOthers = /^\.[#_]/;
+// In capabilities/ nothing that starts with a dot counts: no id does, and other programs leave such files.
+const madeByOthers = (kind: StoreKind): RegExp => (kind === 'capability' ? /^\./ : /^\.[#_]/);
 
 /** The id that a file is meant to have, whatever its ending in YAML, or its endings. */
 function meantId(name: string): string {
@@ -142,7 +143,7 @@ function meantId(name: string): string {
 function whyLeftOut(kind: StoreKind, entry: Dirent, entries: readonly Dirent[]): string | undefined {
   const { folder, extension } = layout[kind];
   const { name } = entry;
-  if (!yamlEnding.test(name) || madeByOthers.test(name)) return undefined;
+  if (!yamlEnding.test(name) || madeByOthers(kind).test(name)) return undefined;
   if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
   if (!entry.isFile()) return 'is not a file';
   const wellEnded = name.endsWith(extension);
