@@ -22,7 +22,30 @@ export type AnchorResolution =
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 
+/** A test in a file: "test/pricing.test.ts#rounds half a cent up". */
+export interface TestTarget {
+  /** Relative to the repository root, with forward slashes. */
+  path: string;
+  /** As it is written in the file (ADR-0021). The title of its group is not part of it. */
+  title: string;
+}
+
+export type TestResolution =
+  | {
+      ok: true;
+      /** Covers the whole file without the other tests. */
+      fingerprint: string;
+      /** One for each test with that title, in the order of the file. */
+      pieces: readonly AnchorPiece[];
+      /** The word that keeps one of them from running, such as skip, and its line. */
+      stoppedBy?: { word: string; line: number };
+    }
+  /** Why the target cannot be tied to, as a sentence that names it. */
+  | { ok: false; problem: string };
+
+/** Both reject with a CommandError when the file is there and cannot be read. */
 export interface Anchoring {
-  /** Rejects with a CommandError when the code is there and cannot be read. */
   resolve(target: AnchorTarget): Promise<AnchorResolution>;
+  /** Reads the test and never runs it. */
+  resolveTest(target: TestTarget): Promise<TestResolution>;
 }

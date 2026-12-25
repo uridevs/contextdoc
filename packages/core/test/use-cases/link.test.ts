@@ -40,6 +40,7 @@ let asked: string[];
 const code = new Set(['src/pricing.ts#priceOrder', 'src/pricing.ts#BULK_QUANTITY', 'src/cart.ts#Cart.#total']);
 const piecesOf = (symbol: string): AnchorPiece[] => [{ kind: 'function', line: symbol.length }];
 const anchoring: Anchoring = {
+  resolveTest: ({ title }) => Promise.reject(new Error(`no test is looked for, and ${title} was`)),
   resolve({ path, symbol }) {
     const target = `${path}#${symbol}`;
     asked.push(target);

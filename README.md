@@ -59,7 +59,7 @@ Every command but `init` finds the store through `--store <dir>`, then the `CONT
 |---|---|
 | `packages/core` | `@contextdoc/core`: model, routing, check and policy. Does no I/O. |
 | `packages/store-fs` | `@contextdoc/store-fs`: the store kept in a directory. |
-| `packages/anchors-treesitter` | `@contextdoc/anchors-treesitter`: finds a symbol in the code and takes its fingerprint. |
+| `packages/anchors-treesitter` | `@contextdoc/anchors-treesitter`: finds a symbol or a test in the code and takes its fingerprint. |
 | `packages/cli` | `contextdoc`: the `ctxdoc` command line. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
 | `fixtures/sample-store` | A store for the sample app, written by the commands: `order-pricing` and its three rules. A test rewrites it and compares the bytes; after changing the commands, regenerate it with `pnpm build` and `pnpm sample-store`. |

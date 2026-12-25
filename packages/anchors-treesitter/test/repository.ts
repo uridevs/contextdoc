@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { AnchorResolution } from '@contextdoc/core';
+import type { AnchorResolution, TestResolution } from '@contextdoc/core';
 import { afterEach, beforeEach } from 'vitest';
 import { createTreeSitterAnchoring } from '../src/index.js';
 
@@ -16,11 +16,20 @@ afterEach(async () => {
   await rm(repository, { recursive: true, force: true });
 });
 
-export async function resolveIn(path: string, code: string, symbol: string): Promise<AnchorResolution> {
+async function write(path: string, code: string): Promise<void> {
   const file = join(repository, ...path.split('/'));
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, code);
+}
+
+export async function resolveIn(path: string, code: string, symbol: string): Promise<AnchorResolution> {
+  await write(path, code);
   return createTreeSitterAnchoring(repository).resolve({ path, symbol });
+}
+
+export async function resolveTestIn(path: string, code: string, title: string): Promise<TestResolution> {
+  await write(path, code);
+  return createTreeSitterAnchoring(repository).resolveTest({ path, title });
 }
 
 export async function fingerprintOf(path: string, code: string, symbol: string): Promise<string> {

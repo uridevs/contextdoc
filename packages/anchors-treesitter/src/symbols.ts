@@ -17,7 +17,7 @@ const kindOfDeclaration: Readonly<Record<string, string>> = {
 const variableDeclarations = new Set(['lexical_declaration', 'variable_declaration']);
 const methodDeclarations = new Set(['method_definition', 'method_signature', 'abstract_method_signature']);
 export const fieldDeclarations = new Set(['public_field_definition', 'field_definition', 'property_signature']);
-const functionValues = new Set(['arrow_function', 'function_expression', 'generator_function']);
+export const functionValues = new Set(['arrow_function', 'function_expression', 'generator_function']);
 
 /** One of the things a name stands for, with every node that declares it, in the order of the file. */
 export interface Piece extends AnchorPiece {
@@ -220,7 +220,7 @@ export function identifierIn(string: Node): string | undefined {
   return /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u.test(text) ? text : undefined;
 }
 
-function lineOf(node: Node): number {
+export function lineOf(node: Node): number {
   return node.startPosition.row + 1;
 }
 
@@ -277,9 +277,7 @@ function withoutType(expression: Node): Node | undefined {
  * members in the same way.
  */
 export function errorTouching(program: Node, symbol: string): Node | undefined {
-  if (!program.hasError) return undefined;
-  // When the whole file is one error, it starts at the first piece left loose, not at line 1.
-  if (program.isError) return program.children.find(({ isNamed, hasError }) => !isNamed || hasError) ?? program;
+  if (!program.hasError || program.isError) return errorOf(program);
   const dot = symbol.indexOf('.');
   if (dot < 0) return firstError([program], topParts(program), (part) => errorIfWritten(symbol, part));
 
@@ -291,6 +289,14 @@ export function errorTouching(program: Node, symbol: string): Node | undefined {
     if (body === null) return errorIfWritten(owner, part);
     return firstError(part.nodes, memberParts(body), (inner) => errorIfWritten(member, inner));
   });
+}
+
+/** The first error of the file, wherever it is. */
+export function errorOf(program: Node): Node | undefined {
+  if (!program.hasError) return undefined;
+  // When the whole file is one error, it starts at the first piece left loose, not at line 1.
+  if (program.isError) return program.children.find(({ isNamed, hasError }) => !isNamed || hasError) ?? program;
+  return firstError([program]);
 }
 
 /** The declarations of a file, with or without a name, and what it takes from other files. */

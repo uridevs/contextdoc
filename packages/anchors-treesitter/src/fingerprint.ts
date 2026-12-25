@@ -13,16 +13,31 @@ const VERSION = 'v1';
  */
 export function fingerprintOf(pieces: readonly (readonly Node[])[]): string {
   // A token is written as JSON, so a line break can only be the end of a piece.
-  const text = pieces.map(textOf).sort().join('\n');
+  return hashOf(pieces.map((nodes) => textOf(nodes)).sort().join('\n'));
+}
+
+/**
+ * The same, of a whole file without some of its statements, given by their ids: the other tests
+ * (ADR-0021). An only among them counts, because it stops the test from running.
+ */
+export function fingerprintOfTest(program: Node, leftOut: LeftOut, stopsTheTest: boolean): string {
+  // The grammars have no node called like this.
+  return hashOf(textOf([program], leftOut) + (stopsTheTest ? token('only elsewhere', '') : ''));
+}
+
+function hashOf(text: string): string {
   return `${VERSION}:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
 }
+
+/** The ids of the statements that are not part of the value. */
+type LeftOut = ReadonlySet<number>;
 
 /** A node still to be written, or text that is ready. */
 type Part = Node | string;
 
 // Written with a list of what is left and not by recursion, so a very deep expression cannot
 // exhaust the stack.
-function textOf(nodes: readonly Node[]): string {
+function textOf(nodes: readonly Node[], leftOut: LeftOut = new Set()): string {
   let text = '';
   const left: Part[] = [...nodes].reverse();
   for (let part = left.pop(); part !== undefined; part = left.pop()) {
@@ -33,7 +48,7 @@ function textOf(nodes: readonly Node[]): string {
       text += token(part.type, part.type === 'static get' ? part.type : part.text);
     } else {
       text += `${JSON.stringify(part.type)}(`;
-      left.push(')', ...partsOf(part).reverse());
+      left.push(')', ...partsOf(part, leftOut).reverse());
     }
   }
   return text;
@@ -43,7 +58,7 @@ function token(type: string, text: string): string {
   return JSON.stringify([type, text]);
 }
 
-function partsOf(node: Node): Part[] {
+function partsOf(node: Node, leftOut: LeftOut): Part[] {
   switch (node.type) {
     case 'string':
       return [token('string', textOfString(node))];
@@ -53,7 +68,7 @@ function partsOf(node: Node): Part[] {
     case 'jsx_element':
       return partsOfMarkup(node);
     default: {
-      const children = childrenOf(node);
+      const children = childrenOf(node).filter(({ id }) => !leftOut.has(id));
       return children.flatMap((child, index) => {
         const [previous, next] = [children[index - 1], children[index + 1]];
         if (isSeparator(child, node, previous, next)) return [];
@@ -65,11 +80,11 @@ function partsOf(node: Node): Part[] {
 }
 
 /** The children that are not comments. */
-function childrenOf(node: Node): Node[] {
+export function childrenOf(node: Node): Node[] {
   return node.children.filter((child) => child.type !== 'comment' && child.type !== 'html_comment');
 }
 
-const statementLists = new Set(['statement_block', 'switch_case', 'switch_default']);
+const statementLists = new Set(['program', 'statement_block', 'switch_case', 'switch_default']);
 const typeMemberLists = new Set(['interface_body', 'object_type']);
 const openers = new Set(['(', '[', '{', '<']);
 const closers = new Set([')', ']', '}', '>']);

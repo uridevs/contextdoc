@@ -23,6 +23,7 @@ let code: Map<string, string>;
 let unreadable: Map<string, Error>;
 
 const anchoring: Anchoring = {
+  resolveTest: ({ title }) => Promise.reject(new Error(`no test is looked for, and ${title} was`)),
   resolve({ path, symbol }) {
     const target = `${path}#${symbol}`;
     const failure = unreadable.get(target);

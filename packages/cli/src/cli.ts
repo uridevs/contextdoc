@@ -291,7 +291,10 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
 function openCode(root: string): Anchoring {
   const anchoring = createTreeSitterAnchoring(root);
-  return { resolve: (target) => reportingIo(anchoring.resolve(target)) };
+  return {
+    resolve: (target) => reportingIo(anchoring.resolve(target)),
+    resolveTest: (target) => reportingIo(anchoring.resolveTest(target)),
+  };
 }
 
 function collect(value: string, previous: string[]): string[] {

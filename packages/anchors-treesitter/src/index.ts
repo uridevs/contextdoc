@@ -1,10 +1,11 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
-import type { AnchorResolution, Anchoring } from '@contextdoc/core';
+import type { AnchorResolution, Anchoring, TestResolution } from '@contextdoc/core';
 import { Language, Parser, type Node } from 'web-tree-sitter';
 import { fingerprintOf } from './fingerprint.js';
-import { errorTouching, findSymbol } from './symbols.js';
+import { errorOf, errorTouching, findSymbol } from './symbols.js';
+import { findTest } from './tests.js';
 
 type Lang = 'typescript' | 'tsx' | 'javascript';
 
@@ -19,44 +20,64 @@ const langOfExtension: Readonly<Record<string, Lang>> = {
   '.jsx': 'javascript',
 };
 
-/** Finds and fingerprints symbols in the files of a repository, given by its root folder. */
+/** Finds and fingerprints symbols and tests in the files of a repository, given by its root folder. */
 export function createTreeSitterAnchoring(repository: string): Anchoring {
   return {
-    async resolve({ path, symbol }): Promise<AnchorResolution> {
-      const lang = langOfExtension[extname(path)];
-      const code = await readSource(repository, path);
-      if (code === 'outside') {
-        return { ok: false, problem: `${path} leads outside the repository through a symbolic link` };
-      }
-      if (code === 'nowhere') {
-        return { ok: false, problem: `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop` };
-      }
-      if (code === 'missing') {
-        return {
-          ok: false,
-          problem: `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`,
-        };
-      }
-      if (lang === undefined) {
-        return { ok: false, problem: `${path} is not TypeScript, TSX or JavaScript` };
-      }
-
-      const grammar = await grammarOf(lang);
-      const parser = new Parser();
-      try {
-        const tree = parser.setLanguage(grammar).parse(code.text);
-        // Without a language or with a cancelled parse there is no tree; neither can happen here.
-        if (tree === null) throw new Error(`tree-sitter gave no tree for ${path}`);
-        try {
-          return resolveIn(tree.rootNode, path, symbol, lang);
-        } finally {
-          tree.delete();
-        }
-      } finally {
-        parser.delete();
-      }
-    },
+    resolve: ({ path, symbol }) => readTree(repository, path, (program, lang) => resolveIn(program, path, symbol, lang)),
+    resolveTest: ({ path, title }) => readTree(repository, path, (program, lang) => resolveTestIn(program, path, title, lang)),
   };
+}
+
+/** What is found in the syntax tree of a file, or why there is no tree. The tree is gone afterwards. */
+async function readTree<T>(
+  repository: string,
+  path: string,
+  find: (program: Node, lang: Lang) => T,
+): Promise<T | { ok: false; problem: string }> {
+  const lang = langOfExtension[extname(path)];
+  const code = await readSource(repository, path);
+  if (code === 'outside') {
+    return { ok: false, problem: `${path} leads outside the repository through a symbolic link` };
+  }
+  if (code === 'nowhere') {
+    return { ok: false, problem: `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop` };
+  }
+  if (code === 'missing') {
+    return {
+      ok: false,
+      problem: `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`,
+    };
+  }
+  if (lang === undefined) {
+    return { ok: false, problem: `${path} is not TypeScript, TSX or JavaScript` };
+  }
+
+  const grammar = await grammarOf(lang);
+  const parser = new Parser();
+  try {
+    const tree = parser.setLanguage(grammar).parse(code.text);
+    // Without a language or with a cancelled parse there is no tree; neither can happen here.
+    if (tree === null) throw new Error(`tree-sitter gave no tree for ${path}`);
+    try {
+      return find(tree.rootNode, lang);
+    } finally {
+      tree.delete();
+    }
+  } finally {
+    parser.delete();
+  }
+}
+
+function resolveTestIn(program: Node, path: string, title: string, lang: Lang): TestResolution {
+  // Its value is of the whole file, so an error anywhere can have hidden something of it (ADR-0021).
+  const error = errorOf(program);
+  if (error !== undefined) return { ok: false, problem: `"${title}" in ${path} cannot be read: ${whyUnreadable(error, lang)}` };
+  return (
+    findTest(program, title) ?? {
+      ok: false,
+      problem: `${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`,
+    }
+  );
 }
 
 function resolveIn(program: Node, path: string, symbol: string, lang: Lang): AnchorResolution {
