@@ -93,7 +93,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<id>', 'kebab-case id, also the file name: order-pricing')
     .requiredOption('--title <title>', 'its name, as a person would say it')
     .requiredOption('--summary <summary>', 'one paragraph, in product language')
-    .option('--owner <owner>', 'who confirms its product rules (repeatable)', collect, [])
+    .option('--owner <owner>', 'who confirms its product rules: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
     .option('--path <glob>', 'code it lives in, relative to the repository root (repeatable)', collect, [])
     .action(async (id: string, options: { title: string; summary: string; owner: string[]; path: string[] }) => {
       const added = await addCapability(await openStore(), {

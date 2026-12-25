@@ -91,9 +91,9 @@ async function initWithCapability(): Promise<void> {
     '--summary',
     'How the price of an order is computed.',
     '--owner',
-    'zoe@example.com',
+    'Zoe Example',
     '--owner',
-    'ada@example.com',
+    'Ada Example',
     '--path',
     'src/pricing.ts',
   ]);
@@ -195,8 +195,8 @@ describe('ctxdoc capability add', () => {
         'title: Order pricing',
         'summary: How the price of an order is computed.',
         'owners:',
-        '  - ada@example.com',
-        '  - zoe@example.com',
+        '  - Ada Example',
+        '  - Zoe Example',
         'paths:',
         '  - src/pricing.ts',
         'claims: []',
@@ -225,6 +225,21 @@ describe('ctxdoc capability add', () => {
       'ctxdoc: the capability is not valid\n  id: must be a kebab-case slug of at most 64 characters\n',
     );
     expect(await readdir(store('capabilities'))).toEqual(['order-pricing.yaml']);
+  });
+
+  it('refuses an owner with an e-mail, without repeating it, and writes nothing; takes a team', async () => {
+    await initWithCapability();
+    const before = await everyFile();
+    const billing = ['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.'];
+
+    expect(await run([...billing, '--owner', '@acme/payments', '--owner', 'marta@example.com'])).toEqual({
+      code: 2,
+      stdout: '',
+      stderr:
+        'ctxdoc: the capability is not valid\n  owners[1]: must be a name or a team such as @acme/payments, and not an e-mail\n',
+    });
+    expect(await everyFile()).toEqual(before);
+    expect(await run([...billing, '--owner', '@acme/payments'])).toMatchObject({ code: 0, stderr: '' });
   });
 
   it('requires --title and --summary', async () => {
@@ -928,7 +943,7 @@ describe('ctxdoc show', () => {
       [
         'order-pricing: Order pricing',
         'How the price of an order is computed.',
-        'Owners: ada@example.com, zoe@example.com',
+        'Owners: Ada Example, Zoe Example',
         'Paths: src/pricing.ts',
         'Claims:',
         '- clm-00000002 [inferred] rule, both: Five or more copies of one title get 10% off that title.',

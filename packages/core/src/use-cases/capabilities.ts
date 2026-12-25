@@ -2,6 +2,7 @@ import { capabilityId, type Capability, type Claim } from '../model/schemas.js';
 import { parseDocument, serializeDocument } from '../model/serialize.js';
 import { validateModel } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, type Store } from '../ports/store.js';
+import { holdsEmail } from './author.js';
 import { CommandError } from './command-error.js';
 
 export async function initStore(store: Store, input: { project: string }): Promise<void> {
@@ -20,6 +21,13 @@ export async function addCapability(store: Store, input: NewCapability): Promise
   }
   const capability = checked.value;
   assertCapabilityId(capability.id);
+  // Only here, and not in the schema: a store that already has one is still read.
+  const withEmail = capability.owners.flatMap((owner, index) =>
+    holdsEmail(owner) ? [`owners[${String(index)}]: must be a name or a team such as @acme/payments, and not an e-mail`] : [],
+  );
+  if (withEmail.length > 0) {
+    throw notValid(withEmail);
+  }
   await assertNoneLeftOut(store);
   if ((await store.read('capability', capability.id)) !== undefined) {
     throw new CommandError(
