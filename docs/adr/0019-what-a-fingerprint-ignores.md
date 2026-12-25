@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-25
 - Refines: ADR-0004
+- Amended: 2026-12-25, before the first fingerprint was stored: the line breaks and the empty statement that count
 
 ## Context and problem statement
 
@@ -25,8 +26,8 @@ Option 1. When it is not certain that a difference is only layout, it counts: a 
 
 | # | Ignored | Except, because it changes what the code does |
 |---|---|---|
-| 1 | White space, line ends and comments between tokens | Inside strings, templates and regular expressions |
-| 2 | A `;` that ends a statement or a class member, and an empty statement in a list of statements | The `;` of a `for` header, and an empty statement that is the body of `if`, `else`, `for`, `while`, `do` or a label |
+| 1 | White space, line ends and comments between tokens | Inside strings, templates and regular expressions, and the line breaks listed below |
+| 2 | A `;` that ends a statement or a class member, and an empty statement in a list of statements | The `;` of a `for` header, and an empty statement that is the body of `if`, `else`, `for`, `while`, `do` or a label. An empty statement right before a statement that is only a string: `;'use strict'` turns the directive off |
 | 3 | `;` or `,` between the members of an interface or an object type | |
 | 4 | The comma before a closing `)`, `]`, `}` or `>`, when an element comes right before it | After another comma or an opening bracket, where it makes a hole: `[,]`, `[1,,]` |
 | 5 | Which quotes a string has, and the backslash of `\'` and `\"` | Any other escape is compared as written. A template is not a string |
@@ -44,6 +45,15 @@ Option 1. When it is not certain that a difference is only layout, it counts: a 
 - around `+ - * / %` inside `+ - * / %`.
 
 The tree keeps the grouping, so `(a + b) * c` and `a + b * c` stay different. The list is closed because the grammar does not always group as the language does: in TypeScript it reads `a > b < c` as `a > (b < c)`, and in every file the body of `m => { a: m }` as an object.
+
+**Line breaks that count.** In a few places the language ends a statement or a member at a line break and the grammar does not, or the other way round. There, a line break between two tokens counts, also when it is inside a comment or at the end of one:
+
+- after one of these words, when the grammar reads it as a keyword and something other than `;` follows it in the same node: `return`, `break`, `continue`, `yield`, `async`, `using`, `type`, `interface`, `namespace`, `module`, `declare`, `abstract`, `asserts`, `accessor`, `readonly`, `override`, `public`, `private`, `protected`;
+- between two members of a class, an interface or an object type with no `;` or `,` between them, when the first one is only a name, with or without modifiers or `?`, and that name is `static`, `get` or `set`;
+- the same, in an interface or an object type, when the first one is only a name, whatever it is, and the next one starts with `(` or `<`;
+- before the `<` of type arguments.
+
+A line break is any that the language knows: `\n`, `\r`, U+2028 and U+2029. The hash gets one mark in that place, whatever the number of line breaks. This costs no needless warnings in practice: none of 3,362 published files read has a line break in one of these places.
 
 **Text between tags** is compared as it is shown:
 
@@ -76,6 +86,10 @@ The list is not stored: nothing would read it.
 
 - Adopting a formatter does not put claims in doubt, except for the few differences under "What always counts".
 - A claim about one of two things that share a name also gets the warnings of the other. Choosing one would need a new form of target, and can be added later without changing the stored values of the names that are not shared.
-- Known gap: the grammar reads a line break after a class member called `static` or `get` as the end of that member, so `static⏎x() {}` and `static; x() {}` give one value.
-- The value depends on the names the grammar gives to its nodes. A new version of the grammar package is accepted only if a set of written-down fingerprints, with at least one for each row of the table, does not change.
+- Known gaps. These edits change what the code does and keep the value. They are unlikely edits, and closing them would need a rule for each:
+  - a line break that is only inside a comment, before `[`, `!`, `as` or `satisfies`: `let a: T[b]` and `let a: T /*⏎*/ [b]`;
+  - a line break after the `>` of `a <b>⏎c`, which the grammar reads as two comparisons;
+  - `let⏎a: T` and `let; a: T`, where `let` is a variable, which modules and strict mode do not allow;
+  - in a claim about a member, a `static`, `get` or `set` alone on the line above it: the grammar reads it as another member, so removing it does not change the value of `Owner.member`. It does change the value of the class or the interface.
+- The value depends on the names the grammar gives to its nodes. A new version of the grammar package is accepted only if a set of written-down fingerprints, with at least one for each row of the table and for each kind of line break that counts, does not change.
 - Once a fingerprint is stored, any change to these rules is a `v2`.
