@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CommandError } from '@contextdoc/core';
 import { storeContract } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryStore } from '../src/index.js';
@@ -80,12 +81,56 @@ describe('directory store', () => {
     await writeFile(join(root, 'capabilities', 'order-pricing.yaml'), 'x\n');
     await writeFile(join(root, 'capabilities', 'notes.txt'), 'x\n');
     await writeFile(join(root, 'capabilities', '.order-pricing.yaml.1234.tmp'), 'x\n');
-    await writeFile(join(root, 'capabilities', 'bad..name.yaml'), 'x\n');
     await writeFile(join(root, 'other.yaml'), 'x\n');
 
     const store = createDirectoryStore(root);
 
     expect(await store.list('capability')).toEqual(['order-pricing']);
     expect(await store.list('settings')).toEqual([]);
+  });
+
+  const leftOut = 'the store cannot be read: part of capabilities/ would be left out';
+
+  it.each<[string, string, (path: string) => Promise<unknown>, string]>([
+    [
+      'a symbolic link',
+      'notice.yaml',
+      async (path) => {
+        await writeFile(join(root, 'notice.yaml'), 'x\n');
+        await symlink(join(root, 'notice.yaml'), path, 'file');
+      },
+      'is a symbolic link; put the file itself in its place',
+    ],
+    ['a folder', 'notice.yaml', (path) => mkdir(path), 'is not a file'],
+    ['a file ending in .yml', 'notice.yml', (path) => writeFile(path, 'x\n'), 'must end in .yaml, in lower case'],
+    ['a file ending in .YAML', 'notice.YAML', (path) => writeFile(path, 'x\n'), 'must end in .yaml, in lower case'],
+    [
+      'a file with a name that is not an id',
+      'bad..name.yaml',
+      (path) => writeFile(path, 'x\n'),
+      'invalid capability id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name',
+    ],
+  ])('names what looks like a capability and is not read, and lists none: %s', async (_kind, name, make, problem) => {
+    const store = createDirectoryStore(root);
+    await store.write('capability', 'order-pricing', 'x\n');
+    await make(join(root, 'capabilities', name));
+
+    const refused = expect(store.list('capability')).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({ message: leftOut, problems: [`capabilities/${name}: ${problem}`] });
+  });
+
+  it('names all of them, sorted', async () => {
+    await mkdir(join(root, 'capabilities', 'b.yaml'), { recursive: true });
+    await writeFile(join(root, 'capabilities', 'c.yml'), 'x\n');
+    await writeFile(join(root, 'capabilities', 'a.Yml'), 'x\n');
+
+    await expect(createDirectoryStore(root).list('capability')).rejects.toMatchObject({
+      problems: [
+        'capabilities/a.Yml: must end in .yaml, in lower case',
+        'capabilities/b.yaml: is not a file',
+        'capabilities/c.yml: must end in .yaml, in lower case',
+      ],
+    });
   });
 });

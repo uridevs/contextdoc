@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createTreeSitterAnchoring } from '@contextdoc/anchors-treesitter';
@@ -829,6 +829,52 @@ describe('ctxdoc lint', () => {
   });
 });
 
+describe('something in capabilities/ that looks like a capability and is not read', () => {
+  const refused = (problem: string): Run => ({
+    code: 2,
+    stdout: '',
+    stderr: `ctxdoc: the store cannot be read: part of capabilities/ would be left out\n  ${problem}\n`,
+  });
+  const reading = [['check'], ['lint'], ['lint', '--json'], ['show'], ['show', '--json'], ['show', 'order-pricing'], ['render'], ['render', 'order-pricing']];
+  const addAgain = ['capability', 'add', 'order-pricing', '--title', 'T', '--summary', 'S.'];
+  const writing = [bulkRule, addAgain, ['link', 'clm-00000002', 'src/pricing.ts#priceOrder']];
+
+  beforeEach(async () => {
+    await initWithCapability();
+    expect((await run(bulkRule)).code).toBe(0);
+    await mkdir(join(workspace, 'src'));
+    await writeFile(join(workspace, 'src', 'pricing.ts'), 'export function priceOrder() {}\n');
+  });
+
+  it('is named by every command, with exit code 2, and nothing is written', async () => {
+    await rename(store('capabilities', 'order-pricing.yaml'), store('capabilities', 'order-pricing.yml'));
+    const before = await everyFile();
+
+    for (const command of [...reading, ...writing]) {
+      expect(await run(command), command.join(' ')).toEqual(
+        refused('capabilities/order-pricing.yml: must end in .yaml, in lower case'),
+      );
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('is never replaced when it is a symbolic link', async () => {
+    const real = join(workspace, 'order-pricing.yaml');
+    const link = store('capabilities', 'order-pricing.yaml');
+    await rename(link, real);
+    await symlink(real, link, 'file');
+    const before = [await readFile(real, 'utf8'), await everyFile()];
+
+    for (const command of [...reading, ...writing]) {
+      expect(await run(command), command.join(' ')).toEqual(
+        refused('capabilities/order-pricing.yaml: is a symbolic link; put the file itself in its place'),
+      );
+    }
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect([await readFile(real, 'utf8'), await everyFile()]).toEqual(before);
+  });
+});
+
 describe('an invalid capability id', () => {
   const refused = (problem: string): Run => ({
     code: 2,
@@ -911,8 +957,8 @@ describe('an unexpected error', () => {
     expect(written.stdout).toBe('');
     expect(written.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
 
-    await mkdir(store('capabilities', 'billing.yaml'));
-    const read = await run(['show', 'billing']);
+    await mkdir(join(workspace, 'other', 'contextdoc.yaml'), { recursive: true });
+    const read = await run(['init', '--store', 'other']);
     expect(read.code).toBe(2);
     expect(read.stdout).toBe('');
     expect(read.stderr).toMatch(/^ctxdoc: EISDIR: .+\n$/);

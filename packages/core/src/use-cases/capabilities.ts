@@ -20,6 +20,7 @@ export async function addCapability(store: Store, input: NewCapability): Promise
   }
   const capability = checked.value;
   assertCapabilityId(capability.id);
+  await assertNoneLeftOut(store);
   if ((await store.read('capability', capability.id)) !== undefined) {
     throw new CommandError(
       `capability ${capability.id} already exists (${documentPath('capability', capability.id)})`,
@@ -32,7 +33,16 @@ export async function addCapability(store: Store, input: NewCapability): Promise
 /** Reads the capability a person named. */
 export async function readCapability(store: Store, id: string): Promise<Capability> {
   assertCapabilityId(id);
+  await assertNoneLeftOut(store);
   return readListedCapability(store, id);
+}
+
+/**
+ * Listing is what refuses a store with a capability that would be left out. Without it, a command
+ * that names one capability could write a second file beside that one, or over a symbolic link.
+ */
+async function assertNoneLeftOut(store: Store): Promise<void> {
+  await store.list('capability');
 }
 
 /** Reads a capability by an id the store listed, which is the name of a file whatever its form. */

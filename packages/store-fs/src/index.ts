@@ -1,7 +1,17 @@
 import { randomBytes } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assertStoreId, documentPath, sortIds, storeLayout, type Store, type StoreKind } from '@contextdoc/core';
+import {
+  CommandError,
+  InvalidStoreIdError,
+  assertStoreId,
+  documentPath,
+  sortIds,
+  storeLayout,
+  type Store,
+  type StoreKind,
+} from '@contextdoc/core';
 
 // The layout of docs/architecture.md, kept in the core:
 //   <store>/contextdoc.yaml, capabilities/<id>.yaml, changes/<id>.yaml, views/<id>.md
@@ -38,6 +48,7 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
         }
         throw error;
       }
+      if (kind === 'capability') refuseLeftOut(entries);
       const ids = entries
         .filter((entry) => entry.isFile() && entry.name.endsWith(extension))
         .map((entry) => entry.name.slice(0, -extension.length))
@@ -78,6 +89,34 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
       }
     },
   };
+}
+
+// A capability left out in silence takes its claims with it, and check would say that all is well.
+function refuseLeftOut(entries: readonly Dirent[]): void {
+  const { folder } = layout.capability;
+  const problems = entries.flatMap((entry) => {
+    const problem = whyLeftOut(entry);
+    return problem === undefined ? [] : [`${folder}/${entry.name}: ${problem}`];
+  });
+  if (problems.length > 0) {
+    throw new CommandError(`the store cannot be read: part of ${folder}/ would be left out`, sortIds(problems));
+  }
+}
+
+/** Why something that looks like a capability is not read as one, or undefined when it is, or does not look like one. */
+function whyLeftOut(entry: Dirent): string | undefined {
+  const { extension } = layout.capability;
+  if (!/\.ya?ml$/i.test(entry.name)) return undefined;
+  if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
+  if (!entry.isFile()) return 'is not a file';
+  if (!entry.name.endsWith(extension)) return `must end in ${extension}, in lower case`;
+  try {
+    assertStoreId('capability', entry.name.slice(0, -extension.length));
+    return undefined;
+  } catch (error) {
+    if (error instanceof InvalidStoreIdError) return error.message;
+    throw error;
+  }
 }
 
 function isStoreId(kind: StoreKind, id: string): boolean {
