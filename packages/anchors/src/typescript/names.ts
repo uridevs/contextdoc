@@ -28,17 +28,18 @@ export function findName(declarations: readonly TopDeclaration[], file: ts.Sourc
       .filter(({ name }) => name === symbol.slice(0, dot))
       .flatMap(({ owner }) => (owner === undefined ? [] : membersOf(owner, file, cut)))
       .filter(({ name }) => name === (name.startsWith('[') ? withoutSpace(wanted) : wanted));
-    return members.some(({ nameable }) => nameable === 'yes') ? foundIn(members, file, cut) : { found: false };
+    return members.some(({ nameable }) => nameable === 'yes') ? foundIn(members, file, cut) : { found: false, isThere: members.length > 0 };
   }
 
   // One that can be named brings the others with it, a constant that is not exported too.
   const named = declarations.filter(({ name }) => name === symbol);
   if (named.some(({ nameable }) => nameable === 'yes')) return foundIn(named, file, cut);
-  if (!named.some(({ nameable }) => nameable === 'when exported')) return { found: false };
+  if (!named.some(({ nameable }) => nameable === 'when exported')) return { found: false, isThere: named.length > 0 };
   const exported = exportedNames(file);
   if (exported.byName.has(symbol)) return foundIn(named, file, cut);
   return {
     found: false,
+    isThere: true,
     because: exported.inAnotherWay.has(symbol)
       ? `is a constant exported in a way that cannot be read yet: use "export const", "export { ${symbol} }" or "export default ${symbol}"`
       : 'is a constant that is not exported: only an exported one can be named',

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { AnchorResolution } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAnchoring } from '../src/index.js';
-import { fingerprintOf, problemOf, repository, resolveIn } from './repository.js';
+import { fingerprintOf, problemOf, repository, resolveIn, resolveSignatureIn } from './repository.js';
 
 const sharedCode = `
 export function plain(a) { return a + 1; }
@@ -150,6 +150,7 @@ describe('refusing what is not there', () => {
   it('refuses a file that does not exist', async () => {
     expect(await createAnchoring(repository).resolve({ path: 'src/none.ts', symbol: 'a' })).toEqual({
       ok: false,
+      reason: 'not-there',
       problem: 'there is no file src/none.ts in the repository (write its path from the root, with the same capital letters)',
     });
   });
@@ -160,6 +161,7 @@ describe('refusing what is not there', () => {
       await resolveIn('src/code.ts', sharedCode, 'plain');
       expect(await createAnchoring(repository).resolve({ path, symbol: 'plain' })).toEqual({
         ok: false,
+        reason: 'not-there',
         problem: `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`,
       });
     },
@@ -182,6 +184,7 @@ describe('refusing what is not there', () => {
       createAnchoring(root).resolve({ path, symbol: 'plain' });
     const refusal = (path: string): AnchorResolution => ({
       ok: false,
+      reason: 'cannot-be-read',
       problem: `${path} leads outside the repository through a symbolic link`,
     });
 
@@ -210,6 +213,7 @@ describe('refusing what is not there', () => {
 
     const nowhere = (path: string): AnchorResolution => ({
       ok: false,
+      reason: 'cannot-be-read',
       problem: `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`,
     });
 
@@ -253,6 +257,40 @@ describe('refusing what is not there', () => {
     expect(await problemOf('src/code.py', 'def plain(): pass', 'plain')).toBe(
       'src/code.py is not TypeScript, TSX or JavaScript',
     );
+  });
+});
+
+describe('why a name gives no value, as data', () => {
+  const reasonOf = async (code: string, symbol: string): Promise<unknown> => {
+    const whole = await resolveIn('src/code.ts', code, symbol);
+    const signature = await resolveSignatureIn('src/code.ts', code, symbol);
+    // The same reason and the same words for both.
+    expect(signature).toEqual(whole);
+    return whole.ok ? undefined : whole.reason;
+  };
+
+  it.each([
+    ['nothing has the name', 'export function other() {}', 'gone'],
+    ['it is only brought from another file', "import { gone } from './other.js';\ngone();", 'gone'],
+    ['it is only passed on from another file', "export { gone } from './other.js';", 'gone'],
+    ['it is only the name something has outside', 'const other = 1;\nexport { other as gone };', 'gone'],
+    ['it is only in a comment and in a text', "// gone\nexport const other = 'gone';", 'gone'],
+    ['it is inside another function', 'export function other() { function gone() {} }', 'gone'],
+    ['the class is there without the method', 'export class Cart { add() {} }', 'Cart.gone'],
+    ['the class of the method is not', 'export class Basket { gone() {} }', 'Cart.gone'],
+  ])('it is not there when %s', async (_, code, symbol) => {
+    expect(await reasonOf(code, symbol)).toBe('not-there');
+  });
+
+  it.each([
+    ['a constant that is not exported', 'const LIMIT = 5;', 'LIMIT'],
+    ['a constant exported in a way that is not read', 'const LIMIT = 5;\nexport = LIMIT;', 'LIMIT'],
+    ['a variable that can change', 'export let LIMIT = 5;', 'LIMIT'],
+    ['a constant that comes out of a pattern', 'export const { LIMIT } = limits;', 'LIMIT'],
+    ['a namespace', 'export namespace LIMIT { export const a = 1; }', 'LIMIT'],
+    ['a field', 'export class Cart { limit = 5; }', 'Cart.limit'],
+  ])('it is there, and is not said to be gone, when it is %s', async (_, code, symbol) => {
+    expect(await reasonOf(code, symbol)).toBe('cannot-be-read');
   });
 });
 
@@ -364,7 +402,7 @@ describe('a value made with other rules', () => {
     await resolveIn('src/code.ts', 'export function plain( {', 'plain');
     const anchoring = createAnchoring(repository);
     const target = { path: 'src/code.ts', symbol: 'plain' };
-    const refusal = { ok: false, problem: problem(which) };
+    const refusal = { ok: false, reason: 'cannot-be-compared', problem: problem(which) };
     expect(await anchoring.resolve(target, rules)).toEqual(refusal);
     expect(await anchoring.resolveSignature(target, rules)).toEqual(refusal);
     expect(await anchoring.resolveFile('src/code.ts', rules)).toEqual(refusal);
@@ -389,20 +427,20 @@ describe('a value made with other rules', () => {
       ['behind a link that leads outside', 'src/outside.ts'],
     ])('%s', async (_, path) => {
       await placesIn(repository);
-      const refusal = { ok: false, problem: problem(which) };
+      const refusal = { ok: false, reason: 'cannot-be-compared', problem: problem(which) };
       expect(await askedInTheFourWays(path, rules)).toEqual([refusal, refusal, refusal, refusal]);
     });
   });
 
   it.each([
-    ['nothing is there', 'db/none', /^there is no file db\/none in the repository/],
-    ['it is a folder', 'db/migrations', /^there is no file db\/migrations in the repository/],
-    ['it is a file of another language', 'src/a.c', /^src\/a\.c is not TypeScript, TSX or JavaScript$/],
-    ['it is behind a link that leads nowhere', 'src/nowhere.ts', /^src\/nowhere\.ts leads nowhere/],
-    ['it is behind a link that leads outside', 'src/outside.ts', /^src\/outside\.ts leads outside the repository/],
-  ])('but with rules that this version has, or none given, it says that %s', async (_, path, words) => {
+    ['nothing is there', 'db/none', 'not-there', /^there is no file db\/none in the repository/],
+    ['it is a folder', 'db/migrations', 'not-there', /^there is no file db\/migrations in the repository/],
+    ['it is a file of another language', 'src/a.c', 'cannot-be-read', /^src\/a\.c is not TypeScript, TSX or JavaScript$/],
+    ['it is behind a link that leads nowhere', 'src/nowhere.ts', 'cannot-be-read', /^src\/nowhere\.ts leads nowhere/],
+    ['it is behind a link that leads outside', 'src/outside.ts', 'cannot-be-read', /^src\/outside\.ts leads outside the repository/],
+  ])('but with rules that this version has, or none given, it says that %s', async (_, path, reason, words) => {
     await placesIn(repository);
-    const refusal = { ok: false, problem: expect.stringMatching(words) as string };
+    const refusal = { ok: false, reason, problem: expect.stringMatching(words) as string };
     for (const rules of ['ts1', undefined]) {
       expect(await askedInTheFourWays(path, rules)).toEqual([refusal, refusal, refusal, refusal]);
     }

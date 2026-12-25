@@ -221,16 +221,16 @@ describe('a signature is refused', () => {
   const unreadable = (symbol: string, line: number): string => `${symbol} in code.tsx cannot be read: line ${String(line)}: Expression expected.`;
 
   it.each([
-    ['an error in the body, which is left out', 'function f() {\n  return 1 + ; }', 'f', unreadable('f', 2)],
-    ['an error in a member that is left out', members('#a() { return 1 + ; }', 'm() {}'), 'f', unreadable('f', 2)],
-    ['a name that is not there', 'function g() {}', 'f', 'code.tsx has no function, class, method, type or exported constant named f'],
-    ['a constant that is not exported', 'const f = 1;', 'f', 'f in code.tsx is a constant that is not exported: only an exported one can be named'],
-  ])('for %s', async (_, code, symbol, problem) => {
-    expect(await resolveSignatureIn('code.tsx', code, symbol)).toEqual({ ok: false, problem });
+    ['an error in the body, which is left out', 'function f() {\n  return 1 + ; }', 'f', 'cannot-be-read', unreadable('f', 2)],
+    ['an error in a member that is left out', members('#a() { return 1 + ; }', 'm() {}'), 'f', 'cannot-be-read', unreadable('f', 2)],
+    ['a name that is not there', 'function g() {}', 'f', 'not-there', 'code.tsx has no function, class, method, type or exported constant named f'],
+    ['a constant that is not exported', 'const f = 1;', 'f', 'cannot-be-read', 'f in code.tsx is a constant that is not exported: only an exported one can be named'],
+  ])('for %s', async (_, code, symbol, reason, problem) => {
+    expect(await resolveSignatureIn('code.tsx', code, symbol)).toEqual({ ok: false, reason, problem });
   });
 
   it('for a language it does not read', async () => {
-    expect(await resolveSignatureIn('code.vue', 'function f() {}', 'f')).toEqual({ ok: false, problem: 'code.vue is not TypeScript, TSX or JavaScript' });
+    expect(await resolveSignatureIn('code.vue', 'function f() {}', 'f')).toEqual({ ok: false, reason: 'cannot-be-read', problem: 'code.vue is not TypeScript, TSX or JavaScript' });
   });
 });
 

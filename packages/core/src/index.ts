@@ -25,6 +25,8 @@ export type {
   SignatureResolution,
   TestResolution,
   TestTarget,
+  Unresolved,
+  UnresolvedReason,
 } from './ports/anchoring.js';
 export { timestampOf, type Clock } from './ports/clock.js';
 export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';

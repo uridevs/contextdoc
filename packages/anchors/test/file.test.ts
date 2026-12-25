@@ -77,7 +77,7 @@ describe('a file', () => {
   });
 
   it.each(['src/data.json', 'src/View.vue', 'README'])('is refused in a language it does not read: %s', async (path) => {
-    expect(await resolveFileIn(path, '{}')).toEqual({ ok: false, problem: `${path} is not TypeScript, TSX or JavaScript` });
+    expect(await resolveFileIn(path, '{}')).toEqual({ ok: false, reason: 'cannot-be-read', problem: `${path} is not TypeScript, TSX or JavaScript` });
   });
 
   it.each([
@@ -87,6 +87,7 @@ describe('a file', () => {
   ])('is refused with an error anywhere, in the words of the compiler: %s', async (_, code, line, words) => {
     expect(await resolveFileIn('src/code.tsx', code)).toEqual({
       ok: false,
+      reason: 'cannot-be-read',
       problem: `src/code.tsx cannot be read: line ${String(line)}: ${words}`,
     });
   });
@@ -95,6 +96,7 @@ describe('a file', () => {
     await resolveFileIn('src/code.ts', 'a();');
     expect(await createAnchoring(repository).resolveFile(path)).toEqual({
       ok: false,
+      reason: 'not-there',
       problem: `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`,
     });
   });

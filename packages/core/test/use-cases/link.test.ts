@@ -47,7 +47,7 @@ const anchoring: Anchoring = {
     return Promise.resolve(
       code.has(target)
         ? { ok: true, fingerprint: `v1:${symbol}`, pieces: piecesOf(symbol) }
-        : { ok: false, problem: `${path} has nothing named ${symbol}` },
+        : { ok: false, reason: 'not-there', problem: `${path} has nothing named ${symbol}` },
     );
   },
   resolveSignature({ path, symbol }) {
@@ -62,7 +62,7 @@ const anchoring: Anchoring = {
             leavesOut: symbol !== 'BULK_QUANTITY',
             returnsNotWritten: symbol === 'Cart.#total' ? [3] : [],
           }
-        : { ok: false, problem: `${path} has nothing named ${symbol}` },
+        : { ok: false, reason: 'not-there', problem: `${path} has nothing named ${symbol}` },
     );
   },
   resolveFile(path) {
@@ -70,7 +70,7 @@ const anchoring: Anchoring = {
     return Promise.resolve(
       path === 'src/pricing.ts'
         ? { ok: true, fingerprint: 'v1:all of it' }
-        : { ok: false, problem: `there is no file ${path}` },
+        : { ok: false, reason: 'not-there', problem: `there is no file ${path}` },
     );
   },
   resolveTest({ path, title }) {
@@ -85,7 +85,7 @@ const anchoring: Anchoring = {
     return Promise.resolve(
       title.startsWith('takes')
         ? { ok: true, fingerprint: `v1:${title}`, pieces }
-        : { ok: false, problem: `${path} has no test titled "${title}"` },
+        : { ok: false, reason: 'not-there', problem: `${path} has no test titled "${title}"` },
     );
   },
 };

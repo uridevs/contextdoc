@@ -11,6 +11,7 @@ import {
   readCapability,
   type Anchoring,
   type Store,
+  type Unresolved,
 } from '../../src/index.js';
 
 const pedro = { type: 'human', name: 'Pedro Example' } as const;
@@ -29,8 +30,8 @@ let rulesKnown: string[];
 
 const notCompared = (rules: string): string => `cannot be compared: this version does not have the rules ${rules}`;
 /** What is found, with its value under the rules that are asked for, or under the newest ones. */
-const found = <T extends object>(text: string, rules = rulesKnown[0] ?? '', more: T): ({ ok: true; fingerprint: string } & T) | { ok: false; problem: string } =>
-  rulesKnown.includes(rules) ? { ok: true, fingerprint: `${rules}:${text}`, ...more } : { ok: false, problem: notCompared(rules) };
+const found = <T extends object>(text: string, rules = rulesKnown[0] ?? '', more: T): ({ ok: true; fingerprint: string } & T) | Unresolved =>
+  rulesKnown.includes(rules) ? { ok: true, fingerprint: `${rules}:${text}`, ...more } : { ok: false, reason: 'cannot-be-compared', problem: notCompared(rules) };
 
 const anchoring: Anchoring = {
   resolve({ path, symbol }, rules) {
@@ -40,7 +41,7 @@ const anchoring: Anchoring = {
     const text = code.get(target);
     return Promise.resolve(
       text === undefined
-        ? { ok: false, problem: `${path} has nothing named ${symbol}` }
+        ? { ok: false, reason: 'not-there', problem: `${path} has nothing named ${symbol}` }
         : found(text, rules, { pieces: [{ kind: 'function', line: 1 }] }),
     );
   },
@@ -48,14 +49,14 @@ const anchoring: Anchoring = {
     const text = code.get(`the signature of ${path}#${symbol}`);
     return Promise.resolve(
       text === undefined
-        ? { ok: false, problem: `${path} has nothing named ${symbol}` }
+        ? { ok: false, reason: 'not-there', problem: `${path} has nothing named ${symbol}` }
         : found(text, rules, { pieces: [{ kind: 'function', line: 1 }], leavesOut: true, returnsNotWritten: [] }),
     );
   },
   resolveFile(path, rules) {
     const text = code.get(path);
     return Promise.resolve(
-      text === undefined ? { ok: false, problem: `there is no file ${path}` } : found(text, rules, {}),
+      text === undefined ? { ok: false, reason: 'not-there', problem: `there is no file ${path}` } : found(text, rules, {}),
     );
   },
   resolveTest({ path, title }, rules) {
@@ -64,7 +65,7 @@ const anchoring: Anchoring = {
     const text = code.get(`${path}#${title}`);
     return Promise.resolve(
       text === undefined
-        ? { ok: false, problem: `${path} has no test titled "${title}"` }
+        ? { ok: false, reason: 'not-there', problem: `${path} has no test titled "${title}"` }
         : found(text, rules, { pieces: [{ kind: 'test', line: 1 }] }),
     );
   },

@@ -16,11 +16,30 @@ export interface AnchorPiece {
   line: number;
 }
 
+/** Why there is no value for a target. Who compares a stored one chooses by this, and never by the words of the problem. */
+export type UnresolvedReason =
+  /** There is no such file, no such name in it, or no test with that title. */
+  | 'not-there'
+  /**
+   * It gives no value and nobody can say that it is gone: the file has a syntax error or is not
+   * UTF-8, a link leads nowhere or outside, no reader has its language, or the name is there and
+   * is something that cannot be tied to, such as a constant that is not exported.
+   */
+  | 'cannot-be-read'
+  /** The value that is stored was made with rules that this version does not have. */
+  | 'cannot-be-compared';
+
+export interface Unresolved {
+  ok: false;
+  reason: UnresolvedReason;
+  /** A sentence that names the target, for the person who writes it. */
+  problem: string;
+}
+
 export type AnchorResolution =
   /** The fingerprint covers every piece. They come in the order of the file. */
   | { ok: true; fingerprint: string; pieces: readonly AnchorPiece[] }
-  /** Why the target cannot be tied to, as a sentence that names it. */
-  | { ok: false; problem: string };
+  | Unresolved;
 
 export type SignatureResolution =
   | {
@@ -33,14 +52,12 @@ export type SignatureResolution =
       /** The lines of the functions that do not write the type they return: a change in it is not seen. */
       returnsNotWritten: readonly number[];
     }
-  /** Why the target cannot be tied to, as a sentence that names it. */
-  | { ok: false; problem: string };
+  | Unresolved;
 
 export type FileResolution =
   /** Covers all of the file but its layout and its comments. */
   | { ok: true; fingerprint: string }
-  /** Why the file cannot be tied to, as a sentence that names it. */
-  | { ok: false; problem: string };
+  | Unresolved;
 
 /** A test in a file: "test/pricing.test.ts#rounds half a cent up". */
 export interface TestTarget {
@@ -60,15 +77,14 @@ export type TestResolution =
       /** The word that keeps one of them from running, such as skip, and its line. With no word, it has no code to run. */
       stoppedBy?: { word?: string; line: number };
     }
-  /** Why the target cannot be tied to, as a sentence that names it. */
-  | { ok: false; problem: string };
+  | Unresolved;
 
 /**
  * All of them reject with a CommandError when the file is there and cannot be read.
  *
  * A fingerprint is "<rules>:<value>" (ADR-0023). To compare a stored one, the value is asked for
  * under its own rules: with others it would differ with no change in the code. When there is no
- * reader with those rules, the problem says that it cannot be compared, and never that it changed.
+ * reader with those rules, the answer is that it cannot be compared, whatever is there now.
  * With no rules given, the value is made with the newest ones.
  */
 export interface Anchoring {
