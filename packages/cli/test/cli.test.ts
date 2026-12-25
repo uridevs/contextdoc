@@ -646,6 +646,20 @@ describe('ctxdoc link and check, with tests', () => {
     });
   });
 
+  it.each<[string, () => Promise<void>]>([
+    ['deleted', () => writeFile(testFile(), tests.split('\n').filter((line) => !line.includes(title)).join('\n'))],
+    ['with another title', () => writeFile(testFile(), tests.replace(title, 'another title'))],
+    ['in a file that was deleted', () => rm(testFile())],
+  ])('check says of a test that is %s that it is no longer there', async (_, change) => {
+    await link('src/pricing.ts#priceOrder', '--test', `asserts-real:${target}`);
+    await change();
+    expect(await run(['check'])).toEqual({
+      code: 1,
+      stdout: [claimLine, `  Test: ${target}: the test is no longer there`, '1 of 1 claim to review.', ''].join('\n'),
+      stderr: '',
+    });
+  });
+
   it('check says nothing when only another test changed', async () => {
     await link('--test', `asserts-real:${target}`);
     await writeFile(testFile(), tests.replace('4, 100', '3, 100'));
@@ -896,12 +910,51 @@ describe('ctxdoc check', () => {
     expect(await run(['check'])).toEqual(warned);
   });
 
+  it.each<[string, () => Promise<void>]>([
+    ['deleted', () => writeFile(code('notice.ts'), 'export const other = 1;\n')],
+    ['called something else', () => writeFile(code('notice.ts'), 'export function notify() {\n  return 2;\n}\n')],
+    ['in another file', async () => {
+      await writeFile(code('notice.ts'), "export { sendNotice } from './mail.js';\n");
+      await writeFile(code('mail.ts'), 'export function sendNotice() {\n  return 2;\n}\n');
+    }],
+    ['in a file with another name', () => rename(code('notice.ts'), code('mail.ts'))],
+    ['in a file that was deleted', () => rm(code('notice.ts'))],
+  ])('says the same of code that is %s: it is no longer there, with the place where it was', async (_, change) => {
+    await change();
+    expect(await run(['check'])).toEqual({
+      code: 1,
+      stdout: [
+        'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
+        '  Code: src/notice.ts#sendNotice: the code is no longer there',
+        '1 of 3 claims to review.',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+  });
+
+  it('says nothing of code that is in another place of its file', async () => {
+    const [constant = '', ...price] = pricing.trimEnd().split('\n');
+    await writeFile(code('pricing.ts'), [...price, constant, ''].join('\n'));
+    expect(await run(['check'])).toEqual(nothing);
+  });
+
+  it('says what happens to a constant that is no longer exported, and not that it is gone or changed', async () => {
+    await writeFile(code('pricing.ts'), pricing.replace('export const', 'const'));
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(
+      '  Code: src/pricing.ts#BULK_QUANTITY: BULK_QUANTITY in src/pricing.ts is a constant that is not exported: only an exported one can be named\n',
+    );
+    expect(result.stdout).not.toMatch(/no longer there|has changed/);
+  });
+
   it('names the claim whose code is gone, and still checks the others', async () => {
     await rm(code('notice.ts'));
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
     const result = await run(['check']);
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain('  Code: src/notice.ts#sendNotice: there is no file src/notice.ts in the repository');
+    expect(result.stdout).toContain('  Code: src/notice.ts#sendNotice: the code is no longer there\n');
     expect(result.stdout).toContain('  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked (the whole piece counts)\n');
     expect(result.stdout).toContain('2 of 3 claims to review.\n');
   });

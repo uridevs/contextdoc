@@ -1,5 +1,5 @@
 import type { Anchor, AnchorMode, TestRef } from '../model/schemas.js';
-import type { Anchoring } from '../ports/anchoring.js';
+import type { Anchoring, Unresolved } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
@@ -26,9 +26,9 @@ export interface ClaimToReview {
 
 /**
  * Compares the stored fingerprint of every anchor and every test with the code as it is now
- * (ADR-0008). It only informs: no claim and no file changes, and no test is run. What is not found
- * or cannot be read is a reason to review its claim, and so is a value that this version cannot
- * compare, because it does not have its rules. The rest are checked all the same.
+ * (ADR-0008). It only informs: no claim and no file changes, and no test is run. What is no longer
+ * there or cannot be read is a reason to review its claim, and so is a value that this version
+ * cannot compare, because it does not have its rules. The rest are checked all the same.
  */
 export async function checkClaims({ store, anchoring }: CheckContext): Promise<{ checked: number; toReview: ClaimToReview[] }> {
   let checked = 0;
@@ -69,7 +69,7 @@ const changedIn: Readonly<Record<AnchorMode, string>> = {
 
 /** Why the code of an anchor has to be looked at, or undefined when what counts of it is as it was linked. */
 function problemOf(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<string | undefined> {
-  return problemWith(resolveAnchor(anchoring, target, mode, rulesOf(fingerprint)), fingerprint, changedIn[mode]);
+  return problemWith(resolveAnchor(anchoring, target, mode, rulesOf(fingerprint)), fingerprint, { gone: 'the code is no longer there', changed: changedIn[mode] });
 }
 
 /** What is known not to have changed when no anchor did: behind a signature, the code can be another. */
@@ -83,7 +83,10 @@ async function problemOfTest(anchoring: Anchoring, { target, fingerprint }: Test
   const [path, title] = splitTarget(target);
   if (title === '') return 'cannot be checked: it names no test';
   const changed = 'the test, or something around it in its file, has changed since it was linked';
-  return problemWith(anchoring.resolveTest({ path, title }, rulesOf(fingerprint)), fingerprint, same === undefined ? changed : `${changed}, and not ${same}`);
+  return problemWith(anchoring.resolveTest({ path, title }, rulesOf(fingerprint)), fingerprint, {
+    gone: 'the test is no longer there',
+    changed: same === undefined ? changed : `${changed}, and not ${same}`,
+  });
 }
 
 /** The rules that a value was made with, which are written before it. What they are, only who reads the code knows (ADR-0023). */
@@ -92,14 +95,15 @@ function rulesOf(fingerprint: string): string {
 }
 
 async function problemWith(
-  resolving: Promise<{ ok: true; fingerprint: string } | { ok: false; problem: string }>,
+  resolving: Promise<{ ok: true; fingerprint: string } | Unresolved>,
   fingerprint: string,
-  changed: string,
+  words: { gone: string; changed: string },
 ): Promise<string | undefined> {
   try {
     const now = await resolving;
-    if (!now.ok) return now.problem;
-    return now.fingerprint === fingerprint ? undefined : changed;
+    // The problem of what is not there is for who writes a target, and here nobody wrote one.
+    if (!now.ok) return now.reason === 'not-there' ? words.gone : now.problem;
+    return now.fingerprint === fingerprint ? undefined : words.changed;
   } catch (error) {
     if (error instanceof CommandError) return error.message;
     throw error;

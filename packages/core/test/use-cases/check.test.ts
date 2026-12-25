@@ -25,6 +25,8 @@ let store: Store;
 /** The code: what each target holds now. A target that is not here is not found. */
 let code: Map<string, string>;
 let unreadable: Map<string, Error>;
+/** The targets that are there and give no value, with what is said of each one. */
+let refused: Map<string, string>;
 /** The rules that this version can make a value with, the newest one first. */
 let rulesKnown: string[];
 
@@ -32,6 +34,11 @@ const notCompared = (rules: string): string => `cannot be compared: this version
 /** What is found, with its value under the rules that are asked for, or under the newest ones. */
 const found = <T extends object>(text: string, rules = rulesKnown[0] ?? '', more: T): ({ ok: true; fingerprint: string } & T) | Unresolved =>
   rulesKnown.includes(rules) ? { ok: true, fingerprint: `${rules}:${text}`, ...more } : { ok: false, reason: 'cannot-be-compared', problem: notCompared(rules) };
+/** Why there is no value for a target. The words of one that is not there are for who writes it. */
+const notFound = (target: string): Unresolved => {
+  const problem = refused.get(target);
+  return problem === undefined ? { ok: false, reason: 'not-there', problem: `write ${target} well` } : { ok: false, reason: 'cannot-be-read', problem };
+};
 
 const anchoring: Anchoring = {
   resolve({ path, symbol }, rules) {
@@ -41,7 +48,7 @@ const anchoring: Anchoring = {
     const text = code.get(target);
     return Promise.resolve(
       text === undefined
-        ? { ok: false, reason: 'not-there', problem: `${path} has nothing named ${symbol}` }
+        ? notFound(`${path}#${symbol}`)
         : found(text, rules, { pieces: [{ kind: 'function', line: 1 }] }),
     );
   },
@@ -49,14 +56,14 @@ const anchoring: Anchoring = {
     const text = code.get(`the signature of ${path}#${symbol}`);
     return Promise.resolve(
       text === undefined
-        ? { ok: false, reason: 'not-there', problem: `${path} has nothing named ${symbol}` }
+        ? notFound(`${path}#${symbol}`)
         : found(text, rules, { pieces: [{ kind: 'function', line: 1 }], leavesOut: true, returnsNotWritten: [] }),
     );
   },
   resolveFile(path, rules) {
     const text = code.get(path);
     return Promise.resolve(
-      text === undefined ? { ok: false, reason: 'not-there', problem: `there is no file ${path}` } : found(text, rules, {}),
+      text === undefined ? notFound(path) : found(text, rules, {}),
     );
   },
   resolveTest({ path, title }, rules) {
@@ -65,7 +72,7 @@ const anchoring: Anchoring = {
     const text = code.get(`${path}#${title}`);
     return Promise.resolve(
       text === undefined
-        ? { ok: false, reason: 'not-there', problem: `${path} has no test titled "${title}"` }
+        ? notFound(`${path}#${title}`)
         : found(text, rules, { pieces: [{ kind: 'test', line: 1 }] }),
     );
   },
@@ -95,6 +102,7 @@ beforeEach(async () => {
   store = context.store;
   code = new Map([[quantity, '5'], [price, 'sum'], [retry, 'twice'], [bulkTest, '9000'], [euroTest, 'EUR']]);
   unreadable = new Map();
+  refused = new Map();
   rulesKnown = ['v1'];
   await initStore(store, { project: 'sample-app' });
   for (const id of ['order-pricing', 'customer-notice']) {
@@ -122,6 +130,8 @@ beforeEach(async () => {
   await add('order-pricing', 'Prices are in euros.', []);
 });
 
+const codeGone = 'the code is no longer there';
+const testGone = 'the test is no longer there';
 const pieceChanged = 'has changed since it was linked (the whole piece counts)';
 const bulkToReview = (target: string, problem: string): object => ({
   capability: 'order-pricing',
@@ -163,12 +173,12 @@ describe('checkClaims', () => {
     ]);
   });
 
-  it('names the claim whose code is not found any more, and checks the others all the same', async () => {
+  it('says that the code of a claim is no longer there, with none of the words for who ties, and checks the others all the same', async () => {
     code.delete(quantity);
     code.set(retry, 'three times');
     const { toReview } = await checkClaims({ store, anchoring });
     expect(toReview.map(({ claim }) => claim)).toEqual([ids.retry, ids.bulk]);
-    expect(toReview[1]).toEqual(bulkToReview(quantity, 'src/pricing.ts has nothing named BULK_QUANTITY'));
+    expect(toReview[1]).toEqual(bulkToReview(quantity, codeGone));
   });
 
   it('names the claim whose code cannot be read, and checks the others all the same', async () => {
@@ -185,6 +195,18 @@ describe('checkClaims', () => {
       },
       bulkToReview(quantity, pieceChanged),
     ]);
+  });
+
+  it('says what happens to code that is there and gives no value, and neither that it is gone nor that it changed', async () => {
+    code.delete(quantity);
+    refused.set(quantity, 'BULK_QUANTITY is a constant that is not exported');
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'BULK_QUANTITY is a constant that is not exported')]);
+  });
+
+  it('chooses its words by the reason, and never by what the sentence says', async () => {
+    code.delete(quantity);
+    refused.set(quantity, 'there is no file, and nothing is there');
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'there is no file, and nothing is there')]);
   });
 
   it('does not take a bug for code that cannot be read', async () => {
@@ -279,14 +301,14 @@ describe('checkClaims with tests', () => {
     expect(await review()).toEqual([{ claim: euros, code: [], tests: [{ target: euroTest, problem: testChanged }] }]);
   });
 
-  it('names the claims whose test is not found or cannot be read', async () => {
+  it('says that a test is no longer there, or why it cannot be read', async () => {
     code.delete(bulkTest);
     unreadable.set(euroTest, new CommandError('EACCES: permission denied'));
     expect(await review()).toEqual([
       {
         claim: ids.bulk,
         code: [],
-        tests: [{ target: bulkTest, problem: 'test/pricing.test.ts has no test titled "takes 10 % off: order #2"' }],
+        tests: [{ target: bulkTest, problem: testGone }],
       },
       { claim: euros, code: [], tests: [{ target: euroTest, problem: 'EACCES: permission denied' }] },
     ]);
@@ -351,12 +373,12 @@ describe('checkClaims with a signature and a whole file', () => {
     });
   });
 
-  it('names a signature or a file that is not found', async () => {
+  it('says the same of a signature and of a whole file', async () => {
     await link(ids.tax, ['src/pricing.ts'], 2);
     code.delete(signatureOfPrice);
     code.delete('src/pricing.ts');
-    expect(await review(euros)).toEqual({ code: [{ target: price, problem: 'src/pricing.ts has nothing named priceOrder' }], tests: [] });
-    expect(await review(ids.tax)).toEqual({ code: [{ target: 'src/pricing.ts', problem: 'there is no file src/pricing.ts' }], tests: [] });
+    expect(await review(euros)).toEqual({ code: [{ target: price, problem: codeGone }], tests: [] });
+    expect(await review(ids.tax)).toEqual({ code: [{ target: 'src/pricing.ts', problem: codeGone }], tests: [] });
   });
 
   it('does not say that the code is as it was when only its signature is known to be', async () => {

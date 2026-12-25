@@ -87,7 +87,7 @@
 <!-- Everything this page shows comes from the JSON below, once per language. To update the page, edit only this block, in both languages. -->
 <script type="application/json" id="progress-data">
 {
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
     "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since, ask which ones depend on a file, and read them back as documents.",
@@ -134,7 +134,7 @@
           "try": "docs/adr/0023-one-reader-for-each-language.md"
         },
         {
-          "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
+          "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. When that code or that test is no longer where it was, it says so, and not that it changed. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
@@ -449,7 +449,7 @@
           "try": "docs/adr/0023-one-reader-for-each-language.md"
         },
         {
-          "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
+          "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Cuando ese código o ese test ya no está donde estaba, lo dice, y no que ha cambiado. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
