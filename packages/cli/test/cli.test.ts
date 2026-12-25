@@ -1245,6 +1245,78 @@ describe('something in capabilities/ that looks like a capability and is not rea
   });
 });
 
+describe('a store that cannot be read whole', () => {
+  beforeEach(async () => {
+    await initWithCapability();
+    expect((await run(bulkRule)).code).toBe(0);
+    await mkdir(join(workspace, 'src'));
+    await writeFile(join(workspace, 'src', 'pricing.ts'), 'export function priceOrder() {}\n');
+    const later = { ids: { next: (prefix: 'clm' | 'chg') => encodeId(prefix, [0, 0, 0, 0, 9]) } };
+    expect((await run(['link', 'clm-00000002', 'src/pricing.ts#priceOrder'], { replace: later })).code).toBe(0);
+  });
+
+  it('is refused by every command when capabilities/ is a link that leads nowhere, and nothing is written', async () => {
+    await rename(store('capabilities'), join(workspace, 'moved'));
+    await symlink(join(workspace, 'gone'), store('capabilities'), 'junction');
+    const before = await everyFile();
+
+    for (const command of [
+      ['check'], ['lint'], ['lint', '--json'], ['show'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'], ['render'],
+      bulkRule, ['capability', 'add', 'billing', '--title', 'T', '--summary', 'S.'], ['link', 'clm-00000002', 'src/pricing.ts'],
+    ]) {
+      expect(await run(command), command.join(' ')).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: [
+          'ctxdoc: the store cannot be read: capabilities/ is a symbolic link that leads nowhere',
+          '  capabilities: put back the folder it leads to, or put the folder itself in its place',
+          '',
+        ].join('\n'),
+      });
+    }
+    expect((await lstat(store('capabilities'))).isSymbolicLink()).toBe(true);
+    expect(await everyFile()).toEqual(before);
+    expect(await readdir(workspace)).not.toContain('gone');
+  });
+
+  it('is refused by check and lint when a change record ends in .yml, until it has its name back', async () => {
+    const record = store('changes', '2026-12-17-chg-00000001.yaml');
+    const misnamed = store('changes', '2026-12-17-chg-00000001.yml');
+    await rename(record, misnamed);
+    const before = await everyFile();
+
+    for (const command of [['check'], ['lint'], ['lint', '--json']]) {
+      expect(await run(command), command.join(' ')).toEqual({
+        code: 2,
+        stdout: '',
+        stderr: [
+          'ctxdoc: the store cannot be read: part of changes/ would be left out',
+          '  changes/2026-12-17-chg-00000001.yml: must be called 2026-12-17-chg-00000001.yaml',
+          '',
+        ].join('\n'),
+      });
+    }
+    expect(await everyFile()).toEqual(before);
+
+    await rename(misnamed, record);
+    expect(await run(['check'])).toEqual({ code: 0, stdout: 'Nothing to review: 1 claim checked.\n', stderr: '' });
+  });
+});
+
+describe('a new project, with no capabilities yet', () => {
+  it('passes check and lint', async () => {
+    expect((await run(['init'])).code).toBe(0);
+    expect(await readdir(store())).toEqual(['contextdoc.yaml']);
+
+    expect(await run(['check'])).toEqual({
+      code: 0,
+      stdout: 'Nothing to review: no claim is tied to code or tests yet.\n',
+      stderr: '',
+    });
+    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+});
+
 describe('an invalid capability id', () => {
   const refused = (problem: string): Run => ({
     code: 2,
