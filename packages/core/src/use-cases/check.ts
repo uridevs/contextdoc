@@ -32,7 +32,10 @@ export interface ClaimToReview {
 export async function checkClaims({ store, anchoring }: CheckContext): Promise<{ checked: number; toReview: ClaimToReview[] }> {
   let checked = 0;
   const toReview: ClaimToReview[] = [];
-  for (const id of await store.list('capability')) {
+  const listed = await store.list('capability');
+  // Only to refuse a store with a change record that would be left out: nothing is said to be well when part was not read.
+  await store.list('change');
+  for (const id of listed) {
     const capability = await readListedCapability(store, id);
     for (const claim of capability.claims) {
       const testRefs = claim.tests ?? [];

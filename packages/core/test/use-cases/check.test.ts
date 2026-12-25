@@ -204,6 +204,12 @@ describe('checkClaims', () => {
     expect((await checkClaims({ store: readOnly, anchoring })).toReview).toHaveLength(2);
   });
 
+  it('refuses a store with a change record that would be left out, instead of saying that all is well', async () => {
+    const refusal = new CommandError('part of changes/ would be left out');
+    const leavingOut: Store = { ...store, list: (kind) => (kind === 'change' ? Promise.reject(refusal) : store.list(kind)) };
+    await expect(checkClaims({ store: leavingOut, anchoring })).rejects.toBe(refusal);
+  });
+
   it('refuses a store with a capability that cannot be read, instead of leaving its claims out', async () => {
     await store.write('capability', 'customer-notice', 'contextdoc: 1\n');
     await expect(checkClaims({ store, anchoring })).rejects.toThrow('capabilities/customer-notice.yaml cannot be read');
