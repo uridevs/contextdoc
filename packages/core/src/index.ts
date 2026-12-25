@@ -2,6 +2,7 @@
 export type {
   Actor,
   Anchor,
+  AnchorMode,
   Capability,
   ChangeRecord,
   Claim,
@@ -43,6 +44,6 @@ export { CommandError } from './use-cases/command-error.js';
 export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type ClaimToReview } from './use-cases/check.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
-export { assertClaimId, linkClaim, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
+export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
 export { lintStore, type LintProblem } from './use-cases/lint.js';
 export { renderStoreViews } from './use-cases/render-views.js';

@@ -120,6 +120,7 @@ beforeEach(async () => {
   await add('order-pricing', 'Prices are in euros.', []);
 });
 
+const pieceChanged = 'has changed since it was linked (the whole piece counts)';
 const bulkToReview = (target: string, problem: string): object => ({
   capability: 'order-pricing',
   claim: ids.bulk,
@@ -137,7 +138,7 @@ describe('checkClaims', () => {
     code.set(quantity, '6');
     expect(await checkClaims({ store, anchoring })).toEqual({
       checked: 3,
-      toReview: [bulkToReview(quantity, 'has changed since it was linked')],
+      toReview: [bulkToReview(quantity, pieceChanged)],
     });
   });
 
@@ -180,7 +181,7 @@ describe('checkClaims', () => {
         code: [{ target: retry, problem: 'EACCES: permission denied' }],
         tests: [],
       },
-      bulkToReview(quantity, 'has changed since it was linked'),
+      bulkToReview(quantity, pieceChanged),
     ]);
   });
 
@@ -189,23 +190,11 @@ describe('checkClaims', () => {
     await expect(checkClaims({ store, anchoring })).rejects.toThrow(TypeError);
   });
 
-  it.each(['signature', 'file'])('does not say that an anchor of mode %s, which it cannot compare, is as it was', async (mode) => {
-    const text = (await store.read('capability', 'customer-notice')) ?? '';
-    await store.write('capability', 'customer-notice', text.replace('mode: body', `mode: ${mode}`));
-    const { toReview } = await checkClaims({ store, anchoring });
-    expect(toReview.map(({ code: pieces }) => pieces)).toEqual([
-      [{ target: retry, problem: `cannot be checked: its mode is ${mode}, and only body can be compared` }],
-    ]);
-  });
-
-  it('does not say that an anchor without a symbol, which it cannot compare, is as it was', async () => {
+  it('refuses a store with an anchor whose target is not of its mode, instead of saying that it is as it was', async () => {
     const text = (await store.read('capability', 'customer-notice')) ?? '';
     expect(text).toContain(retry);
     await store.write('capability', 'customer-notice', text.replace(retry, 'src/notice.ts'));
-    const { toReview } = await checkClaims({ store, anchoring });
-    expect(toReview.map(({ code: pieces }) => pieces)).toEqual([
-      [{ target: 'src/notice.ts', problem: 'cannot be checked: it names no symbol' }],
-    ]);
+    await expect(checkClaims({ store, anchoring })).rejects.toThrow('capabilities/customer-notice.yaml cannot be read');
   });
 
   it('writes nothing', async () => {
@@ -261,7 +250,7 @@ describe('checkClaims with tests', () => {
   it('says nothing of the test when only the code changed', async () => {
     code.set(quantity, '6');
     expect(await review()).toEqual([
-      { claim: ids.bulk, code: [{ target: quantity, problem: 'has changed since it was linked' }], tests: [] },
+      { claim: ids.bulk, code: [{ target: quantity, problem: pieceChanged }], tests: [] },
     ]);
   });
 
@@ -271,7 +260,7 @@ describe('checkClaims with tests', () => {
     expect(await review()).toEqual([
       {
         claim: ids.bulk,
-        code: [{ target: quantity, problem: 'has changed since it was linked' }],
+        code: [{ target: quantity, problem: pieceChanged }],
         tests: [{ target: bulkTest, problem: testChanged }],
       },
     ]);
@@ -302,5 +291,77 @@ describe('checkClaims with tests', () => {
     expect(await review()).toEqual([
       { claim: euros, code: [], tests: [{ target: 'test/pricing.test.ts', problem: 'cannot be checked: it names no test' }] },
     ]);
+  });
+});
+
+describe('checkClaims with a signature and a whole file', () => {
+  const signatureOfPrice = `the signature of ${price}`;
+  const link = (claim: string, targets: string[], second: number, more: object = {}): Promise<unknown> =>
+    linkClaim(
+      {
+        store,
+        anchoring,
+        ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 1, second]) },
+        clock: { now: () => new Date('2026-12-18T09:30:00Z') },
+      },
+      { claim, targets, actor: pedro, ...more },
+    );
+  let euros: string;
+
+  // The rule about euros has the signature of the price, the whole file and a test.
+  beforeEach(async () => {
+    const { claims } = await readCapability(store, 'order-pricing');
+    euros = claims.find(({ text }) => text === 'Prices are in euros.')?.id ?? '';
+    code.set(signatureOfPrice, '(lines)').set('src/pricing.ts', 'all of it');
+    await link(euros, [price], 1, { signature: true });
+  });
+
+  const review = async (claim: string): Promise<object | undefined> => {
+    const found = (await checkClaims({ store, anchoring })).toReview.find((one) => one.claim === claim);
+    return found && { code: found.code, tests: found.tests };
+  };
+
+  it('says nothing of a claim tied to a signature when only the inside changes', async () => {
+    code.set(price, 'another sum');
+    expect(await review(euros)).toBeUndefined();
+    expect(await review(ids.tax)).toEqual({ code: [{ target: price, problem: pieceChanged }], tests: [] });
+  });
+
+  it('says that it was the signature', async () => {
+    code.set(signatureOfPrice, '(lines, coupon)');
+    expect(await review(euros)).toEqual({ code: [{ target: price, problem: 'its signature has changed since it was linked' }], tests: [] });
+    expect(await review(ids.tax)).toBeUndefined();
+  });
+
+  it('says that it was the file', async () => {
+    await link(ids.tax, ['src/pricing.ts'], 2);
+    expect(await review(ids.tax)).toBeUndefined();
+    code.set('src/pricing.ts', 'something else');
+    expect(await review(ids.tax)).toEqual({
+      code: [{ target: 'src/pricing.ts', problem: 'something in the file has changed since it was linked' }],
+      tests: [],
+    });
+  });
+
+  it('names a signature or a file that is not found', async () => {
+    await link(ids.tax, ['src/pricing.ts'], 2);
+    code.delete(signatureOfPrice);
+    code.delete('src/pricing.ts');
+    expect(await review(euros)).toEqual({ code: [{ target: price, problem: 'src/pricing.ts has nothing named priceOrder' }], tests: [] });
+    expect(await review(ids.tax)).toEqual({ code: [{ target: 'src/pricing.ts', problem: 'there is no file src/pricing.ts' }], tests: [] });
+  });
+
+  it('does not say that the code is as it was when only its signature is known to be', async () => {
+    await link(euros, [], 2, { tests: [{ target: euroTest, strength: 'asserts-real' }] });
+    code.set(euroTest, 'USD');
+    expect(await review(euros)).toEqual({
+      code: [],
+      tests: [
+        {
+          target: euroTest,
+          problem: 'the test, or something around it in its file, has changed since it was linked, and not the signature of the code',
+        },
+      ],
+    });
   });
 });

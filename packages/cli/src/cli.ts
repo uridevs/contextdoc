@@ -19,10 +19,12 @@ import {
   renderStoreViews,
   testStrengths,
   type Actor,
+  type AnchorMode,
   type AnchorPiece,
   type Anchoring,
   type CapabilitySummary,
   type Claim,
+  type CodeLink,
   type SourceRef,
   type Store,
   type TestToLink,
@@ -38,6 +40,9 @@ const DONE = 0;
 const PROBLEMS_FOUND = 1;
 const BAD_USAGE = 2;
 const BUG = 70;
+
+/** What counts of the code that a claim is tied to (ADR-0022). */
+const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
 
 const statusOrder: readonly Claim['status'][] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'retired'];
 
@@ -149,7 +154,11 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<claim>', 'the claim id, as show prints it')
     .argument(
       '[target...]',
-      'a function, class, method, type or exported constant: src/cart.ts#total, src/cart.ts#Cart.add (path from the repository root)',
+      'a function, class, method, type or exported constant: src/cart.ts#total, src/cart.ts#Cart.add; or a whole file: src/cart.ts (path from the repository root)',
+    )
+    .option(
+      '--signature',
+      'only the signature of every target counts: its name, what it receives and what it returns (default: the whole piece)',
     )
     .option(
       '--test <strength:path#title>',
@@ -157,9 +166,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       collect,
       [],
     )
-    .action(async (claimId: string, targets: string[], options: { test: string[] }) => {
+    .action(async (claimId: string, targets: string[], options: { signature?: boolean; test: string[] }) => {
       if (targets.length === 0 && options.test.length === 0) {
-        throw new CommandError('give at least one <path>#<symbol>, or a test with --test <strength>:<path>#<title>');
+        throw new CommandError('give at least one <path>#<symbol> or the <path> of a whole file, or a test with --test <strength>:<path>#<title>');
+      }
+      const signature = options.signature === true;
+      if (signature && targets.length === 0) {
+        throw new CommandError('--signature needs at least one <path>#<symbol>');
       }
       const testsToLink = options.test.map(parseTest);
       const store = await openStore();
@@ -169,11 +182,11 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const actor = await currentActor(environment);
       const { capability: capabilityId, changeFile, links, tests } = await linkClaim(
         { store, clock: environment.clock, ids: environment.ids, anchoring },
-        { claim: claimId, targets, tests: testsToLink, actor },
+        { claim: claimId, targets, signature, tests: testsToLink, actor },
       );
       out(`Linked ${claimId} of ${documentPath('capability', capabilityId)} through ${changeFile}:`);
-      targets.forEach((target) => {
-        out(`  ${target}`);
+      links.forEach(({ target, mode }) => {
+        out(`  Code (${modeNames[mode]}): ${target}`);
       });
       testsToLink.forEach(({ target, strength }) => {
         out(`  Test (${strength}): ${target}`);
@@ -182,6 +195,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         const list = pieces.map(({ kind, line }) => `a ${kind} (line ${String(line)})`).join(', ');
         out(`${target} is ${String(pieces.length)} things in that file, and the claim is tied to all of them: ${list}`);
       });
+      links.flatMap(notesOnSignature).forEach(out);
     });
 
   program
@@ -231,8 +245,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out('Claims:');
           for (const item of shown.claims) {
             out(`- ${item.id} [${item.status}] ${item.kind}, ${item.audience}: ${item.text}`);
-            item.anchors.forEach(({ target }) => {
-              out(`  - Code: ${target}`);
+            item.anchors.forEach(({ target, mode }) => {
+              out(`  - Code (${modeNames[mode]}): ${target}`);
             });
             item.tests?.forEach(({ target, strength }) => {
               out(`  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`);
@@ -303,6 +317,21 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   }
 }
 
+/** What a person has to know of a signature: a change that it does not see, or that it sees them all. */
+function notesOnSignature({ target, leavesOut, returnsNotWritten = [] }: CodeLink): string[] {
+  const notes: string[] = [];
+  if (leavesOut === false) notes.push(`${target}: its signature is all of it, so any change in it will be noticed, as without --signature`);
+  const [only, ...others] = returnsNotWritten.map(String);
+  if (only !== undefined) {
+    notes.push(
+      others.length === 0
+        ? `${target}: line ${only} does not write the type it returns, so a change in what it returns will not be noticed`
+        : `${target}: lines ${listWith('and', [only, ...others])} do not write the type they return, so a change in what they return will not be noticed`,
+    );
+  }
+  return notes;
+}
+
 /** The two halves of one property, which nobody would call two things. */
 function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
   const kinds = pieces.map(({ kind }) => kind).sort().join();
@@ -370,7 +399,11 @@ function claimCounts(summary: CapabilitySummary): string {
 
 /** a, b or c */
 function listOr(items: readonly string[]): string {
-  return `${items.slice(0, -1).join(', ')} or ${items.at(-1) ?? ''}`;
+  return listWith('or', items);
+}
+
+function listWith(word: 'and' | 'or', items: readonly string[]): string {
+  return `${items.slice(0, -1).join(', ')} ${word} ${items.at(-1) ?? ''}`;
 }
 
 function listOrNone(items: readonly string[]): string {

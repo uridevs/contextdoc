@@ -68,12 +68,24 @@ export const sourceRef = z.strictObject({
   note: text.exactOptional(),
 });
 
-export const anchor = z.strictObject({
-  target: repositoryTarget,
-  mode: z.enum(['body', 'signature', 'file']),
-  fingerprint: text,
-  lang: text,
-});
+/** Which part of the code counts: the whole piece, what is seen of it from outside, or the whole file (ADR-0022). */
+export const anchorModes = ['body', 'signature', 'file'] as const;
+
+export const anchor = z
+  .strictObject({
+    target: repositoryTarget,
+    mode: z.enum(anchorModes),
+    fingerprint: text,
+    lang: text,
+  })
+  .refine(({ target, mode }) => mode !== 'file' || !target.includes('#'), {
+    error: 'a whole file is a path without #',
+    path: ['target'],
+  })
+  .refine(({ target, mode }) => mode === 'file' || /#[^]/.test(target), {
+    error: ({ input }) => `must be <path>#<symbol> when its mode is ${(input as { mode: AnchorMode }).mode}`,
+    path: ['target'],
+  });
 
 /** How much a test proves about a claim (ADR-0012). */
 export const testStrengths = ['none', 'runs-only', 'asserts-with-fakes', 'asserts-real'] as const;
@@ -181,6 +193,7 @@ export type Settings = z.infer<typeof settings>;
 export type Capability = z.infer<typeof capability>;
 export type Claim = z.infer<typeof claim>;
 export type Anchor = z.infer<typeof anchor>;
+export type AnchorMode = (typeof anchorModes)[number];
 export type TestRef = z.infer<typeof testRef>;
 export type TestStrength = (typeof testStrengths)[number];
 export type SourceRef = z.infer<typeof sourceRef>;

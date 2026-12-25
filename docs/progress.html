@@ -122,6 +122,10 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
+          "text": "A person chooses which part of the code counts for each claim: the whole piece, only its signature (its name, what it receives and what it returns) or the whole file. `ctxdoc show` says which one it is, and `ctxdoc check` which one changed.",
+          "try": "docs/adr/0022-a-signature-and-a-whole-file.md"
+        },
+        {
           "text": "`ctxdoc link --test` ties a rule or an edge case to a test, by its title. The person says how much the test proves: nothing, only that the code runs, results checked with fakes, or real results. The tool reads the test and does not run it.",
           "try": "docs/adr/0021-a-test-as-a-target.md"
         },
@@ -374,6 +378,10 @@
         {
           "text": "`ctxdoc link` ata una afirmación al código que la cumple: una función, una clase, un método, un tipo o una constante exportada, en TypeScript, TSX o JavaScript. `ctxdoc show` enseña ese código bajo la afirmación, y un registro de cambio guarda quién la ató y cuándo.",
           "try": "node packages/cli/dist/bin.js link --help"
+        },
+        {
+          "text": "Una persona elige qué parte del código cuenta para cada afirmación: el trozo entero, solo su firma (el nombre, lo que recibe y lo que devuelve) o el fichero entero. `ctxdoc show` dice cuál es, y `ctxdoc check` cuál ha cambiado.",
+          "try": "docs/adr/0022-a-signature-and-a-whole-file.md"
         },
         {
           "text": "`ctxdoc link --test` ata una regla o un caso límite a un test, por su título. La persona dice cuánto prueba el test: nada, solo que el código se ejecuta, resultados comprobados con piezas simuladas o resultados reales. La herramienta lee el test y no lo ejecuta.",

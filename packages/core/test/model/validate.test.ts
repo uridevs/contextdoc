@@ -213,6 +213,18 @@ describe('validateModel', () => {
     },
   );
 
+  it('takes a whole file without a #, and a signature or a whole piece with the name of something in it', () => {
+    const problems = (mode: string, target: string): string[] => problemsOf('anchor', { ...anchor, mode, target });
+    expect(problems('file', 'src/pricing.ts')).toEqual([]);
+    expect(problems('signature', 'src/pricing.ts#priceOrder')).toEqual([]);
+    expect(problems('file', 'src/pricing.ts#priceOrder')).toEqual(['target: a whole file is a path without #']);
+    for (const mode of ['body', 'signature']) {
+      for (const target of ['src/pricing.ts', 'src/pricing.ts#']) {
+        expect(problems(mode, target)).toEqual([`target: must be <path>#<symbol> when its mode is ${mode}`]);
+      }
+    }
+  });
+
   it('allows slashes in the test name after the # of a test target', () => {
     expect(problemsOf('testRef', { ...testRef, target: 'test/pricing.test.ts#prices 1/2 copies' })).toEqual([]);
   });
