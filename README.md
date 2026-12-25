@@ -35,6 +35,7 @@ node packages/cli/dist/bin.js capability add order-pricing --title "Order pricin
 node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text "Five or more copies of one title get 10% off that title." --source ticket:SHOP-12
 node packages/cli/dist/bin.js show order-pricing
 node packages/cli/dist/bin.js link <claim id that show printed> src/pricing.ts#priceOrder src/pricing.ts#BULK_QUANTITY
+node packages/cli/dist/bin.js check
 node packages/cli/dist/bin.js render
 node packages/cli/dist/bin.js lint
 ```
@@ -45,11 +46,12 @@ node packages/cli/dist/bin.js lint
 | `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. `<id>` is a kebab-case slug; every command refuses an invalid one with the same message. |
 | `ctxdoc claim add <capability> --kind <k> --audience <a> --text <t> --source <type>:<ref>... [--alternative <a>]...` | Adds a claim, through a change record of origin `manual`. `--alternative` is for `--kind decision` only. |
 | `ctxdoc link <claim> <path>#<symbol>...` | Ties a claim to the code that fulfils it, through a change record. `<symbol>` is a function, class, method (`Cart.add`), type or exported constant of a TypeScript, TSX or JavaScript file; `<path>` starts at the root of the git repository and uses forward slashes. When one target is not found, its code cannot be read, or the claim already has it, nothing is written. When a name is more than one thing in its file, such as a type and a constant, the claim is tied to all of them and the command says so. |
+| `ctxdoc check` | Compares the code each claim is tied to with the code as it was linked, without any AI model. Names each claim whose code changed, is not found or cannot be read, with that piece of code, and exits 1; a change of layout or comments does not count. It only informs: it changes no file. |
 | `ctxdoc show [<capability>] [--json]` | Lists the capabilities with their claim counts, or prints one with its claims and the code each one is tied to. |
 | `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |
 | `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines; a YAML syntax error also names its line. A file with problems does not stop the checks across the other files. |
 
-Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim or a link is `git config user.name` and `user.email`, or `CONTEXTDOC_ACTOR_NAME` and `CONTEXTDOC_ACTOR_EMAIL` when they are set. When git cannot be read, `claim add` and `link` exit 2 and say why and what to do next: not a git repository, no commits yet, git not found or not working, or git's own words. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
+Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim or a link is `git config user.name` and `user.email`, or `CONTEXTDOC_ACTOR_NAME` and `CONTEXTDOC_ACTOR_EMAIL` when they are set. When git cannot be read, `claim add`, `link` and `check` exit 2 and say why and what to do next: not a git repository, no commits yet, git not found or not working, or git's own words. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
 
 ## Repository layout
 

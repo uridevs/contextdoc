@@ -90,7 +90,7 @@
   "updated": "2026-12-25",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it, and read them back as documents.",
+    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it, see which ones have code that changed since, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -122,6 +122,10 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
+          "text": "`ctxdoc check` names each claim whose code has changed since it was tied, with the piece of code that changed. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
+          "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
           "text": "A sample store for the sample app, written by the commands and compared byte for byte on every pull request.",
           "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
@@ -129,7 +133,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "Claims can be tied to their code, but nothing warns you yet when that code changes: that is the milestone in progress."
+        "`ctxdoc check` only informs: a claim whose code changed is not marked as in doubt yet, and there is no command to review it."
       ]
     },
     "explain": {
@@ -336,7 +340,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple, ver cuáles tienen código que ha cambiado desde entonces y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -368,6 +372,10 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
+          "text": "`ctxdoc check` nombra cada afirmación cuyo código ha cambiado desde que se ató, con el trozo de código que cambió. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
+          "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
           "text": "Un almacén de ejemplo para la aplicación de ejemplo, escrito por los comandos y comparado byte a byte en cada pull request.",
           "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
@@ -375,7 +383,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "Las afirmaciones ya se pueden atar a su código, pero todavía nada avisa cuando ese código cambia: es el hito en curso."
+        "`ctxdoc check` solo informa: una afirmación cuyo código ha cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
       ]
     },
     "explain": {

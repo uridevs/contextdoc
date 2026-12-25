@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The milestone 1 demo, run by CI after the build on every system and Node version:
-# init, capability add, three claims, a link to the code, render and lint, in a new git repository.
+# init, capability add, three claims, a link to the code, check, render and lint, in a new git repository.
 # Usage: bash scripts/demo.sh <folder that does not exist yet>
 set -euo pipefail
 
@@ -25,6 +25,7 @@ added="$(node "$ctxdoc" claim add order-pricing --kind rule --audience both \
 echo "$added"
 [[ "$added" =~ clm-[0-9a-z]{8} ]]
 node "$ctxdoc" link "${BASH_REMATCH[0]}" src/pricing.ts#priceOrder src/pricing.ts#BULK_QUANTITY
+node "$ctxdoc" check
 node "$ctxdoc" claim add order-pricing --kind rule --audience both \
   --text "The tax is applied after the discount." --source ticket:SHOP-13
 node "$ctxdoc" claim add order-pricing --kind rule --audience both \

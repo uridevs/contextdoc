@@ -8,6 +8,7 @@ import {
   addClaim,
   assertCapabilityId,
   assertClaimId,
+  checkClaims,
   documentPath,
   initStore,
   linkClaim,
@@ -166,6 +167,27 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         const list = pieces.map(({ kind, line }) => `a ${kind} (line ${String(line)})`).join(', ');
         out(`${target} is ${String(pieces.length)} things in that file, and the claim is tied to all of them: ${list}`);
       });
+    });
+
+  program
+    .command('check')
+    .description('compare every claim with the code it is tied to; exit 1 when some have code that changed. Changes no file')
+    .action(async () => {
+      const store = await openStore();
+      const { checked, toReview } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, code }) => {
+        out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
+        code.forEach(({ target, problem }) => {
+          out(`  ${target}: ${problem}`);
+        });
+      });
+      const claims = `${String(checked)} ${checked === 1 ? 'claim' : 'claims'}`;
+      if (toReview.length > 0) {
+        out(`${String(toReview.length)} of ${claims} to review.`);
+        exitCode = PROBLEMS_FOUND;
+      } else {
+        out(`Nothing to review: ${checked === 0 ? 'no claim is tied to code yet' : `${claims} checked`}.`);
+      }
     });
 
   program

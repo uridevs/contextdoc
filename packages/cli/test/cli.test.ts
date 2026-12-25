@@ -1,9 +1,13 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { createTreeSitterAnchoring } from '@contextdoc/anchors-treesitter';
 import { encodeId } from '@contextdoc/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
+
+// The real one, unless a test puts another in its place.
+vi.mock(import('@contextdoc/anchors-treesitter'), { spy: true });
 
 const atCommit = '0123456789abcdef0123456789abcdef01234567';
 
@@ -545,6 +549,142 @@ describe('ctxdoc link', () => {
   });
 });
 
+describe('ctxdoc check', () => {
+  const code = (...parts: string[]): string => join(workspace, 'src', ...parts);
+  const pricing = [
+    'export const BULK_QUANTITY = 5;',
+    'export function priceOrder(copies: number, kind: string): number {',
+    "  return kind === 'gift' || copies >= BULK_QUANTITY ? 90 : 100;",
+    '}',
+    '',
+  ].join('\n');
+  const bulkText = 'Five or more copies of one title get 10% off that title.';
+  const nothing = { code: 0, stdout: 'Nothing to review: 3 claims checked.\n', stderr: '' };
+
+  // Three rules: clm-00000002 (the price and the minimum quantity), clm-00000012 (the price) and
+  // clm-00000022 (the notice). Ids are counted anew in every run, so each one starts at its own number.
+  beforeEach(async () => {
+    await initWithCapability();
+    await mkdir(code());
+    await writeFile(code('pricing.ts'), pricing);
+    await writeFile(code('notice.ts'), 'export function sendNotice() {\n  return 2;\n}\n');
+    const from = (first: number): Partial<CliEnvironment> => {
+      let next = first;
+      return { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, next++]) } };
+    };
+    const rules: [string, ...string[]][] = [
+      [bulkText, 'src/pricing.ts#priceOrder', 'src/pricing.ts#BULK_QUANTITY'],
+      ['The tax is applied after the discount.', 'src/pricing.ts#priceOrder'],
+      ['A failed notice is sent again twice.', 'src/notice.ts#sendNotice'],
+    ];
+    for (const [index, [text, ...targets]] of rules.entries()) {
+      const first = index * 32 + 1;
+      const add = bulkRule.map((word) => (word === bulkText ? text : word));
+      expect((await run(add, { replace: from(first) })).code).toBe(0);
+      const claim = encodeId('clm', [0, 0, 0, 0, first + 1]);
+      expect((await run(['link', claim, ...targets], { replace: from(first + 2) })).code).toBe(0);
+    }
+  });
+
+  it('says that there is nothing to review while the code is as it was linked', async () => {
+    expect(await run(['check'])).toEqual(nothing);
+  });
+
+  it('says so too when only the layout and the comments changed', async () => {
+    await writeFile(
+      code('pricing.ts'),
+      [
+        '// The prices of the shop.',
+        'export const BULK_QUANTITY =',
+        '    5',
+        'export function priceOrder(',
+        '    copies: number,',
+        '    kind: string,',
+        '): number {',
+        '    // A gift always has the discount.',
+        '    return kind === "gift" ||',
+        '        copies >= BULK_QUANTITY',
+        '        ? 90',
+        '        : 100',
+        '}',
+        '',
+      ].join('\r\n'),
+    );
+    expect(await run(['check'])).toEqual(nothing);
+  });
+
+  it('names the claim and the code that changed, and no other, with exit code 1', async () => {
+    await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
+    expect(await run(['check'], { cwd: code() })).toEqual({
+      code: 1,
+      stdout: [
+        `capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`,
+        '  src/pricing.ts#BULK_QUANTITY: has changed since it was linked',
+        '1 of 3 claims to review.',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+  });
+
+  it('writes nothing, and linking the claim to the same code again does not take the warning away', async () => {
+    await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
+    const before = await everyFile();
+    const warned = await run(['check']);
+    expect(warned.code).toBe(1);
+    expect(await everyFile()).toEqual(before);
+
+    expect(await run(['link', 'clm-00000002', 'src/pricing.ts#BULK_QUANTITY'])).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: clm-00000002 was not linked\n  src/pricing.ts#BULK_QUANTITY: the claim is already linked to it\n',
+    });
+    expect(await everyFile()).toEqual(before);
+    expect(await run(['check'])).toEqual(warned);
+  });
+
+  it('names the claim whose code is gone, and still checks the others', async () => {
+    await rm(code('notice.ts'));
+    await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  src/notice.ts#sendNotice: there is no file src/notice.ts in the repository');
+    expect(result.stdout).toContain('  src/pricing.ts#BULK_QUANTITY: has changed since it was linked\n');
+    expect(result.stdout).toContain('2 of 3 claims to review.\n');
+  });
+
+  it('names the claims whose file cannot be read, and still checks the others', async () => {
+    // Taking the permission away does nothing on Windows or for root, so the system error is made here.
+    const denied = Object.assign(new Error("EACCES: permission denied, open 'notice.ts'"), { code: 'EACCES', syscall: 'open' });
+    vi.mocked(createTreeSitterAnchoring).mockImplementationOnce((root) => {
+      const real = createTreeSitterAnchoring(root);
+      return { resolve: (target) => (target.path === 'src/notice.ts' ? Promise.reject(denied) : real.resolve(target)) };
+    });
+    await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("  src/notice.ts#sendNotice: EACCES: permission denied, open 'notice.ts'\n");
+    expect(result.stdout).toContain('  src/pricing.ts#BULK_QUANTITY: has changed since it was linked\n');
+  });
+
+  it('says that no claim is tied to code when none is', async () => {
+    await run(['init', '--store', 'empty']);
+    expect(await run(['check', '--store', 'empty'])).toEqual({
+      code: 0,
+      stdout: 'Nothing to review: no claim is tied to code yet.\n',
+      stderr: '',
+    });
+  });
+
+  it('exits 2 for a store that cannot be read', async () => {
+    await writeFile(store('capabilities', 'order-pricing.yaml'), 'contextdoc: 1\n');
+    const result = await run(['check']);
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/^ctxdoc: capabilities\/order-pricing\.yaml cannot be read\n/);
+  });
+});
+
 describe('ctxdoc show', () => {
   it('lists the capabilities with their claim counts by status', async () => {
     await initWithCapability();
@@ -797,7 +937,7 @@ describe('exit codes and usage', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Usage: ctxdoc');
-    for (const command of ['init', 'capability', 'claim', 'show', 'render', 'lint']) {
+    for (const command of ['init', 'capability', 'claim', 'link', 'check', 'show', 'render', 'lint']) {
       expect(result.stdout).toContain(command);
     }
   });
