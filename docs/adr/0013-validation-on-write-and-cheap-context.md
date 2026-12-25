@@ -5,7 +5,7 @@
 
 ## Context and problem statement
 
-Agents make mistakes when they write structured records, and they stop reading context that is long. This decision was informed by a private audit workbench that keeps an agent-written catalog of behaviors for a real project. Its name and figures are left out until its author agrees to be cited.
+Agents make mistakes when they write structured records, and they stop reading context that is long. This decision was informed by Arch, which keeps an agent-written catalog of behaviors for a real project. Its figures are left out.
 
 ## Considered options
 

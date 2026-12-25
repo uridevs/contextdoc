@@ -39,20 +39,20 @@ The core never calls a model and never touches disk or network. Everything else 
 
 ## Packages
 
-A package is created when its milestone starts.
+A package is created when the milestone or epic of the [roadmap](#roadmap) that needs it starts.
 
-| Package | Contents | Milestones |
+| Package | Contents | Built in |
 |---|---|---|
-| `core` | Schemas, routing, `check`, policy and provenance | 1 to 3 |
-| `store-fs` | Directory store | 1 and 7 |
-| `anchors-treesitter` | Anchoring to code and tests for TypeScript, TSX and JavaScript | 2 |
-| `cli` | Commands and git hooks. Published as `contextdoc`, command `ctxdoc` | 1 to 3 and 7 |
-| `mcp` and the skill | MCP server with three tools, and the skill that explains them | 4 |
-| `derive` | Derived layer, bootstrapping with `map`, importers | 5 |
-| `drafter` | `AgentRuntime` port, drafter, judge and their adapter | 6 |
-| `agent-hooks` | Hooks per agent that inject context and remind of the record; Claude Code first | 7 |
-| `store-confluence` | Confluence store | 8 |
-| `evals` | Mutation bench, scripted tasks and golden dataset | 2, 4 and 6 |
+| `core` | Schemas, routing, `check`, policy, provenance and the generated views | Milestone 1, epics 01 to 08 |
+| `store-fs` | Directory store | Milestone 1, epic 02, milestone 7 |
+| `anchors-treesitter` | Anchoring to code and tests for TypeScript, TSX and JavaScript | Epics 01, 03 and 06 |
+| `cli` | Commands and git hooks. Published as `contextdoc`, command `ctxdoc` | Milestone 1, epics 01 to 09, milestone 7 |
+| `mcp` and the skill | MCP server with three tools, and the skill that explains them | Epics 05, 06 and 08 |
+| `derive` | Derived layer, bootstrapping with `map`, importers | Milestone 5 |
+| `drafter` | `AgentRuntime` port, drafter, judge and their adapter | Milestone 6 |
+| `agent-hooks` | Hooks per agent that inject context and remind of the record; Claude Code first | Milestone 7 |
+| `store-confluence` | Confluence store | Milestone 8 |
+| `evals` | Mutation bench, scripted tasks and golden dataset | Epics 01, 05 and 06, milestone 6 |
 
 ## Data model
 
@@ -166,17 +166,41 @@ A profile is configuration, validated against a schema. Two ship as examples.
 
 ## Roadmap
 
-Each milestone fits a weekend and ends with a demo.
+Every milestone and every epic ends with something that can be shown working.
+
+### Done
+
+| Milestone | Delivers | Demo |
+|---|---|---|
+| 0. Setup | Repository, CI, these records, sample app | CI green |
+| 1. Model and store | Schemas, directory store, basic CLI, Markdown views | Create a capability and see its view |
+
+### Version 0.1
+
+Nine epics, in this order. Version 0.1 is published on npm in the last one.
+
+| Epic | Delivers | Demo |
+|---|---|---|
+| 01. See which claims have code that changed | tree-sitter anchoring to code and tests, `link`, `check`, the claims that depend on a file, mutation bench | Break a function and see which claims have to be looked at again, because their code changed |
+| 02. Confirm, correct or retire a claim | The `in-doubt` status, tests as evidence, the list of people who can resolve a claim, `trace` | Change the code of a rule, see the claim fall into doubt, correct it and trace its history |
+| 03. Explain every change | Change records with a ticket, without one, or stating that nothing changes for the user; routing; a check for changes that nobody explained, also on pull requests | A pull request with an unexplained change fails, and passes once it is explained |
+| 04. Read the manuals | Two pages that open in any browser, offline: one for the team, with reasons, sources, history and what is pending; one for users, with only how the product works | Open both, and find no reason, name or ticket in the one for users |
+| 05. Work with agents | MCP server, skill, tested permissions | The same change with two agents leaves the same kind of record |
+| 06. Document an application that already exists | The parts of the code that no claim explains, with their size; an agent goes through them part by part and proposes claims; a reason that nobody knows is shown as unknown | Start the sample app with no claims and count how many of its rules an agent finds |
+| 07. Resolve what is pending in a panel | One list of everything pending in the team manual, resolved from a local page | Correct a claim in doubt from the panel, with no network |
+| 08. AI mode | An option for each project, off by default: after a warning, a person lets agents validate claims, which are always shown as validated by AI | An agent is refused with the mode off; with it on, its claim looks different from one that a person confirmed |
+| 09. Install it and start | Package on npm, getting started guide, an example that checks pull requests on GitHub, a way to report problems | From installing to a first manual on a clean Windows, macOS or Linux machine |
+
+Some epics change part of the design above, such as 04, 06 and 08. Each change gets its own decision record before it is built. Until then, the sections above stand.
+
+### After 0.1
 
 | Milestone | Delivers | Demo | Version |
 |---|---|---|---|
-| 0. Setup | Repository, CI, these records, sample app | CI green | |
-| 1. Model and store | Schemas, directory store, basic CLI, Markdown views | Create a capability and see its view | |
-| 2. Anchors and `check` | tree-sitter anchoring, `link`, `check`, mutation bench | Break a function and see which sentence falls into doubt | |
-| 3. Change cycle | Change records, routing, deltas, confirmation, provenance | The whole cycle by hand, with `trace` of one claim | |
-| 4. MCP and skill | MCP server, skill, tested permissions, README | The same change with two agents leaves the same record | 0.1 on npm |
-| 5. Derived layer and bootstrap | Derived sections, `map`, product map, first importer | `map` on a public repository and its views | |
+| 5. Derived layer and `map` | Derived sections, `map`, product map, first importer | `map` on a public repository and its views | |
 | 6. Drafter and judge | `AgentRuntime` port, fallback drafter, judge, golden dataset | A change with no record gets an inferred proposal with sources | 0.2 |
 | 7. Profiles and no-trace mode | Policy profile, global hooks, local or excluded store, Claude Code hooks | The whole cycle with `git status` clean | |
 | 8. Confluence store | Confluence adapter, contract tests for all stores | Confirm a claim and see it in Confluence | 0.3 |
 | 9. Release | Documentation, real metrics, write-up | A ten-minute demo for a team | 1.0 |
+
+The nine epics replace milestones 2 to 4 of the first plan. Decision records written before them keep the old numbers: milestone 2 is now epic 01, milestone 3 is epics 02 and 03, and milestone 4 is epics 05 and 09.
