@@ -181,7 +181,7 @@ Nine epics, in this order. Version 0.1 is published on npm in the last one.
 
 | Epic | Delivers | Demo |
 |---|---|---|
-| 01. See which claims have code that changed | tree-sitter anchoring to code and tests, `link`, `check`, the claims that depend on a file, mutation bench | Break a function and see which claim is tied to it |
+| 01. See which claims have code that changed | tree-sitter anchoring to code and tests, `link`, `check`, the claims that depend on a file, mutation bench | Break a function and see which claims have to be looked at again, because their code changed |
 | 02. Confirm, correct or retire a claim | The `in-doubt` status, tests as evidence, the list of people who can resolve a claim, `trace` | Change the code of a rule, see the claim fall into doubt, correct it and trace its history |
 | 03. Explain every change | Change records with a ticket, without one, or stating that nothing changes for the user; routing; a check for changes that nobody explained, also on pull requests | A pull request with an unexplained change fails, and passes once it is explained |
 | 04. Read the manuals | Two pages that open in any browser, offline: one for the team, with reasons, sources, history and what is pending; one for users, with only how the product works | Open both, and find no reason, name or ticket in the one for users |
