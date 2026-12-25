@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Node } from 'web-tree-sitter';
-import { identifierIn } from './symbols.js';
+import { fieldDeclarations, identifierIn, nameOfMember } from './symbols.js';
 
 // The fingerprint is stored with each claim. Changing what goes into it makes every stored one
 // differ, so a change here needs a new version in front: v2.
@@ -29,7 +29,8 @@ function textOf(nodes: readonly Node[]): string {
     if (typeof part === 'string') {
       text += part;
     } else if (part.childCount === 0) {
-      text += token(part.type, part.text);
+      // In JavaScript, static get⏎ is a single token that holds its white space.
+      text += token(part.type, part.type === 'static get' ? part.type : part.text);
     } else {
       text += `${JSON.stringify(part.type)}(`;
       left.push(')', ...partsOf(part).reverse());
@@ -55,7 +56,9 @@ function partsOf(node: Node): Part[] {
       const children = childrenOf(node);
       return children.flatMap((child, index) => {
         const [previous, next] = [children[index - 1], children[index + 1]];
-        return isSeparator(child, node, previous, next) ? [] : [withoutLayout(child, node, previous, next)];
+        if (isSeparator(child, node, previous, next)) return [];
+        const part = withoutLayout(child, node, previous, next);
+        return previous !== undefined && hasLineBreakThatCounts(previous, child, node) ? [lineBreak, part] : [part];
       });
     }
   }
@@ -75,12 +78,72 @@ const closers = new Set([')', ']', '}', '>']);
 function isSeparator(child: Node, parent: Node, previous: Node | undefined, next: Node | undefined): boolean {
   if (child.type === ';') return parent.type !== 'for_statement';
   // Anywhere else it is a body: if (a);
-  if (child.type === 'empty_statement') return statementLists.has(parent.type);
+  if (child.type === 'empty_statement') return statementLists.has(parent.type) && !isOnlyString(next);
   if (child.type !== ',') return false;
   if (typeMemberLists.has(parent.type)) return true;
   // After an opening bracket or another comma it makes a hole: [,] and [1,,].
   const endsAnElement = previous !== undefined && previous.type !== ',' && !openers.has(previous.type);
   return endsAnElement && next !== undefined && closers.has(next.type);
+}
+
+/** Whether a statement could be a directive: with an empty statement before it, 'use strict' is not one. */
+function isOnlyString(statement: Node | undefined): boolean {
+  return statement?.type === 'expression_statement' && childrenOf(statement)[0]?.type === 'string';
+}
+
+// The grammars have no node called like this.
+const lineBreak = token('line break', '');
+// After these, the language ends a statement or a member at a line break.
+const wordsThatEnd = new Set([
+  'return',
+  'break',
+  'continue',
+  'yield',
+  'async',
+  'using',
+  'type',
+  'interface',
+  'namespace',
+  'module',
+  'declare',
+  'abstract',
+  'asserts',
+  'accessor',
+  'readonly',
+  'override',
+  'public',
+  'private',
+  'protected',
+]);
+// The grammar gives these words a node of their own.
+const modifiers = new Set(['accessibility_modifier', 'override_modifier']);
+
+/**
+ * The line breaks of ADR-0019 that are not layout: where the language ends something and the grammar
+ * does not, or the other way round. The two nodes are neighbors, with only comments between them.
+ */
+function hasLineBreakThatCounts(previous: Node, node: Node, parent: Node): boolean {
+  const canCount =
+    (node.type !== ';' && isWordThatEnds(previous)) || node.type === 'type_arguments' || isReadWithNext(previous, node, parent);
+  if (!canCount) return false;
+  const between = parent.text.slice(previous.endIndex - parent.startIndex, node.startIndex - parent.startIndex);
+  return /[\n\r\u2028\u2029]/.test(between);
+}
+
+/** A name that is one of the words, as in { type: 1 }, is another kind of node. */
+function isWordThatEnds(node: Node): boolean {
+  return modifiers.has(node.type) || (!node.isNamed && wordsThatEnd.has(node.type));
+}
+
+/** Whether the language reads a member that is only a name as the start of the next one: get⏎x() {}. */
+function isReadWithNext(member: Node, next: Node, parent: Node): boolean {
+  if (!fieldDeclarations.has(member.type) || next.type === '}') return false;
+  const parts = childrenOf(member).filter((part) => part.type !== '?');
+  // A type or a value would come after the name.
+  const name = parts.at(-1);
+  if (name === undefined || name.id !== nameOfMember(member)?.id) return false;
+  if (name.type === 'property_identifier' && ['static', 'get', 'set'].includes(name.text)) return true;
+  return typeMemberLists.has(parent.type) && /^[(<]/.test(next.text);
 }
 
 /** Rows 6 to 9: what stands for a child once the layout around it is gone. */

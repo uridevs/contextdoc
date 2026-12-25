@@ -11,11 +11,22 @@ const same: [row: string, pairs: Pair[]][] = [
   ['white space, line ends and comments', [
     ['a(b);', 'a ( /* c */ b ) // d\n;'],
     ['return a + b;', 'return a +\n  b;'],
+    ['return;', 'return\n;'],
+    ['return /* c */ a', 'return a'],
+    ['class A { x\ny }', 'class A { x;\ny; }'],
+    ['class A { x = get\ny() {} }', 'class A { x = get; y() {} }'],
+    ["class A { 'get'\nx() {} }", "class A { 'get'; x() {} }"],
+    ['class A { #get\nx() {} }', 'class A { #get; x() {} }'],
+    ['class A { static\n}', 'class A { static; }'],
+    ['class A { static get\nx() {} }', 'class A { static  get \n\n  x() {} }'],
   ]],
   ['the semicolon that ends a statement or a member, and an empty statement in a list', [
     ['a(); b()', 'a()\nb();'],
     ['if (a) {}\n;[b].c();', 'if (a) {}\n[b].c();'],
     ['a();; b();', 'a(); b();'],
+    ['a;; b', 'a; b'],
+    ["a();; 'b'.c();", "a(); 'b'.c();"],
+    [";; 'use strict'; a", ";'use strict'; a"],
     ['switch (a) { case 1: ; b(); }', 'switch (a) { case 1: b() }'],
     ['class A { a = 1; b() {}; }', 'class A { a = 1\nb() {} }'],
     ['do a(); while (b);', 'do a()\nwhile (b)'],
@@ -87,6 +98,12 @@ const same: [row: string, pairs: Pair[]][] = [
 ];
 
 const sameInTypes: [row: string, pairs: Pair[]][] = [
+  ['white space, line ends and comments', [
+    ['interface f { a: 1\n(): 2 }', 'interface f { a: 1; (): 2 }'],
+    ['interface f { get: 1\nx(): 2 }', 'interface f { get: 1; x(): 2 }'],
+    ['interface f { a /* c */ (): 1 }', 'interface f { a(): 1 }'],
+    ['type f = A /* c */ <B>;', 'type f = A<B>;'],
+  ]],
   ['the separators of an interface or an object type', [
     ['interface f { a: 1; b(): 2; }', 'interface f { a: 1, b(): 2 }'],
     ['interface f { a: 1; b(): 2; }', 'interface f { a: 1\nb(): 2 }'],
@@ -117,6 +134,25 @@ const sameInTypes: [row: string, pairs: Pair[]][] = [
 ];
 
 const different: [row: string, pairs: Pair[]][] = [
+  ['the line break after a word that can end there', [
+    ['return -a', 'return\n-a'],
+    ['return a', 'return /*\n*/ a'],
+    ['return -a', 'return // c\n-a'],
+    ['return (a)', 'return\n(a)'],
+  ]],
+  ['the line break after a member called static, get or set', [
+    ['class A { static\nx() {} }', 'class A { static; x() {} }'],
+    ['class A { get\nx() {} }', 'class A { get; x() {} }'],
+    ['class A { set\nx(a) {} }', 'class A { set; x(a) {} }'],
+    ['class A { static // c\nx() {} }', 'class A { static; x() {} }'],
+    ['class A { @a get\nx() {} }', 'class A { @a get; x() {} }'],
+    ['class A { static get\nx() {} }', 'class A { static get; x() {} }'],
+  ]],
+  ['the empty statement before a string, which is then no directive', [
+    ["'use strict'; a", ";'use strict'; a"],
+    ["'a'; 'use strict'; b", "'a';; 'use strict'; b"],
+    ["'use strict'; a", "; /* c */ 'use strict'\na"],
+  ]],
   ['white space inside a string, a template or a regular expression', [
     ["return 'a b';", "return 'a  b';"],
     ['return `${a}\n${b}`;', 'return `${a}${b}`;'],
@@ -204,6 +240,20 @@ const different: [row: string, pairs: Pair[]][] = [
 ];
 
 const differentInTypes: [row: string, pairs: Pair[]][] = [
+  ['the line break after a member that is only a name', [
+    ['class f { public static\nx() {} }', 'class f { public static; x() {} }'],
+    ['class f { get?\nx() {} }', 'class f { get?; x() {} }'],
+    ['interface f { get\nx(): T }', 'interface f { get; x(): T }'],
+    ['interface f { a\n(): T }', 'interface f { a; (): T }'],
+    ["interface f { 'a'\n(): T }", "interface f { 'a'; (): T }"],
+    ['interface f { readonly a?\n(): T }', 'interface f { readonly a?; (): T }'],
+    ['interface f { a?\n<T>(): T }', 'interface f { a?; <T>(): T }'],
+    ['type f = { a\n(): T }', 'type f = { a, (): T }'],
+  ]],
+  ['the line break before type arguments', [
+    ['type f = A /*\n*/ <B>;', 'type f = A<B>;'],
+    ['const f = a\n<B>(c);', 'const f = a<B>(c);'],
+  ]],
   ['the parameter of an arrow function that is not a plain name', [
     ['const f = (a: 1) => a;', 'const f = (a) => a;'],
     ['const f = (a?) => a;', 'const f = (a) => a;'],
@@ -229,7 +279,7 @@ const cases = (groups: [string, Pair[]][]): [string, string, string][] =>
 
 /** A declaration of f is taken as it is, and anything else is put in the body of one. */
 const declaring = (code: string): string =>
-  /^(abstract class|const|enum|interface|type) f\b/.test(code) ? `export ${code}` : `function f() { ${code}\n}`;
+  /^(abstract class|class|const|enum|interface|type) f\b/.test(code) ? `export ${code}` : `function f() { ${code}\n}`;
 
 const valueOf = (path: string, code: string): Promise<string> => fingerprintOf(path, declaring(code), 'f');
 
@@ -256,6 +306,41 @@ describe('the fingerprint counts', () => {
   });
 });
 
+// The words after which the language ends something at a line break, each one as a keyword.
+const wordsThatEnd: [word: string, code: string][] = [
+  ['return', 'return ⏎ a;'],
+  ['break', 'a: for (;;) break ⏎ a;'],
+  ['continue', 'a: for (;;) continue ⏎ a;'],
+  ['yield', 'function* g() { yield ⏎ a; }'],
+  ['async', 'async ⏎ a => a;'],
+  ['using', 'using ⏎ a = b;'],
+  ['type', 'type ⏎ A = B;'],
+  ['interface', 'interface ⏎ A {}'],
+  ['namespace', 'namespace ⏎ A {}'],
+  ['module', 'module ⏎ A {}'],
+  ['declare', 'declare ⏎ let a;'],
+  ['abstract', 'abstract ⏎ class A {}'],
+  ['asserts', 'function g(a): asserts ⏎ a {}'],
+  ['accessor', 'class A { accessor ⏎ a }'],
+  ['readonly', 'class A { readonly ⏎ a }'],
+  ['override', 'class A { override ⏎ a }'],
+  ['public', 'class A { public ⏎ a }'],
+  ['private', 'class A { constructor(private ⏎ a) {} }'],
+  ['protected', 'class A { protected ⏎ a }'],
+];
+
+describe('a line break that counts', () => {
+  it.each(wordsThatEnd)('is the one after %s, inside a comment too', async (_, code) => {
+    expect(await valueOf('code.ts', code.replace('⏎', '/*\n*/'))).not.toBe(await valueOf('code.ts', code.replace('⏎', '/* */')));
+  });
+
+  it.each(['\r', '\r\n', '\u2028', '\u2029', '\n\n  \n'])('is any that the language knows, and any number of them: %j', async (lineBreak) => {
+    const once = await valueOf('code.ts', 'return /*\n*/ a;');
+    expect(await valueOf('code.ts', `return /*${lineBreak}*/ a;`)).toBe(once);
+    expect(await valueOf('code.ts', `return /*${lineBreak}*/ /*\n*/ a;`)).toBe(once);
+  });
+});
+
 // Stored fingerprints must not change. A new version of the grammars is accepted only if these stay
 // as they are (ADR-0019), so a difference here is never fixed by writing the new value.
 const writtenDown: [row: string, path: string, code: string, fingerprint: string][] = [
@@ -263,6 +348,7 @@ const writtenDown: [row: string, path: string, code: string, fingerprint: string
   ['1, white space inside a token', 'code.ts', 'return [`a\n${b} `, / c/, " d"];', 'v1:93ac2650dc1a1946ae5f24f630fd35fc6ee3f1e0f850033d02217fc921224351'],
   ['2, semicolons', 'code.ts', 'a();; if (b); for (;;) c()', 'v1:fcabaa47c9f3bfa9a3ebc3c32fd1823474d3027f796a6e6eea35bf35755d9c76'],
   ['2, semicolons of a class', 'code.js', 'class A { a = 1; static b() {}; }', 'v1:b154a0c991f6e45b0c1ce52593773b23229b9871c8a629e68dbbe6e7e427bbe5'],
+  ['2, the empty statement before a string', 'code.ts', "'a';; 'use strict'; b;", 'v1:2eb1f8f38295b11211222c3329a0656352d7540135838d2d4ab85173b485560e'],
   ['3, separators of a type', 'code.ts', 'type f = { a: 1; b(): 2, };', 'v1:ca164ee9eab4c151eb0b53094d25dc4ddcd9078798e0cd6bd3bb28a3d2112dee'],
   ['4, commas', 'code.ts', 'a([1, 2,], [1,,],);', 'v1:1221283b897076f9c93d869a563fe2171b0e3b383187600be4e05a188f483af1'],
   ['5, quotes', 'code.ts', String.raw`return 'it\'s "a"\n';`, 'v1:6518ae44d88712c077366e14eb5ed5c2bfb1ea2c10299dfecdd6088a9f81721b'],
@@ -275,6 +361,17 @@ const writtenDown: [row: string, path: string, code: string, fingerprint: string
   ['9, parentheses around markup', 'code.jsx', 'return (<a b="c" />);', 'v1:19e071eacdab28278ea4386757e44636922fdced0ab2aee085601b40804a36d7'],
   ['10, the text between tags in TypeScript', 'code.tsx', "return <p>\n  a &amp;\n  b{' '}\n  {/* c */}\n  <b>d</b>\n</p>;", 'v1:cac6bbd00142288e32deab00de0c22b79d3987abf47fd78eb27685106b12eca2'],
   ['10, the text between tags in JavaScript', 'code.jsx', "return <p>\n  a &amp;\n  b{' '}\n  {/* c */}\n  <b>d</b>\n</p>;", 'v1:cac6bbd00142288e32deab00de0c22b79d3987abf47fd78eb27685106b12eca2'],
+];
+
+// One for each kind of line break that counts, and for each way the grammars write it.
+const writtenDownLineBreaks: [kind: string, path: string, code: string, fingerprint: string][] = [
+  ['after a word that can end there', 'code.ts', 'return // a\n-a;', 'v1:9269c32895755201d6f4997bf1e2cdd581c3e9c49011782e27825b3ebdf7115f'],
+  ['after a word that can end there', 'code.js', 'return\n(a);', 'v1:0a605db0fd84d8b91ef274a42cb93abea1943b9ecb77a227df2f99bb6243ea51'],
+  ['after a modifier with a node of its own', 'code.ts', 'class A { public /*\n*/ a; }', 'v1:582c1c243f296ee2f2d367ec9122ddd2c4d963a51e9f99f1d9db5a0dae0c9364'],
+  ['after a member called static', 'code.ts', 'class A { static\na() {} }', 'v1:261c94a4bffc8ae53517f0f66f362d1fce36faf6456e96b1e9447b0632567abb'],
+  ['after static get in one token', 'code.js', 'class A { static get\na() {} }', 'v1:e3909c31bb9cbac4a5793d4d9fb7478b874bcda11fd52db0de821821d2028f99'],
+  ['between a name and the ( of the next member', 'code.ts', 'interface f { a?\n(): 1 }', 'v1:db49c87c26d63184bb3dd656c2f37cb62771919297b9eaac3c87804e0fc96eb9'],
+  ['before type arguments', 'code.ts', 'a\n<B>(c);', 'v1:8609764ca2b2d2e0cf54ced787ae7ee55641bafa8a5b493a7e13025625307b6b'],
 ];
 
 // A string is written as a name only where it is one. That it differs from the name is not enough to
@@ -293,6 +390,10 @@ describe('the written-down fingerprint', () => {
   });
 
   it.each(writtenDown)('of row %s, in %s', async (_, path, code, fingerprint) => {
+    expect(await valueOf(path, code)).toBe(fingerprint);
+  });
+
+  it.each(writtenDownLineBreaks)('of the line break %s, in %s', async (_, path, code, fingerprint) => {
     expect(await valueOf(path, code)).toBe(fingerprint);
   });
 

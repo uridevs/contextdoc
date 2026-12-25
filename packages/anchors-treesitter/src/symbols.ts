@@ -16,7 +16,7 @@ const kindOfDeclaration: Readonly<Record<string, string>> = {
 };
 const variableDeclarations = new Set(['lexical_declaration', 'variable_declaration']);
 const methodDeclarations = new Set(['method_definition', 'method_signature', 'abstract_method_signature']);
-const fieldDeclarations = new Set(['public_field_definition', 'field_definition', 'property_signature']);
+export const fieldDeclarations = new Set(['public_field_definition', 'field_definition', 'property_signature']);
 const functionValues = new Set(['arrow_function', 'function_expression', 'generator_function']);
 
 /** One of the things a name stands for, with every node that declares it, in the order of the file. */
@@ -166,8 +166,7 @@ function membersOf(body: Node | null): Declaration[] {
       decorators.push(member);
       continue;
     }
-    // The JavaScript grammar calls the name of a field "property".
-    const name = member.childForFieldName('name') ?? member.childForFieldName('property');
+    const name = nameOfMember(member);
     const kind = kindOfMember(member);
     if (name !== null && kind !== undefined) {
       members.push({
@@ -181,6 +180,11 @@ function membersOf(body: Node | null): Declaration[] {
     decorators = [];
   }
   return members;
+}
+
+/** The JavaScript grammar calls the name of a field "property". */
+export function nameOfMember(member: Node): Node | null {
+  return member.childForFieldName('name') ?? member.childForFieldName('property');
 }
 
 function kindOfMember(member: Node): string | undefined {
