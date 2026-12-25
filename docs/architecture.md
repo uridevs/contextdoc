@@ -123,7 +123,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // add | update | retire | reaffirm, one per claim
+  delta: DeltaOp[];           // add | update | retire | reaffirm | link, one per claim
   status: 'open' | 'applied' | 'discarded';
 }
 ```
