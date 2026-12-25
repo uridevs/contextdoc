@@ -133,4 +133,60 @@ describe('directory store', () => {
       ],
     });
   });
+
+  const recordsLeftOut = 'the store cannot be read: part of changes/ would be left out';
+  const record = '2026-12-17-chg-0000000a';
+
+  it.each<[string, string, (path: string) => Promise<unknown>, string]>([
+    ['a file ending in .yml', `${record}.yml`, (path) => writeFile(path, 'x\n'), `must be called ${record}.yaml`],
+    ['a file ending in .YAML', `${record}.YAML`, (path) => writeFile(path, 'x\n'), `must be called ${record}.yaml`],
+    ['a folder', `${record}.yaml`, (path) => mkdir(path), 'is not a file'],
+    [
+      'a symbolic link',
+      `${record}.yaml`,
+      async (path) => {
+        await writeFile(join(root, 'record.yaml'), 'x\n');
+        await symlink(join(root, 'record.yaml'), path, 'file');
+      },
+      'is a symbolic link; put the file itself in its place',
+    ],
+    [
+      'a file with a name that is not an id',
+      'bad..name.yaml',
+      (path) => writeFile(path, 'x\n'),
+      'invalid change id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name',
+    ],
+  ])('names what looks like a change record and is not read, and lists none: %s', async (_kind, name, make, problem) => {
+    const store = createDirectoryStore(root);
+    await store.write('change', '2026-12-17-chg-0000000b', 'x\n');
+    await make(join(root, 'changes', name));
+
+    const refused = expect(store.list('change')).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({ message: recordsLeftOut, problems: [`changes/${name}: ${problem}`] });
+  });
+
+  it.each([
+    ['capability', 'capabilities'],
+    ['change', 'changes'],
+  ] as const)('tells a folder that is a link to nowhere from one that is not there yet: %s', async (kind, folder) => {
+    const store = createDirectoryStore(root);
+    expect(await store.list(kind)).toEqual([]);
+    await symlink(join(root, 'gone'), join(root, folder), 'junction');
+
+    const refused = expect(store.list(kind)).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`,
+      problems: [`${folder}: put back the folder it leads to, or put the folder itself in its place`],
+    });
+  });
+
+  it('lists a folder that is a link to another folder', async () => {
+    await mkdir(join(root, 'elsewhere'));
+    await writeFile(join(root, 'elsewhere', 'order-pricing.yaml'), 'x\n');
+    await symlink(join(root, 'elsewhere'), join(root, 'capabilities'), 'junction');
+
+    expect(await createDirectoryStore(root).list('capability')).toEqual(['order-pricing']);
+  });
 });

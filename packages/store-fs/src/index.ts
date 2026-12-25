@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CommandError,
@@ -44,11 +44,12 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
         if (isMissing(error)) {
+          if (neverLeftOut.has(kind)) await refuseLinkToNowhere(kind, folderOf(kind));
           return [];
         }
         throw error;
       }
-      if (kind === 'capability') refuseLeftOut(entries);
+      if (neverLeftOut.has(kind)) refuseLeftOut(kind, entries);
       const ids = entries
         .filter((entry) => entry.isFile() && entry.name.endsWith(extension))
         .map((entry) => entry.name.slice(0, -extension.length))
@@ -91,11 +92,28 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
   };
 }
 
-// A capability left out in silence takes its claims with it, and check would say that all is well.
-function refuseLeftOut(entries: readonly Dirent[]): void {
-  const { folder } = layout.capability;
+// A capability left out in silence takes its claims with it, and a change record the reason of a claim:
+// check would say that all is well.
+const neverLeftOut: ReadonlySet<StoreKind> = new Set<StoreKind>(['capability', 'change']);
+
+/** A folder that is not there is a new project. A link that leads nowhere looks the same when it is read, and is not. */
+async function refuseLinkToNowhere(kind: StoreKind, path: string): Promise<void> {
+  const { folder } = layout[kind];
+  try {
+    if (!(await lstat(path)).isSymbolicLink()) return;
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+  throw new CommandError(`the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`, [
+    `${folder}: put back the folder it leads to, or put the folder itself in its place`,
+  ]);
+}
+
+function refuseLeftOut(kind: StoreKind, entries: readonly Dirent[]): void {
+  const { folder } = layout[kind];
   const problems = entries.flatMap((entry) => {
-    const problem = whyLeftOut(entry);
+    const problem = whyLeftOut(kind, entry);
     return problem === undefined ? [] : [`${folder}/${entry.name}: ${problem}`];
   });
   if (problems.length > 0) {
@@ -103,15 +121,20 @@ function refuseLeftOut(entries: readonly Dirent[]): void {
   }
 }
 
-/** Why something that looks like a capability is not read as one, or undefined when it is, or does not look like one. */
-function whyLeftOut(entry: Dirent): string | undefined {
-  const { extension } = layout.capability;
+/** Why something that looks like a document of a kind is not read as one, or undefined when it is, or does not look like one. */
+function whyLeftOut(kind: StoreKind, entry: Dirent): string | undefined {
+  const { extension } = layout[kind];
   if (!/\.ya?ml$/i.test(entry.name)) return undefined;
   if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
   if (!entry.isFile()) return 'is not a file';
-  if (!entry.name.endsWith(extension)) return `must end in ${extension}, in lower case`;
+  if (!entry.name.endsWith(extension)) {
+    // The name of a change record is long and nobody chose it, so it is written whole.
+    return kind === 'change'
+      ? `must be called ${entry.name.replace(/\.ya?ml$/i, extension)}`
+      : `must end in ${extension}, in lower case`;
+  }
   try {
-    assertStoreId('capability', entry.name.slice(0, -extension.length));
+    assertStoreId(kind, entry.name.slice(0, -extension.length));
     return undefined;
   } catch (error) {
     if (error instanceof InvalidStoreIdError) return error.message;
