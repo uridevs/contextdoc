@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Reading, Token } from '../src/reader.js';
@@ -10,8 +11,9 @@ import { valueOfFile } from '../src/value.js';
 import { meaningOf, otherDeclarations, otherTree } from './other-parser.js';
 
 // ADR-0023, "When a language is good enough", in a short form: a part of the comparison with another
-// parser that was made to accept the reader. With COMPARE_ALL=1 it is all of it, which takes about a
-// minute of several processors: it is there for the day when the version of the compiler changes.
+// parser that was made to accept the reader. With COMPARE_ALL=1 it is all of it, which takes about
+// a minute, in the memory that Node takes by itself: it is there for whoever changes the version of
+// the compiler.
 const all = process.env['COMPARE_ALL'] === '1';
 const timeout = all ? 3_600_000 : 20_000;
 
@@ -32,9 +34,8 @@ describe('the names of published files', () => {
     .filter((entry) => entry.isFile() && /\.(ts|mts|cts|tsx|js|mjs|cjs|jsx)$/.test(entry.name))
     .map((entry) => join(entry.parentPath, entry.name))
     .sort();
-  const files = some(published, 40)
-    .filter((path) => statSync(path).size < (all ? 1_500_000 : 100_000))
-    .map((path) => ({ path, code: readFileSync(path, 'utf8') }));
+  // pnpm links each package from the ones that use it, so the same file is found by several paths.
+  const files = [...new Set(some(published, 40).map((path) => realpathSync(path)))].filter((path) => statSync(path).size < (all ? 1_500_000 : 100_000));
 
   function namesIn(path: string, code: string): Found[] | undefined {
     const file = parse(basename(path), code);
@@ -50,47 +51,51 @@ describe('the names of published files', () => {
     });
   }
 
-  /** What each parser finds, once for all the tests. */
-  let found: { path: string; code: string; mine?: Found[] | undefined; theirs?: Omit<Found, 'kind'>[] | undefined }[] | undefined;
-  const read = (): NonNullable<typeof found> =>
-    (found ??= files.map(({ path, code }) => {
-      const tree = otherTree(path, code);
-      const lineAt = linesOf(code);
-      const theirs = tree && otherDeclarations(tree, code).map(({ name, start, end }) => ({ name, line: lineAt(start), end }));
-      return { path, code, mine: namesIn(path, code), theirs };
-    }));
-
   /** What one of the two finds and the other does not, or finds with another end. */
-  function differences(spoil: (found: Found[]) => Found[] = (found) => found): { names: number; different: string[] } {
-    const different: string[] = [];
-    let names = 0;
-    for (const { path, code, mine, theirs } of read()) {
-      if (mine === undefined || theirs === undefined) {
-        if (mine !== theirs) different.push(`${path}: only one of them reads it`);
-        continue;
-      }
-      names += theirs.length;
-      const shown = (list: readonly Omit<Found, 'kind'>[]): string[] =>
-        list.map(({ name, line, end }) => `${name}, line ${String(line)}, to ${String(endOfCode(code, end))}`);
-      const [a, b] = [shown(spoil(mine)), shown(theirs)];
-      different.push(...[...a.filter((one) => !b.includes(one)), ...b.filter((one) => !a.includes(one))].map((one) => `${path}: ${one}`));
-    }
-    return { names, different };
+  function differences(path: string, code: string, mine: readonly Found[], theirs: readonly Omit<Found, 'kind'>[]): string[] {
+    const shown = (list: readonly Omit<Found, 'kind'>[]): string[] =>
+      list.map(({ name, line, end }) => `${name}, line ${String(line)}, to ${String(endOfCode(code, end))}`);
+    const [a, b] = [shown(mine), shown(theirs)];
+    return [...a.filter((one) => !b.includes(one)), ...b.filter((one) => !a.includes(one))].map((one) => `${path}: ${one}`);
   }
 
-  it('are the same for both parsers', { timeout }, () => {
-    const { names, different } = differences();
-    expect(different).toEqual([]);
-    expect(names).toBeGreaterThan(500);
-  });
-
-  it.each<[string, (found: Found[]) => Found[]]>([
+  const spoilt: [what: string, spoil: (found: Found[]) => Found[]][] = [
     ['leaves the getters out', (found) => found.filter(({ kind }) => !kind.endsWith('getter'))],
     ['leaves the interfaces and the types out', (found) => found.filter(({ kind }) => kind !== 'type')],
     ['ends a declaration before its end', (found) => found.map((one) => (one.kind === 'function' ? { ...one, end: one.end - 1 } : one))],
     ['finds a name that is not there', (found) => [...found, ...found.slice(0, 1).map((one) => ({ ...one, name: 'other' }))]],
-  ])('are different for a reader that %s', { timeout }, (_, spoil) => {
-    expect(differences(spoil).different).not.toEqual([]);
+  ];
+
+  /** All the files, once for all the tests. Of each file only the differences are kept. */
+  let compared: { names: number; different: string[]; ofSpoilt: number[] } | undefined;
+  function compare(): NonNullable<typeof compared> {
+    if (compared !== undefined) return compared;
+    const result = { names: 0, different: [] as string[], ofSpoilt: spoilt.map(() => 0) };
+    for (const path of files) {
+      const code = readFileSync(path, 'utf8');
+      const tree = otherTree(path, code);
+      const mine = namesIn(path, code);
+      if (mine === undefined || tree === undefined) {
+        if (mine !== tree) result.different.push(`${path}: only one of them reads it`);
+        continue;
+      }
+      const lineAt = linesOf(code);
+      const theirs = otherDeclarations(tree, code).map(({ name, start, end }) => ({ name, line: lineAt(start), end }));
+      result.names += theirs.length;
+      result.different.push(...differences(path, code, mine, theirs));
+      result.ofSpoilt = result.ofSpoilt.map((count, index) => count + differences(path, code, spoilt[index]?.[1](mine) ?? [], theirs).length);
+    }
+    return (compared = result);
+  }
+
+  it('are the same for both parsers', { timeout }, () => {
+    const { names, different } = compare();
+    expect(different).toEqual([]);
+    expect(names).toBeGreaterThan(500);
+  });
+
+  it.each(spoilt.map(([what], index): [string, number] => [what, index]))('are different for a reader that %s', { timeout }, (_, index) => {
+    expect(compare().ofSpoilt[index]).toBeGreaterThan(0);
   });
 });
 
@@ -193,47 +198,76 @@ const groups = {
   members: some(ends(['x.ts', 'x.jsx'], ['class g { $ }', 'abstract class g { $ }', 'interface g { $ }', 'type g = { $ }'], members, ['', '\nz']), 97),
 };
 
-const spoilt = (change: (tokens: readonly Token[]) => Token[]) => (reading: Reading): Reading => ({ ...reading, tokens: change(reading.tokens) });
-const without = (...kinds: string[]): ((reading: Reading) => Reading) => spoilt((tokens) => tokens.filter(({ kind }) => !kinds.includes(kind)));
+type Spoil = (reading: Reading) => Reading;
+const changing = (change: (tokens: readonly Token[]) => Token[]): Spoil => (reading) => ({ ...reading, tokens: change(reading.tokens) });
+const without = (...kinds: string[]): Spoil => changing((tokens) => tokens.filter(({ kind }) => !kinds.includes(kind)));
 
-/** What each parser reads. The same program is in many pairs, and every spoilt reader asks for the same ones. */
-const looked = new Map<string, { reading: Reading; meaning: string } | undefined>();
+const spoiltReaders: [what: string, group: keyof typeof groups, spoil: Spoil][] = [
+  ['has no end of a statement', 'statements', without('end')],
+  ['has no end of a member', 'members', without('end')],
+  ["takes a ; before 'use strict' as layout", 'statements', changing((tokens) => tokens.filter(({ kind }, index) => kind !== 'empty' && tokens[index - 1]?.kind !== 'empty'))],
+  ['takes every parenthesis as layout', 'parentheses', changing((tokens) => tokens.filter(({ kind, text }) => kind !== 'sign' || !['(', ')'].includes(text)))],
+];
 
-function look(path: string, code: string): { reading: Reading; meaning: string } | undefined {
-  const key = `${path} ${code}`;
-  if (looked.has(key)) return looked.get(key);
-  const reading = reader.read(path, code);
-  const tree = 'error' in reading ? undefined : otherTree(path, code);
-  const both = 'error' in reading || tree === undefined ? undefined : { reading, meaning: JSON.stringify(meaningOf(tree)) };
-  looked.set(key, both);
-  return both;
+/** A program as the other parser reads it, and its value for the reader and for each spoilt one. */
+interface Program {
+  meaning: string;
+  values: readonly string[];
 }
 
-/** The pairs with the same value that are not the same program for the other parser. */
-function hidden(pairs: readonly Pair[], spoil: (reading: Reading) => Reading = (reading) => reading): { compared: number; same: number; hidden: string[] } {
-  const found: string[] = [];
-  let compared = 0;
-  let same = 0;
+function programOf(path: string, code: string, spoils: readonly Spoil[]): Program | undefined {
+  const reading = reader.read(path, code);
+  const tree = 'error' in reading ? undefined : otherTree(path, code);
+  if ('error' in reading || tree === undefined) return undefined;
+  const meaning = createHash('sha256').update(JSON.stringify(meaningOf(tree))).digest('base64');
+  return { meaning, values: [reading, ...spoils.map((spoil) => spoil(reading))].map((one) => valueOfFile('x', one)) };
+}
+
+interface Compared {
+  compared: number;
+  /** For the reader, and then for each spoilt one: the pairs with the same value, and which of them are not the same program for the other parser. */
+  readers: { same: number; hidden: string[] }[];
+}
+
+/** The same program is in many pairs. Of each one two hashes are kept, as with its tree they would not fit in memory. */
+function compare(pairs: readonly Pair[], spoils: readonly Spoil[] = []): Compared {
+  const programs = new Map<string, Program | undefined>();
+  const read = (path: string, code: string): Program | undefined => {
+    const key = `${path} ${code}`;
+    if (!programs.has(key)) programs.set(key, programOf(path, code, spoils));
+    return programs.get(key);
+  };
+  const result: Compared = { compared: 0, readers: [undefined, ...spoils].map(() => ({ same: 0, hidden: [] })) };
   for (const [path, ...both] of pairs) {
-    const [one, other] = both.map((code) => look(path, code));
+    const [one, other] = both.map((code) => read(path, code));
     if (one === undefined || other === undefined) continue;
-    compared += 1;
-    if (valueOfFile('x', spoil(one.reading)) !== valueOfFile('x', spoil(other.reading))) continue;
-    same += 1;
-    if (one.meaning !== other.meaning) found.push(`${path}: ${both.map((code) => JSON.stringify(code)).join(' and ')}`);
+    result.compared += 1;
+    result.readers.forEach((found, index) => {
+      if (one.values[index] !== other.values[index]) return;
+      found.same += 1;
+      if (one.meaning !== other.meaning) found.hidden.push(`${path}: ${both.map((code) => JSON.stringify(code)).join(' and ')}`);
+    });
   }
-  return { compared, same, hidden: found };
+  return result;
+}
+
+/** Each group once, for the reader and for the ones spoilt on purpose. */
+const comparedGroups = new Map<keyof typeof groups, Compared>();
+function compareGroup(group: keyof typeof groups): Compared {
+  const result = comparedGroups.get(group) ?? compare(groups[group], spoiltReaders.filter(([, of]) => of === group).map(([, , spoil]) => spoil));
+  comparedGroups.set(group, result);
+  return result;
 }
 
 /** The two gaps that ADR-0023 writes down, where TypeScript reads something else than the other tools. */
 const isKnownGap = (pair: string): boolean => /"await\\nusing a|<b\/>\\n[`([]/.test(pair);
 
 describe('two programs with the same value are the same one for the other parser', () => {
-  it.each(Object.entries(groups))('for %s', { timeout }, (_, pairs) => {
-    const result = hidden(pairs);
-    expect(result.hidden.filter((pair) => !isKnownGap(pair))).toEqual([]);
-    expect(result.compared).toBeGreaterThan(100);
-    expect(result.same).toBeGreaterThan(50);
+  it.each(Object.keys(groups) as (keyof typeof groups)[])('for %s', { timeout }, (group) => {
+    const { compared, readers: [mine] } = compareGroup(group);
+    expect(mine?.hidden.filter((pair) => !isKnownGap(pair))).toEqual([]);
+    expect(compared).toBeGreaterThan(100);
+    expect(mine?.same).toBeGreaterThan(50);
   });
 
   // When one of them closes, the record changes with it.
@@ -243,17 +277,13 @@ describe('two programs with the same value are the same one for the other parser
     ['x.jsx', '<b/>\n[a]', '<b/>;[a]'],
     ['x.jsx', '<b/>\n`a`', '<b/>;`a`'],
   ])('but in a gap that is known, in %s: %j and %j', (...pair) => {
-    const result = hidden([pair]);
-    expect(result.hidden).toHaveLength(1);
-    expect(result.hidden.every(isKnownGap)).toBe(true);
+    const [mine] = compare([pair]).readers;
+    expect(mine?.hidden).toHaveLength(1);
+    expect(mine?.hidden.every(isKnownGap)).toBe(true);
   });
 
-  it.each<[string, keyof typeof groups, (reading: Reading) => Reading]>([
-    ['has no end of a statement', 'statements', without('end')],
-    ['has no end of a member', 'members', without('end')],
-    ["takes a ; before 'use strict' as layout", 'statements', spoilt((tokens) => tokens.filter(({ kind }, index) => kind !== 'empty' && tokens[index - 1]?.kind !== 'empty'))],
-    ['takes every parenthesis as layout', 'parentheses', spoilt((tokens) => tokens.filter(({ kind, text }) => kind !== 'sign' || !['(', ')'].includes(text)))],
-  ])('and a reader that %s does not pass', { timeout }, (_, group, spoil) => {
-    expect(hidden(groups[group], spoil).hidden).not.toEqual([]);
+  it.each(spoiltReaders)('and a reader that %s does not pass', { timeout }, (_, group, spoil) => {
+    const index = spoiltReaders.filter(([, of]) => of === group).findIndex(([, , other]) => other === spoil) + 1;
+    expect(compareGroup(group).readers[index]?.hidden).not.toEqual([]);
   });
 });
