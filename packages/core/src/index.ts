@@ -28,7 +28,7 @@ export {
 } from './ports/store.js';
 export { renderCapabilityViews, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
-export { addCapability, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
+export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { lintStore, type LintProblem } from './use-cases/lint.js';
 export { renderStoreViews } from './use-cases/render-views.js';

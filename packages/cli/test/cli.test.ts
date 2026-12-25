@@ -27,7 +27,8 @@ interface Run {
 interface RunOptions {
   cwd?: string;
   env?: Record<string, string>;
-  git?: Partial<Record<string, string>> & { head?: string | undefined };
+  git?: Partial<Record<string, string>>;
+  replace?: Partial<CliEnvironment>;
 }
 
 const defaultGit = { 'user.name': 'Ada Lovelace', 'user.email': 'ada@example.com', head: atCommit };
@@ -36,7 +37,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
   let stdout = '';
   let stderr = '';
   let counter = 0;
-  const git: Partial<Record<string, string>> = { ...defaultGit, ...options.git };
+  const git: Partial<Record<string, string>> & { head: string } = { ...defaultGit, ...options.git };
   const gitReader: GitReader = {
     config: (key) => Promise.resolve(git[key]),
     head: () => Promise.resolve(git.head),
@@ -58,6 +59,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
       },
     },
     git: gitReader,
+    ...options.replace,
   };
   const code = await runCli(args, environment);
   return { code, stdout, stderr };
@@ -359,16 +361,6 @@ describe('ctxdoc claim add', () => {
     });
     expect(await readdir(store())).not.toContain('changes');
   });
-
-  it('exits 2 when the current commit cannot be read', async () => {
-    await initWithCapability();
-    const result = await run(bulkRule, { git: { head: undefined } });
-
-    expect(result.code).toBe(2);
-    expect(result.stderr).toBe(
-      'ctxdoc: cannot read the current commit: run ctxdoc inside a git repository that has at least one commit\n',
-    );
-  });
 });
 
 describe('ctxdoc show', () => {
@@ -475,6 +467,23 @@ describe('ctxdoc lint', () => {
     });
   });
 
+  it('exits 1 and prints the file and the line of a YAML syntax error, and still checks the other files', async () => {
+    await initWithCapability();
+    await run(bulkRule);
+    await rm(store('changes'), { recursive: true });
+    await writeFile(store('capabilities', 'billing.yaml'), 'contextdoc: 1\nid: *missing\n');
+
+    expect(await run(['lint'])).toEqual({
+      code: 1,
+      stdout: [
+        'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+  });
+
   it('prints the problems as JSON with --json', async () => {
     await initWithCapability();
     await writeFile(store('contextdoc.yaml'), 'contextdoc: 1\nproject: x\nowner: ada\n');
@@ -482,6 +491,105 @@ describe('ctxdoc lint', () => {
 
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stdout)).toEqual([{ file: 'contextdoc.yaml', problem: 'owner: unknown key' }]);
+  });
+});
+
+describe('an invalid capability id', () => {
+  const refused = (problem: string): Run => ({
+    code: 2,
+    stdout: '',
+    stderr: `ctxdoc: the capability is not valid\n  id: ${problem}\n`,
+  });
+  const commandsWith = (id: string): string[][] => [
+    ['capability', 'add', id, '--title', 'T', '--summary', 'S.'],
+    ['claim', 'add', id, ...bulkRule.slice(3)],
+    ['show', id],
+    ['render', id],
+  ];
+
+  it.each(['../escape', 'Order_Pricing'])('gets the same message from every command: %s', async (id) => {
+    await initWithCapability();
+
+    for (const command of commandsWith(id)) {
+      expect(await run(command)).toEqual(refused('must be a kebab-case slug of at most 64 characters'));
+    }
+    expect(await readdir(store())).toEqual(['capabilities', 'contextdoc.yaml']);
+  });
+
+  it('gets that message too when it is a name Windows reserves', async () => {
+    await initWithCapability();
+
+    for (const command of commandsWith('con')) {
+      expect(await run(command)).toEqual(refused('must not be a name Windows reserves for a device'));
+    }
+    expect(await readdir(store('capabilities'))).toEqual(['order-pricing.yaml']);
+  });
+});
+
+describe('an unexpected error', () => {
+  it('is reported as a bug in ContextDoc, with exit code 70', async () => {
+    await initWithCapability();
+    const result = await run(bulkRule, {
+      replace: {
+        clock: {
+          now: () => {
+            throw new TypeError('the clock is broken');
+          },
+        },
+      },
+    });
+
+    expect(result.code).toBe(70);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(
+      /^ctxdoc: unexpected error\. This is a bug in ContextDoc, not in your store or in how you called it\.\nTypeError: the clock is broken\n/,
+    );
+  });
+
+  it('is a bug too when it is a system error that does not come from the store', async () => {
+    await initWithCapability();
+    const elsewhere = Object.assign(new Error('EACCES: permission denied, open /dev/random'), {
+      code: 'EACCES',
+      syscall: 'open',
+    });
+    const result = await run(bulkRule, {
+      replace: {
+        ids: {
+          next: () => {
+            throw elsewhere;
+          },
+        },
+      },
+    });
+
+    expect(result.code).toBe(70);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('This is a bug in ContextDoc');
+    expect(result.stderr).toContain('EACCES: permission denied, open /dev/random');
+  });
+
+  it('is not what a store that cannot be read or written gives: that is still exit code 2', async () => {
+    await initWithCapability();
+    await writeFile(store('changes'), 'a file where the folder should be\n');
+    const written = await run(bulkRule);
+    expect(written.code).toBe(2);
+    expect(written.stdout).toBe('');
+    expect(written.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+
+    await mkdir(store('capabilities', 'billing.yaml'));
+    const read = await run(['show', 'billing']);
+    expect(read.code).toBe(2);
+    expect(read.stdout).toBe('');
+    expect(read.stderr).toMatch(/^ctxdoc: EISDIR: .+\n$/);
+
+    await rm(store('capabilities'), { recursive: true });
+    await writeFile(store('capabilities'), 'a file where the folder should be\n');
+    for (const command of [['show'], ['lint'], ['render']]) {
+      const listed = await run(command);
+      expect(listed.code).toBe(2);
+      expect(listed.stdout).toBe('');
+      expect(listed.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+    }
   });
 });
 

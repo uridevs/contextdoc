@@ -5,6 +5,9 @@
   "description": "ContextDoc command line: ctxdoc.",
   "license": "FSL-1.1-MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "bin": {
     "ctxdoc": "./dist/bin.js"
   },

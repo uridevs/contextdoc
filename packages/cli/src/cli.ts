@@ -5,6 +5,7 @@ import {
   SETTINGS_ID,
   addCapability,
   addClaim,
+  assertCapabilityId,
   documentPath,
   initStore,
   lintStore,
@@ -18,15 +19,17 @@ import {
   type SourceRef,
   type Store,
 } from '@contextdoc/core';
-import { createDirectoryStore } from '@contextdoc/store-fs';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, shownPath } from './locate-store.js';
+import { openDirectory } from './open-directory.js';
 
-// Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read.
+// Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
+// written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h).
 const DONE = 0;
 const PROBLEMS_FOUND = 1;
 const BAD_USAGE = 2;
+const BUG = 70;
 
 const statusOrder: readonly Claim['status'][] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'retired'];
 
@@ -50,7 +53,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   // Every command but init and lint needs a store whose settings can be read.
   async function openStore(): Promise<Store> {
-    const store = createDirectoryStore(await locateStore(environment, storeOption()));
+    const store = openDirectory(await locateStore(environment, storeOption()));
     const read = parseDocument('settings', (await store.read('settings', SETTINGS_ID)) ?? '');
     if (!read.ok) {
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
@@ -63,7 +66,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
     .action(async () => {
       const folder = resolve(environment.cwd, storeOption() ?? DEFAULT_STORE_FOLDER);
-      await initStore(createDirectoryStore(folder), { project: basename(environment.cwd) || 'project' });
+      await initStore(openDirectory(folder), { project: basename(environment.cwd) || 'project' });
       out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
     });
 
@@ -110,13 +113,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         }
         const sources = options.source.map(parseSource);
         const store = await openStore();
+        // Before git is read, so that a wrong id is never reported as a problem of git.
+        assertCapabilityId(capabilityId);
         const actor = await currentActor(environment);
         const atCommit = await environment.git.head();
-        if (atCommit === undefined) {
-          throw new CommandError(
-            'cannot read the current commit: run ctxdoc inside a git repository that has at least one commit',
-          );
-        }
         const { claim: added, changeRecord } = await addClaim(
           { store, clock: environment.clock, ids: environment.ids },
           {
@@ -189,7 +189,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('check every file of the store; exit 1 when there are problems')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
-      const problems = await lintStore(createDirectoryStore(await locateStore(environment, storeOption())));
+      const problems = await lintStore(openDirectory(await locateStore(environment, storeOption())));
       if (options.json === true) {
         out(JSON.stringify(problems, null, 2));
       } else {
@@ -212,12 +212,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       environment.stderr(`ctxdoc: ${error.message}\n${error.problems.map((problem) => `  ${problem}\n`).join('')}`);
       return BAD_USAGE;
     }
-    if (error instanceof InvalidStoreIdError || error instanceof Error) {
-      // A store that cannot be read or written.
+    if (error instanceof InvalidStoreIdError) {
       environment.stderr(`ctxdoc: ${error.message}\n`);
       return BAD_USAGE;
     }
-    throw error;
+    const details = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    environment.stderr(
+      `ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.\n${details}\n`,
+    );
+    return BUG;
   }
 }
 

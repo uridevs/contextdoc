@@ -87,7 +87,7 @@
 <!-- Everything this page shows comes from the JSON below, once per language. To update the page, edit only this block, in both languages. -->
 <script type="application/json" id="progress-data">
 {
-  "updated": "2026-12-18",
+  "updated": "2026-12-22",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
     "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, and read them back as documents.",
@@ -125,7 +125,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "Claims are not tied to the code yet, so nothing is checked against it: that is the next milestone."
+        "Claims are not tied to the code yet, so nothing is checked against it: that is the milestone in progress."
       ]
     },
     "explain": {
@@ -245,8 +245,42 @@
       {
         "n": 2,
         "title": "Anchors and check",
-        "status": "planned",
-        "goal": "Break a function and see which sentence of the documentation falls into doubt."
+        "status": "in-progress",
+        "goal": "Break a function and see which sentence of the documentation falls into doubt.",
+        "tasks": [
+          {
+            "text": "Clearer errors: the tool tells apart a bug of its own, a broken store and a git repository it cannot read",
+            "status": "done"
+          },
+          {
+            "text": "Name a piece of code: a file, a function or class in it, or a test",
+            "status": "planned"
+          },
+          {
+            "text": "A fingerprint of that code that changes with what it does, not with its layout or comments",
+            "status": "planned"
+          },
+          {
+            "text": "Tie a claim to its code and its tests with `link`",
+            "status": "planned"
+          },
+          {
+            "text": "See which claims depend on a file with `refs`",
+            "status": "planned"
+          },
+          {
+            "text": "See which claims have code that changed under them with `check`",
+            "status": "planned"
+          },
+          {
+            "text": "The sample store covers the whole sample app, with its rules tied to code and tests",
+            "status": "planned"
+          },
+          {
+            "text": "A test set of small code changes that measures what `check` catches and how often it raises false alarms",
+            "status": "planned"
+          }
+        ]
       },
       {
         "n": 3,
@@ -333,7 +367,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "Las afirmaciones aún no están ligadas al código, así que nada se comprueba contra él: es el siguiente hito."
+        "Las afirmaciones aún no están ligadas al código, así que nada se comprueba contra él: es el hito en curso."
       ]
     },
     "explain": {
@@ -453,8 +487,42 @@
       {
         "n": 2,
         "title": "Anclas y comprobación",
-        "status": "planned",
-        "goal": "Romper una función y ver qué frase de la documentación queda en duda."
+        "status": "in-progress",
+        "goal": "Romper una función y ver qué frase de la documentación queda en duda.",
+        "tasks": [
+          {
+            "text": "Errores más claros: la herramienta distingue un fallo propio, un almacén roto y un repositorio de git que no se puede leer",
+            "status": "done"
+          },
+          {
+            "text": "Nombrar un trozo de código: un fichero, una función o clase dentro de él, o un test",
+            "status": "planned"
+          },
+          {
+            "text": "Una huella de ese código que cambia cuando cambia lo que hace, pero no al tocar el formato o los comentarios",
+            "status": "planned"
+          },
+          {
+            "text": "Ligar una afirmación a su código y a sus tests con `link`",
+            "status": "planned"
+          },
+          {
+            "text": "Ver qué afirmaciones dependen de un fichero con `refs`",
+            "status": "planned"
+          },
+          {
+            "text": "Ver con `check` qué afirmaciones tienen código que ha cambiado",
+            "status": "planned"
+          },
+          {
+            "text": "El almacén de ejemplo cubre toda la aplicación de ejemplo, con sus reglas ligadas al código y a los tests",
+            "status": "planned"
+          },
+          {
+            "text": "Un banco de pruebas con pequeños cambios de código para medir qué detecta `check` y cuántas falsas alarmas da",
+            "status": "planned"
+          }
+        ]
       },
       {
         "n": 3,

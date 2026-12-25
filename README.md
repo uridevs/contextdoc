@@ -41,13 +41,13 @@ node packages/cli/dist/bin.js lint
 | Command | What it does |
 |---|---|
 | `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. |
-| `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. |
+| `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. `<id>` is a kebab-case slug; every command refuses an invalid one with the same message. |
 | `ctxdoc claim add <capability> --kind <k> --audience <a> --text <t> --source <type>:<ref>... [--alternative <a>]...` | Adds a claim, through a change record of origin `manual`. `--alternative` is for `--kind decision` only. |
 | `ctxdoc show [<capability>] [--json]` | Lists the capabilities with their claim counts, or prints one with its claims. |
 | `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |
-| `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines. |
+| `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines; a YAML syntax error also names its line. A file with problems does not stop the checks across the other files. |
 
-Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim is `git config user.name` and `user.email`, or `CONTEXTDOC_ACTOR_NAME` and `CONTEXTDOC_ACTOR_EMAIL` when they are set. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
+Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim is `git config user.name` and `user.email`, or `CONTEXTDOC_ACTOR_NAME` and `CONTEXTDOC_ACTOR_EMAIL` when they are set. When git cannot be read, `claim add` exits 2 and says why and what to do next: not a git repository, no commits yet, git not found or not working, or git's own words. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
 
 ## Repository layout
 

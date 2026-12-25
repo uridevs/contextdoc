@@ -63,6 +63,18 @@ describe('directory store', () => {
     expect(await readdir(join(root, 'capabilities'))).toEqual(['order-pricing.yaml']);
   });
 
+  it('says why the write failed even when the temporary file cannot be removed', async () => {
+    await createDirectoryStore(root).write('capability', 'order-pricing', 'old\n');
+    const interrupted = createDirectoryStore(root, {
+      rename: () => Promise.reject(new Error('power cut')),
+      remove: () => Promise.reject(new Error('the file is in use')),
+    });
+
+    await expect(interrupted.write('capability', 'order-pricing', 'new\n')).rejects.toThrow('power cut');
+    expect(await readFile(join(root, 'capabilities', 'order-pricing.yaml'), 'utf8')).toBe('old\n');
+    expect(await interrupted.list('capability')).toEqual(['order-pricing']);
+  });
+
   it('lists only the documents of a kind, not other files or folders', async () => {
     await mkdir(join(root, 'capabilities', 'drafts'), { recursive: true });
     await writeFile(join(root, 'capabilities', 'order-pricing.yaml'), 'x\n');

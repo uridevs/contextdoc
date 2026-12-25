@@ -1,4 +1,4 @@
-import { parse, stringify, YAMLParseError } from 'yaml';
+import { LineCounter, parse, parseDocument as parseYamlDocument, stringify, visit, YAMLParseError } from 'yaml';
 import { validateModel, type ModelOf, type Validation } from './validate.js';
 
 // The canonical files are written by the tool (ADR-0003), so writing is deterministic:
@@ -25,16 +25,24 @@ export function serializeDocument<K extends DocumentKind>(kind: K, model: ModelO
 }
 
 export function parseDocument<K extends DocumentKind>(kind: K, text: string): Validation<ModelOf<K>> {
-  let data: unknown;
+  const yaml = parseYaml(text);
+  return yaml.ok ? validateModel(kind, yaml.value) : yaml;
+}
+
+/** The plain data of a YAML text, before any schema, or its syntax error with its line. */
+export function parseYaml(text: string): Validation<unknown> {
   try {
-    data = parse(text, { prettyErrors: true, uniqueKeys: true });
+    return { ok: true, value: parse(text, { prettyErrors: true, uniqueKeys: true }) as unknown };
   } catch (error) {
     if (error instanceof YAMLParseError) {
       return { ok: false, problems: [describeYamlError(error)] };
     }
+    if (error instanceof ReferenceError) {
+      // yaml throws this one, without a position, for an alias it cannot resolve.
+      return { ok: false, problems: [describeAliasError(text, error)] };
+    }
     throw error;
   }
-  return validateModel(kind, data);
 }
 
 // owners and paths are sets: they are written sorted, so the order a person typed them in
@@ -60,4 +68,18 @@ function describeYamlError(error: YAMLParseError): string {
   const firstLine = (error.message.split('\n', 1)[0] ?? error.message).replace(/ at line \d+, column \d+:?$/, '');
   const position = error.linePos?.[0];
   return position === undefined ? firstLine : `line ${String(position.line)}: ${firstLine}`;
+}
+
+function describeAliasError(text: string, error: ReferenceError): string {
+  const lineCounter = new LineCounter();
+  const document = parseYamlDocument(text, { lineCounter });
+  let line: number | undefined;
+  visit(document, {
+    Alias(_, alias) {
+      if (alias.resolve(document) !== undefined || !alias.range) return undefined;
+      line = lineCounter.linePos(alias.range[0]).line;
+      return visit.BREAK;
+    },
+  });
+  return line === undefined ? error.message : `line ${String(line)}: ${error.message}`;
 }

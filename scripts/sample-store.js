@@ -5,9 +5,9 @@
 //
 // To regenerate it after a change to the commands: pnpm build, then pnpm sample-store.
 
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { argv, stdout } from 'node:process';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { encodeId } from '@contextdoc/core';
 import { runCli } from 'contextdoc';
@@ -110,9 +110,27 @@ export async function writeSampleStore(storeFolder) {
   }
 }
 
+/**
+ * Writes the store in a temporary folder and puts it in the place of the old one only when it is
+ * finished. The temporary folder is next to the store, because a rename cannot cross disks.
+ * @param {string} folder
+ * @param {(folder: string) => Promise<void>} [write]
+ * @returns {Promise<void>}
+ */
+export async function replaceSampleStore(folder, write = writeSampleStore) {
+  const temporary = await mkdtemp(join(dirname(folder), `.${basename(folder)}-`));
+  try {
+    const finished = join(temporary, 'store');
+    await write(finished);
+    await rm(folder, { recursive: true, force: true });
+    await rename(finished, folder);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
 if (import.meta.url === pathToFileURL(argv[1] ?? '').href) {
   const folder = join(repository, 'fixtures', 'sample-store');
-  await rm(folder, { recursive: true, force: true });
-  await writeSampleStore(folder);
+  await replaceSampleStore(folder);
   stdout.write('Wrote fixtures/sample-store\n');
 }

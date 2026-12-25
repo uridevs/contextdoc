@@ -298,6 +298,67 @@ describe('lintStore', () => {
     expect(await lintStore(store)).toEqual([{ file: 'contextdoc.yaml', problem: 'owner: unknown key' }]);
   });
 
+  it('names the file and the line of a YAML syntax error', async () => {
+    const store = await storeWithClaims();
+    await store.write('settings', 'contextdoc', 'contextdoc: 1\nproject: [sample-app\n');
+    await store.write('capability', 'billing', 'contextdoc: 1\nid: billing\ntitle: *missing\n');
+
+    expect(await lintStore(store)).toEqual([
+      {
+        file: 'contextdoc.yaml',
+        problem: 'line 3: Flow sequence in block collection must be sufficiently indented and end with a ]',
+      },
+      {
+        file: 'capabilities/billing.yaml',
+        problem: 'line 3: Unresolved alias (the anchor must be set before the alias): missing',
+      },
+    ]);
+  });
+
+  it('checks the claims of a capability that fails its schema against the other files', async () => {
+    const store = await storeWithClaims();
+    const text = (await store.read('capability', 'order-pricing')) ?? '';
+    await store.write(
+      'capability',
+      'billing',
+      text.replace('id: order-pricing', 'id: billing').replace(/^title: .*\n/m, '').replace('chg-00000001', 'chg-00000009'),
+    );
+
+    expect(await lintStore(store)).toEqual([
+      { file: 'capabilities/billing.yaml', problem: 'title: Invalid input: expected string, received undefined' },
+      {
+        file: 'capabilities/billing.yaml',
+        problem: 'claim clm-00000002 refers to change chg-00000009, which has no change record',
+      },
+      {
+        file: 'capabilities/order-pricing.yaml',
+        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml',
+      },
+    ]);
+  });
+
+  it('does not call a change record missing when its file is there and fails its schema', async () => {
+    const store = await storeWithClaims();
+    const file = '2026-12-17-chg-00000001';
+    const text = (await store.read('change', file)) ?? '';
+    await store.write('change', file, `${text}extra: 1\n`);
+
+    expect(await lintStore(store)).toEqual([{ file: `changes/${file}.yaml`, problem: 'extra: unknown key' }]);
+
+    await store.write('change', file, 'id: [\n');
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`]);
+  });
+
+  it('reads no claims from a capability written by a newer ContextDoc', async () => {
+    const store = await storeWithClaims();
+    const text = (await store.read('capability', 'order-pricing')) ?? '';
+    await store.write('capability', 'billing', text.replace('contextdoc: 1', 'contextdoc: 2'));
+
+    expect(await lintStore(store)).toEqual([
+      { file: 'capabilities/billing.yaml', problem: 'contextdoc: written by a newer ContextDoc (format 2)' },
+    ]);
+  });
+
   it('reports a claim with no source', async () => {
     const store = await storeWithClaims();
     const capability = await readCapability(store, 'order-pricing');

@@ -1,39 +1,94 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
-import { encodeId } from '@contextdoc/core';
+import { CommandError, encodeId } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
+import { nonEmpty } from './locate-store.js';
 
 const run = promisify(execFile);
 
 /** The real world: this process, the system clock, random ids and the git of the current directory. */
-export function systemEnvironment(): CliEnvironment {
-  const cwd = process.cwd();
+export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'] = process.env): CliEnvironment {
   return {
     cwd,
-    env: process.env,
+    env,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
     clock: { now: () => new Date() },
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
-    git: gitIn(cwd),
+    git: gitIn(cwd, env),
   };
 }
 
-function gitIn(cwd: string): GitReader {
-  async function output(args: string[]): Promise<string | undefined> {
-    try {
-      const { stdout } = await run('git', args, { cwd });
-      const value = stdout.trim();
-      return value === '' ? undefined : value;
-    } catch {
-      // Not a repository, no commit yet, the key is not set, or git is not installed.
-      return undefined;
-    }
-  }
+// Every message about git says why, and then what to do next.
+const CHECK_GIT = 'Check that git --version works, or install git again';
+
+function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
+  // LC_ALL: the reasons below are read from git's own messages, so they must be in English.
+  const git = async (args: string[]): Promise<string> =>
+    (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout.trim();
+
   return {
-    config: (key) => output(['config', '--get', key]),
-    head: () => output(['rev-parse', '--verify', '--quiet', 'HEAD']),
+    async config(key) {
+      try {
+        return nonEmpty(await git(['config', '--get', key]));
+      } catch (error) {
+        // git config exits 1 when the key is not set.
+        if (exitOf(error).code === 1) return undefined;
+        throw gitProblem(`git config ${key}`, error);
+      }
+    },
+    async head() {
+      let commit: string;
+      try {
+        // Without --quiet: a git that fails in silence must not pass for a repository with no commits.
+        commit = await git(['rev-parse', '--verify', 'HEAD']);
+      } catch (error) {
+        throw gitProblem('the current commit', error);
+      }
+      if (!/^[0-9a-f]{40,64}$/.test(commit)) {
+        throw new CommandError(`cannot read the current commit: git did not answer with a commit. ${CHECK_GIT}`);
+      }
+      return commit;
+    },
   };
+}
+
+// Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
+function gitProblem(what: string, error: unknown): CommandError {
+  const { code, signal, stderr } = exitOf(error);
+  if (code === 'ENOENT') {
+    return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
+  }
+  if (stderr.includes('not a git repository')) {
+    return new CommandError(
+      `cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one that has at least one commit`,
+    );
+  }
+  if (stderr.includes('Needed a single revision')) {
+    return new CommandError(
+      `cannot read ${what}: the git repository has no commits yet. Make the first commit, then run this again`,
+    );
+  }
+  const [firstLine = ''] = stderr.trim().split(/\r?\n/);
+  if (firstLine !== '') {
+    return new CommandError(
+      `cannot read ${what}: git says "${firstLine}". Run git status here to see all of it, and correct that first`,
+    );
+  }
+  if (typeof code === 'number') {
+    return new CommandError(`cannot read ${what}: git ended with exit code ${String(code)} and said nothing. ${CHECK_GIT}`);
+  }
+  if (typeof signal === 'string') {
+    return new CommandError(`cannot read ${what}: git was stopped by ${signal} and said nothing. ${CHECK_GIT}`);
+  }
+  const reason = error instanceof Error ? error.message : String(error);
+  return new CommandError(`cannot read git: the git command could not be started (${reason}). ${CHECK_GIT}`);
+}
+
+/** How a command ended: its exit code or the signal that stopped it, or the system's code when it could not be started. */
+function exitOf(error: unknown): { code: unknown; signal: unknown; stderr: string } {
+  const { code, signal, stderr } = error as { code?: unknown; signal?: unknown; stderr?: unknown };
+  return { code, signal, stderr: typeof stderr === 'string' ? stderr : '' };
 }
