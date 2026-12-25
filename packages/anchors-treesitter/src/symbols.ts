@@ -40,6 +40,12 @@ export function findSymbol(program: Node, symbol: string): SymbolSearch {
     : { found: false, hiddenConstant: named.length > 0 };
 }
 
+/** The name in 'name', when it could be written without the quotes. */
+export function identifierIn(string: Node): string | undefined {
+  const text = string.text.slice(1, -1);
+  return /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u.test(text) ? text : undefined;
+}
+
 function declarationsOf(program: Node): Declaration[] {
   return program.namedChildren.flatMap((statement) => {
     const node = declared(statement);

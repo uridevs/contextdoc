@@ -1,38 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import type { AnchorResolution } from '@contextdoc/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createTreeSitterAnchoring } from '../src/index.js';
-
-let repository: string;
-
-beforeEach(async () => {
-  repository = await mkdtemp(join(tmpdir(), 'contextdoc-anchors-'));
-});
-
-afterEach(async () => {
-  await rm(repository, { recursive: true, force: true });
-});
-
-async function resolveIn(path: string, code: string, symbol: string): Promise<AnchorResolution> {
-  const file = join(repository, ...path.split('/'));
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, code);
-  return createTreeSitterAnchoring(repository).resolve({ path, symbol });
-}
-
-async function fingerprintOf(path: string, code: string, symbol: string): Promise<string> {
-  const resolved = await resolveIn(path, code, symbol);
-  if (!resolved.ok) throw new Error(resolved.problem);
-  return resolved.fingerprint;
-}
-
-async function problemOf(path: string, code: string, symbol: string): Promise<string> {
-  const resolved = await resolveIn(path, code, symbol);
-  if (resolved.ok) throw new Error(`${path}#${symbol} was found`);
-  return resolved.problem;
-}
+import { fingerprintOf, problemOf, repository, resolveIn } from './repository.js';
 
 const sharedCode = `
 export function plain(a) { return a + 1; }

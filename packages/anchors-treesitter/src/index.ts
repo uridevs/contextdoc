@@ -76,7 +76,7 @@ function resolveIn(program: Node, path: string, symbol: string, lang: Lang): Anc
       return { ok: false, problem: `${symbol} in ${path} has a syntax error at line ${String(line)}` };
     }
   }
-  return { ok: true, fingerprint: fingerprintOf(search.nodes), lang };
+  return { ok: true, fingerprint: fingerprintOf([search.nodes]), lang };
 }
 
 /** The line of the first thing the grammar could not read, or undefined when it read everything. */
