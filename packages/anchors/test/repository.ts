@@ -16,7 +16,7 @@ afterEach(async () => {
   await rm(repository, { recursive: true, force: true });
 });
 
-async function write(path: string, code: string): Promise<void> {
+async function write(path: string, code: string | Buffer): Promise<void> {
   const file = join(repository, ...path.split('/'));
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, code);
@@ -32,7 +32,7 @@ export async function resolveSignatureIn(path: string, code: string, symbol: str
   return createAnchoring(repository).resolveSignature({ path, symbol });
 }
 
-export async function resolveFileIn(path: string, code: string): Promise<FileResolution> {
+export async function resolveFileIn(path: string, code: string | Buffer): Promise<FileResolution> {
   await write(path, code);
   return createAnchoring(repository).resolveFile(path);
 }

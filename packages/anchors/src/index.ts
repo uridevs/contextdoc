@@ -81,6 +81,7 @@ async function ask<T>(
   }
 
   const unreadable = (line: number, words: string): Problem => problem(`${asked} cannot be read: line ${String(line)}: ${words}`);
+  if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
   const reader = await language.load();
   try {
     const reading = reader.read(basename(path), source.text);

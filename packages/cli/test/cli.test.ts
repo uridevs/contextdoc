@@ -550,6 +550,17 @@ describe('ctxdoc link', () => {
     expect(await everyFile()).toEqual(before);
   });
 
+  it('refuses code that is not UTF-8, and writes nothing', async () => {
+    await writeFile(join(workspace, 'src', 'latin1.ts'), "export function h() { return 'd\xe9j\xe0'; }\n", 'latin1');
+    const before = await everyFile();
+    expect(await run(['link', 'clm-00000002', priceTarget, 'src/latin1.ts#h'], { replace: linkIds })).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: clm-00000002 was not linked\n  h in src/latin1.ts cannot be read: line 1: the file is not UTF-8. Save it as UTF-8\n',
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
   it('asks for at least one target', async () => {
     const result = await run(['link', 'clm-00000002']);
     expect(result.code).toBe(2);
@@ -900,6 +911,15 @@ describe('ctxdoc check', () => {
     const result = await run(['check']);
     expect(result.code).toBe(1);
     expect(result.stdout).toMatch(/ {2}Code: src\/pricing\.ts#BULK_QUANTITY: BULK_QUANTITY in src\/pricing\.ts cannot be read: line \d+: /);
+    expect(result.stdout).not.toContain('src/notice.ts');
+    expect(result.stdout).toContain('2 of 3 claims to review.\n');
+  });
+
+  it('names the claims of a file that is not UTF-8 any more, and no other', async () => {
+    await writeFile(code('pricing.ts'), `${pricing}// d\xe9j\xe0\n`, 'latin1');
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toMatch(/ {2}Code: src\/pricing\.ts#BULK_QUANTITY: BULK_QUANTITY in src\/pricing\.ts cannot be read: line \d+: the file is not UTF-8\. /);
     expect(result.stdout).not.toContain('src/notice.ts');
     expect(result.stdout).toContain('2 of 3 claims to review.\n');
   });
