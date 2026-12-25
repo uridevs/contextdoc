@@ -23,5 +23,6 @@ export type AnchorResolution =
   | { ok: false; problem: string };
 
 export interface Anchoring {
+  /** Rejects with a CommandError when the code is there and cannot be read. */
   resolve(target: AnchorTarget): Promise<AnchorResolution>;
 }
