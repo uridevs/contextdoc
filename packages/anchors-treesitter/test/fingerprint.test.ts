@@ -185,6 +185,10 @@ const different: [row: string, pairs: Pair[]][] = [
     [markup('x\n{/*c*/}\ny'), markup('x\ny')],
     [markup("a{' '}{b}"), markup('a{b}')],
     [markup("a{'  '}{b}"), markup("a{' '}{b}")],
+    // Only spaces and tabs are layout around a line break, and only spaces are joined from a string.
+    [markup('\n\u00a0a\n'), markup('\na\n')],
+    [markup('\na\u00a0\n'), markup('\na\n')],
+    [markup("a{'\t'}{b}"), markup('a\t{b}')],
     [markup(' {a}'), markup('{a}')],
     [markup('// a'), markup('')],
   ]],
@@ -273,7 +277,21 @@ const writtenDown: [row: string, path: string, code: string, fingerprint: string
   ['10, the text between tags in JavaScript', 'code.jsx', "return <p>\n  a &amp;\n  b{' '}\n  {/* c */}\n  <b>d</b>\n</p>;", 'v1:cac6bbd00142288e32deab00de0c22b79d3987abf47fd78eb27685106b12eca2'],
 ];
 
+// A string is written as a name only where it is one. That it differs from the name is not enough to
+// see it: a name used as a value is another kind of node, so the two would differ in any case.
+const stringsAsValues: [after: string, path: string, string: string, name: string, fingerprint: string][] = [
+  [':', 'code.ts', "return { a: 'b' };", 'return { a: b };', 'v1:f008348ecf0e32ec4986ed5659d90b85d990c314434758aac37703d53d2f1e39'],
+  ['=', 'code.ts', "class A { a = 'b' }", 'class A { a = b }', 'v1:2ad9cb57ed08299803d55e19be14db531b8612b4709df57f131d23bafba47727'],
+  ['= in JavaScript', 'code.js', "class A { a = 'b' }", 'class A { a = b }', 'v1:89486debd8bf409e16f1d8d05c42c17223a5bd7ccf9c21a4a9d9a3b63538b888'],
+  ['= in an enum', 'code.ts', "enum f { A = 'b' }", 'enum f { A = b }', 'v1:55a5d2deab562e2d91b45dc5f0ded9efbcdae74e09d8c1c83bcd3373a67a9528'],
+];
+
 describe('the written-down fingerprint', () => {
+  it.each(stringsAsValues)('of a string after %s, in %s, which is not the one of a name', async (_, path, string, name, fingerprint) => {
+    expect(await valueOf(path, string)).toBe(fingerprint);
+    expect(await valueOf(path, name)).not.toBe(fingerprint);
+  });
+
   it.each(writtenDown)('of row %s, in %s', async (_, path, code, fingerprint) => {
     expect(await valueOf(path, code)).toBe(fingerprint);
   });

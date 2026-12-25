@@ -428,11 +428,13 @@ describe('ctxdoc link', () => {
         '  static set total(a) {}',
         '  get size() { return 1; }',
         '  set size(a) {}',
+        '  static get rate() { return 1; }',
+        '  static set rate(a) {}',
         '}',
         '',
       ].join('\n'),
     );
-    const targets = ['Price', 'Cart.add', 'Cart.total', 'Cart.size', 'Cart'].map((symbol) => `src/cart.ts#${symbol}`);
+    const targets = ['Price', 'Cart.add', 'Cart.total', 'Cart.size', 'Cart.rate', 'Cart'].map((symbol) => `src/cart.ts#${symbol}`);
     const result = await run(['link', 'clm-00000002', ...targets], { replace: linkIds });
 
     expect(result.code).toBe(0);
