@@ -98,3 +98,14 @@ describe('a file', () => {
     });
   });
 });
+
+// Stored fingerprints must not change: a difference here is never fixed by writing the new value (ADR-0023).
+describe('the written-down value', () => {
+  it.each([
+    ['a file in TypeScript', 'code.ts', `#!/usr/bin/env node\n${file}export type { A } from "b";\ndeclare\nlet c: A;\nexport default a;;\n`, 'ts1:8f103e3d7fabae24d1ba8b491e082816a13734b25016b0b4360fd45c0809f525'],
+    ['a file in JavaScript with markup', 'code.jsx', `'use strict';\n${file}export const View = () => <p>\n  a\n</p>;\n`, 'ts1:17abc8b6290359840b14c8c5ea9d038c6288fcf3ffe986e139ccf1f65d921408'],
+    ['an empty file', 'code.ts', '', 'ts1:cbe5cfdf7c2118a9c3d78ef1d684f3afa089201352886449a06a6511cfef74a7'],
+  ])('of %s', async (_, path, code, fingerprint) => {
+    expect(await valueOf(path, code)).toBe(fingerprint);
+  });
+});

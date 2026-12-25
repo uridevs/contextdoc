@@ -113,6 +113,11 @@ describe('naming a piece of code', () => {
     const fingerprints = await Promise.all(symbols.map((symbol) => fingerprintOf('code.ts', sharedCode, symbol)));
     expect(new Set(fingerprints).size).toBe(symbols.length);
   });
+
+  it('gives every fingerprint the same value each time', async () => {
+    // Written down on purpose: a fingerprint is stored, so a change here breaks every store.
+    expect(await fingerprintOf('code.ts', 'export const LIMIT = 5;', 'LIMIT')).toBe('ts1:fba1b7e62c5815709f0f7ac4227e9d0bf595c9e48602401b38f8f0ddb3ed1069');
+  });
 });
 
 describe('refusing what is not there', () => {

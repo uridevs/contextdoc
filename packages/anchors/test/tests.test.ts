@@ -290,3 +290,19 @@ describe('a test that is written not to run', () => {
     expect((await found(code)).stoppedBy).toBeUndefined();
   });
 });
+
+// Stored fingerprints must not change, so a difference here is never fixed by writing the new value (ADR-0023).
+describe('the written-down fingerprints of tests stay the same', () => {
+  it.each([
+    ['a file with a group, a helper and another test', path, file, 'ts1:9f14835cebff11e51d3ee32ad0a290718f63f674ca0900aa16a3f71ae7f56519'],
+    ['only in another test', path, edited("it('b'", "it.only('b'"), 'ts1:15e7d5edf728d97413bc1f26154b1540ec3b02dfa909fa561477cb9cfb203a92'],
+    ['two tests with the title', path, `${file}test('a', f);\n`, 'ts1:57e45c20afa438ae758d33f6544957fe98ad0c330887d7478498dbe41506f725'],
+    ['a table, a condition and what only looks like a test', path,
+      ";describe.each([1])('g', () => { test.skip(w, 'why'); if (w) it('b', f); it.each`n\n${1}`('a', f); });", 'ts1:83aaafa5b50c6e784d02273fe418e26c7af89e2c9c819d5003fe1accf2ddbfb1'],
+    ['another test whose table is made by a call, and a group that runs something', path,
+      "it('a', f);\nit.each(load())('b', () => { x(1); });\ndescribe('g', () => { const z = add(1); it('c', f); });", 'ts1:d300bd061a687b3d4cba9591e74a661b67b41aa644986750351982a87012d9d1'],
+    ['a file in JavaScript with markup', 'code.test.jsx', "it('a', () => { render(<p>\n  b\n</p>); });\nit('b', f);", 'ts1:c01d0f9033597e729ec6dc655e3bafbfcbf142378a474842d5eb9e250c4f6f77'],
+  ])('of %s', async (_, name, code, value) => {
+    expect(await fingerprint(code, 'a', name)).toBe(value);
+  });
+});

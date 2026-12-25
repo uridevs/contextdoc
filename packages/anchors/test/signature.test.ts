@@ -233,3 +233,17 @@ describe('a signature is refused', () => {
     expect(await resolveSignatureIn('code.vue', 'function f() {}', 'f')).toEqual({ ok: false, problem: 'code.vue is not TypeScript, TSX or JavaScript' });
   });
 });
+
+// Stored fingerprints must not change: a difference here is never fixed by writing the new value (ADR-0023).
+describe('the written-down signature', () => {
+  it.each<[string, string, string, string]>([
+    ['a function with overloads', 'code.ts', 'function f(a: 1): 1;\nasync function f(a: any = () => 1) { b(); }', 'ts1:672e109746bfe4b79f798783e0b19e65472c67f79aa46b730c102fc933ec71d4'],
+    ['an arrow function in a variable', 'code.js', 'export const f = ((a) => a + 1);', 'ts1:7874daa947d0f7c663155074d170b8feb8e977e64d51f5b0677fbb296833a8b9'],
+    ['a class', 'code.ts', `@A abstract ${members('static { a(); }', 'private constructor(private a: 1) { b(); }', '@B private c() {}', '@C() d(): 1 { return 1; }', '#e = 1;', 'g = () => 1;', 'h = 1;', 'protected abstract i(): 1;')}`, 'ts1:48ddd6a57b425b52f0d7975de467766b62dc5fc223e4247cad8edcf9e115043c'],
+    ['a class in JavaScript', 'code.js', members('@A #a() {}', '@B b() { c(); }', 'static #d = 1;', 'get e() { return 1; }', 'g = function () {};'), 'ts1:fc7d623fdfff068f306d23f87e81314d9da2448ceb7753ca506cf27247a06d5f'],
+    ['a line break that counts beside a private member', 'code.ts', members('private get', 'm() {}'), 'ts1:a172e9a12bb1b8d2f30eb61af798a2b7424f1c370af5288b0b350354fc0a0d2f'],
+    ['a function and a type', 'code.ts', 'type f = 1;\nfunction f() { a(); }', 'ts1:9791b60d1fbc60cf4985d27861c1cf931156a2f2492039bff09c10868568bd23'],
+  ])('of %s', async (_, path, code, fingerprint) => {
+    expect(await signatureOf(path, code)).toBe(fingerprint);
+  });
+});

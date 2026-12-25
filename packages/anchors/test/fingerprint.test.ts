@@ -370,3 +370,67 @@ describe('a line break that counts', () => {
     expect(await valueOf('code.ts', code.replace('⏎', '/* */'))).toMatch(/^ts1:/);
   });
 });
+
+// Stored fingerprints must not change. A new version of the compiler is accepted only if these stay as
+// they are (ADR-0023): if one differs, the rules become ts2, and it is never fixed by writing the new
+// value here.
+const writtenDown: [row: string, path: string, code: string, fingerprint: string][] = [
+  ['1, white space and comments', 'code.ts', 'return a + /* b */ b; // c', 'ts1:a974ccab2d73cfbccc28766eadbd8d71d5ecaf3bfc826b59e301cec6d53d6b84'],
+  ['1, white space inside a token', 'code.ts', 'return [`a\n${b} `, / c/, " d"];', 'ts1:f8baf241958457d4a19aa67450a1355ae99fc73d9be89fa0d1e5602b6f2eb928'],
+  ['2, semicolons', 'code.ts', 'a();; if (b); for (;;) c()', 'ts1:ae634d4c83868f70d46efdc468ae9bf5d57215ca0e017f791b774fa7f510d31b'],
+  ['2, semicolons of a class', 'code.js', 'class A { a = 1; static b() {}; }', 'ts1:a84dc0a4a8fbc731ef19cfb5484a6dc4d8a44899adbc4ebaa510ba86441666c5'],
+  ['2, the empty statement before a string', 'code.ts', "'a';; 'use strict'; b;", 'ts1:8ae05b0e2dc2d6c87ea2418e168cb2fa54a2a37b7dae512208db01f9be532cb9'],
+  ['3, separators of a type', 'code.ts', 'type f = { a: 1; b(): 2, };', 'ts1:bd0bb0f5827a41b373d48c327acc9a81537e58d56513aa0d0a5ab654c0b40a28'],
+  ['4, commas', 'code.ts', 'a([1, 2,], [1,,],);', 'ts1:7e5fb1e48f2983a58db6025a3b171a15adfb39b55a14df33cf1c560b7a140fcc'],
+  ['5, quotes', 'code.ts', String.raw`return 'it\'s "a"\n';`, 'ts1:82cfe6487b68ddb7d8a4872f0df7a150b9162ac0a18a5d41404e97a0f5369540'],
+  ['6, quoted names', 'code.ts', "return { 'a': 1, ['b']: 2, 'c-d': 3 };", 'ts1:cb5451e8af25185e9cbabe1992d44744deb96e9bc0c201103c41e1867296fb4d'],
+  ['6, quoted names of an enum', 'code.ts', "enum f { 'A' = 1, B }", 'ts1:aafc824f65c82c5cca8a578b8b6ef95d3e9c88be1d639f35e632f0be33ca1d1a'],
+  ['7, an arrow function in TypeScript', 'code.ts', 'return (a) => (b: 1) => a;', 'ts1:de41452712a22b211b50366d345fcc0f9b7f4890bab050f54d32328d5dcc79a9'],
+  ['7, an arrow function in JavaScript', 'code.js', 'return (a) => a;', 'ts1:a38917b2e3c2a8fab0dbcf3590380289d72723cdb756fc4353dbd269f5b6c3e0'],
+  ['8, the first | and &', 'code.ts', 'type f = | A | (& B & C);', 'ts1:2247361c1bb826eca00d98207f19582d0bc1ddb61a7f9f6f70dced38836c4631'],
+  ['9, parentheses', 'code.ts', 'return ((a * b) + (c), (d && e) || (f ?? g), (h?.i).j, () => ({}));', 'ts1:5308cb55948b6b10699b557c675c0471038c1c25b14a48d5375a4c5d4bf55414'],
+  ['9, parentheses of the header of a statement', 'code.ts', 'if ((a)) return ((b, c)); for ((a); (b = 1); (c)) {}', 'ts1:69cea2ea65b9fb51e988c5fc118838843e992aa81c38960d6f03a1f7118eee63'],
+  ['9, parentheses around markup', 'code.jsx', 'return (<a b="c" />);', 'ts1:2ac511059a7dd469849bb3f69697b8e4c9897177fe0fb682eea08120843ab71d'],
+  ['10, the text between tags in TypeScript', 'code.tsx', "return <p>\n  a &amp;\n  b{' '}\n  {/* c */}\n  <b>d</b>\n</p>;", 'ts1:16754921b20d665acb3e49d2dfc50a47c20af5b993b6be8e7cd51772b6dcf33f'],
+  ['10, the text between tags in JavaScript', 'code.jsx', "return <p>\n  a &amp;\n  b{' '}\n  {/* c */}\n  <b>d</b>\n</p>;", 'ts1:16754921b20d665acb3e49d2dfc50a47c20af5b993b6be8e7cd51772b6dcf33f'],
+];
+
+// One for each kind of line break that counts, and for where it can be.
+const writtenDownLineBreaks: [kind: string, path: string, code: string, fingerprint: string][] = [
+  ['after a word that can end there', 'code.ts', 'return // a\n-a;', 'ts1:0c1596bd882b7617c5cc5f81cb8c6228db3abf217bbd9e10ecd9c57d7df25592'],
+  ['after a word that can end there', 'code.js', 'return\n(a);', 'ts1:0cbc736ad942c00f2514193cd063267b6a7e2db49f42e17b8859ca83cf2328c9'],
+  ['after a modifier with a node of its own', 'code.ts', 'class A { public /*\n*/ a; }', 'ts1:711f30a5bd2ae8ec92e3c7c599f9706fb3b0603ecf6af38e8aed0a5197e7538a'],
+  ['after a member called static', 'code.ts', 'class A { static\na() {} }', 'ts1:435664d264fdcb91ce82e1c7b1663da43a7812ef556140904f3054b3986691c9'],
+  ['after static get in one token', 'code.js', 'class A { static get\na() {} }', 'ts1:c9b1c9d0098dc25914416ea8595cb6ccfbcb8881fa78e44c4dfae565aa456065'],
+  ['between a name and the ( of the next member', 'code.ts', 'interface f { a?\n(): 1 }', 'ts1:2890852df36accec0e790dd831653eee8e1adff61f0c7c5af03e917303f696c5'],
+  ['after a type', 'code.ts', 'let a: T\n[b];', 'ts1:32b1ac495babcaed3f37495bb7233473f5b265f8e034c722125582414240cfda'],
+  ['before type arguments', 'code.ts', 'a\n<B>(c);', 'ts1:13e5ccfd0aa58425f5c251ffafb880f59538ecd3e072b800839bf929d5ff6ce4'],
+];
+
+// A string is written as a name only where it is one. That it differs from the name is not enough to
+// see it: a name used as a value is another kind of node, so the two would differ in any case.
+const stringsAsValues: [after: string, path: string, string: string, name: string, fingerprint: string][] = [
+  [':', 'code.ts', "return { a: 'b' };", 'return { a: b };', 'ts1:582a31c49e5a428401a6c359a90b268aaa1b289f2c8e26dc635367c42f10cc6f'],
+  ['=', 'code.ts', "class A { a = 'b' }", 'class A { a = b }', 'ts1:40623091769698cc16db4ae0d306f7ba38899546f5bce34226e37d3e6db5a80a'],
+  ['= in JavaScript', 'code.js', "class A { a = 'b' }", 'class A { a = b }', 'ts1:40623091769698cc16db4ae0d306f7ba38899546f5bce34226e37d3e6db5a80a'],
+  ['= in an enum', 'code.ts', "enum f { A = 'b' }", 'enum f { A = b }', 'ts1:afac7086830ac0d417d166d04659dec101e0e6c24a635a9943a5c709ec6712a3'],
+];
+
+describe('the written-down fingerprint', () => {
+  it.each(stringsAsValues)('of a string after %s, in %s, which is not the one of a name', async (_, path, string, name, fingerprint) => {
+    expect(await valueOf(path, string)).toBe(fingerprint);
+    expect(await valueOf(path, name)).not.toBe(fingerprint);
+  });
+
+  it.each(writtenDown)('of row %s, in %s', async (_, path, code, fingerprint) => {
+    expect(await valueOf(path, code)).toBe(fingerprint);
+  });
+
+  it.each(writtenDownLineBreaks)('of the line break %s, in %s', async (_, path, code, fingerprint) => {
+    expect(await valueOf(path, code)).toBe(fingerprint);
+  });
+
+  it('of a name that is two things', async () => {
+    expect(await fingerprintOf('code.ts', 'export type f = 1;\nconst f = 2;', 'f')).toBe('ts1:d3325a9da8708ce5e5111713fa41e4e402bc37714bb779c730df5ce405cf157a');
+  });
+});
