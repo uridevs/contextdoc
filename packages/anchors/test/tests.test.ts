@@ -267,6 +267,9 @@ describe('a test that is written not to run', () => {
     ["xcontext('g', () => {\n  it('a', f);\n});", 'xcontext', 1],
     ["describe('g', () => {\n  it('a', {\n    skip: 'why',\n  }, f);\n});", 'skip', 3],
     ["it('a', f);\nit('b', { only }, f);", 'only', 2],
+    ["it('a', { 'skip': true }, f);", 'skip', 1],
+    ["it('a', {\n  \"todo\": 'why',\n} as const, f);", 'todo', 2],
+    ["it('a', f);\nit('b', { 'only': true }, f);", 'only', 2],
     ["it\n  .skipIf(true)('a', f);", 'skipIf', 2],
     ["it('a', (t) => {\n  x();\n  return t.skip();\n});", 'skip', 3],
     // The title is there, and nothing to run: no word says it.

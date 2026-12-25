@@ -333,6 +333,19 @@ const doesNotRun = [
   "it('a', -1)",
   "it('a', !w)",
   "it.skipIf('')('a', f)",
+  // A type changes nothing.
+  "it('a', { skip: true } as const, f)",
+  "it('a', { skip: true } satisfies O, f)",
+  "it('a', ({ todo: 'why' } as const) satisfies O, f)",
+  "it('a', { todo: true } satisfies O, f)",
+  "it('a', <const>{ skip: true }, f)",
+  "it('a', { skip: true }!, f)",
+  "it('a', { skip: true as boolean }, f)",
+  "describe('g', { skip: true } as const, () => { it('a', f) })",
+  "it('a', f); it('b', { only: true } as const, f)",
+  "it('a', { timeout: 5 } as const)",
+  "it.skipIf(true as boolean)('a', f)",
+  "test('a', (t) => { t.skip('why' as string) })",
 ];
 
 const mayRun = [
@@ -365,6 +378,11 @@ const mayRun = [
   "it('a', T)",
   "it('a', 10 * 1000)",
   "it.each([])('a', f)",
+  "it('a', { skip: win } as const, f)",
+  "it('a', { skip: false as boolean } satisfies O, f)",
+  "it('a', { timeout: 5 } as const, f)",
+  "it('a', f); it('b', { only: false } as const, f)",
+  "it('a', f as F)",
 ];
 
 // Not written in the record: what is taken here as the same program is what ADR-0019 takes as the same.

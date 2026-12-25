@@ -21,7 +21,7 @@ export function findTest(file: ts.SourceFile, cut: Cut, title: string): TestSear
     lines: named.map(({ node }) => lineOf(file, node.arguments[0] ?? node)),
     leftOut: leftOut.map((node) => cut.wholeSpanOf(node)),
     marks: stopping.some(({ node }) => leftOut.some((out) => holds(out, node))) ? ['only'] : [],
-    ...(stop === undefined ? {} : { stoppedBy: { line: lineOf(file, stop.at), ...(stop.word === undefined ? {} : { word: stop.word.getText(file) }) } }),
+    ...(stop === undefined ? {} : { stoppedBy: { line: lineOf(file, stop.at), ...(stop.word === undefined ? {} : { word: stop.word.text }) } }),
   };
 }
 
