@@ -110,7 +110,9 @@ describe('naming a piece of code', () => {
 
   it('gives different pieces of code different fingerprints', async () => {
     const symbols = sharedKinds.map(([, symbol]) => symbol);
-    const fingerprints = await Promise.all(symbols.map((symbol) => fingerprintOf('code.ts', sharedCode, symbol)));
+    // One after another: each one writes the file again, and another would read it half written.
+    const fingerprints: string[] = [];
+    for (const symbol of symbols) fingerprints.push(await fingerprintOf('code.ts', sharedCode, symbol));
     expect(new Set(fingerprints).size).toBe(symbols.length);
   });
 
