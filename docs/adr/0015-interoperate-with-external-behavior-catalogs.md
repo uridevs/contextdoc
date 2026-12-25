@@ -5,7 +5,7 @@
 
 ## Context and problem statement
 
-Other tools already describe what a codebase does as lists of behaviors tied to code and tests. Their content overlaps with the derived layer of ContextDoc. This decision was informed by a private audit workbench that keeps an agent-written catalog of behaviors for a real project. Its name and figures are left out until its author agrees to be cited.
+Other tools already describe what a codebase does as lists of behaviors tied to code and tests. Their content overlaps with the derived layer of ContextDoc. This decision was informed by Arch, which keeps an agent-written catalog of behaviors for a real project. Its figures are left out.
 
 ## Considered options
 
