@@ -1,10 +1,11 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
-import type { AnchorResolution, Anchoring, TestResolution } from '@contextdoc/core';
+import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
 import { Language, Parser, type Node } from 'web-tree-sitter';
-import { fingerprintOf } from './fingerprint.js';
-import { errorOf, errorTouching, findSymbol } from './symbols.js';
+import { fingerprintOf, fingerprintOfFile } from './fingerprint.js';
+import { insideOfPieces } from './signature.js';
+import { errorOf, errorTouching, findSymbol, type Piece } from './symbols.js';
 import { findTest } from './tests.js';
 
 type Lang = 'typescript' | 'tsx' | 'javascript';
@@ -20,10 +21,13 @@ const langOfExtension: Readonly<Record<string, Lang>> = {
   '.jsx': 'javascript',
 };
 
-/** Finds and fingerprints symbols and tests in the files of a repository, given by its root folder. */
+/** Finds and fingerprints symbols, tests and whole files, in the files of a repository, given by its root folder. */
 export function createTreeSitterAnchoring(repository: string): Anchoring {
   return {
     resolve: ({ path, symbol }) => readTree(repository, path, (program, lang) => resolveIn(program, path, symbol, lang)),
+    resolveSignature: ({ path, symbol }) =>
+      readTree(repository, path, (program, lang) => resolveSignatureIn(program, path, symbol, lang)),
+    resolveFile: (path) => readTree(repository, path, (program, lang) => resolveFileIn(program, path, lang)),
     resolveTest: ({ path, title }) => readTree(repository, path, (program, lang) => resolveTestIn(program, path, title, lang)),
   };
 }
@@ -80,7 +84,42 @@ function resolveTestIn(program: Node, path: string, title: string, lang: Lang): 
   );
 }
 
+function resolveFileIn(program: Node, path: string, lang: Lang): FileResolution {
+  const error = errorOf(program);
+  if (error !== undefined) return { ok: false, problem: `${path} cannot be read: ${whyUnreadable(error, lang)}` };
+  return { ok: true, fingerprint: fingerprintOfFile(program), lang };
+}
+
 function resolveIn(program: Node, path: string, symbol: string, lang: Lang): AnchorResolution {
+  const found = piecesIn(program, path, symbol, lang);
+  if (!found.ok) return found;
+  return { ok: true, fingerprint: fingerprintOf(nodesOf(found.pieces)), lang, pieces: withoutNodes(found.pieces) };
+}
+
+function resolveSignatureIn(program: Node, path: string, symbol: string, lang: Lang): SignatureResolution {
+  const found = piecesIn(program, path, symbol, lang);
+  if (!found.ok) return found;
+  const { leftOut, returnsNotWritten } = insideOfPieces(found.pieces);
+  return {
+    ok: true,
+    fingerprint: fingerprintOf(nodesOf(found.pieces), leftOut),
+    lang,
+    pieces: withoutNodes(found.pieces),
+    leavesOut: leftOut.size > 0,
+    returnsNotWritten,
+  };
+}
+
+function nodesOf(pieces: readonly Piece[]): Node[][] {
+  return pieces.map(({ nodes }) => nodes);
+}
+
+function withoutNodes(pieces: readonly Piece[]): AnchorPiece[] {
+  return pieces.map(({ kind, line }) => ({ kind, line }));
+}
+
+/** What a name stands for, or why it cannot be tied to. */
+function piecesIn(program: Node, path: string, symbol: string, lang: Lang): { ok: true; pieces: Piece[] } | { ok: false; problem: string } {
   const error = errorTouching(program, symbol);
   if (error !== undefined) return { ok: false, problem: `${symbol} in ${path} cannot be read: ${whyUnreadable(error, lang)}` };
 
@@ -103,12 +142,7 @@ function resolveIn(program: Node, path: string, symbol: string, lang: Lang): Anc
       problem: `${path} has no function, class, method, type or exported constant named ${symbol}`,
     };
   }
-  return {
-    ok: true,
-    fingerprint: fingerprintOf(search.pieces.map(({ nodes }) => nodes)),
-    lang,
-    pieces: search.pieces.map(({ kind, line }) => ({ kind, line })),
-  };
+  return { ok: true, pieces: search.pieces };
 }
 
 /** The grammars do not know all valid code, so this never says that the code is wrong. */

@@ -14,7 +14,16 @@ export type {
 export { testStrengths } from './model/schemas.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
-export type { AnchorPiece, AnchorResolution, AnchorTarget, Anchoring, TestResolution, TestTarget } from './ports/anchoring.js';
+export type {
+  AnchorPiece,
+  AnchorResolution,
+  AnchorTarget,
+  Anchoring,
+  FileResolution,
+  SignatureResolution,
+  TestResolution,
+  TestTarget,
+} from './ports/anchoring.js';
 export { timestampOf, type Clock } from './ports/clock.js';
 export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';
 export { createMemoryStore } from './ports/memory-store.js';

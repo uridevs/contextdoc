@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { AnchorResolution, TestResolution } from '@contextdoc/core';
+import type { AnchorResolution, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
 import { afterEach, beforeEach } from 'vitest';
 import { createTreeSitterAnchoring } from '../src/index.js';
 
@@ -25,6 +25,16 @@ async function write(path: string, code: string): Promise<void> {
 export async function resolveIn(path: string, code: string, symbol: string): Promise<AnchorResolution> {
   await write(path, code);
   return createTreeSitterAnchoring(repository).resolve({ path, symbol });
+}
+
+export async function resolveSignatureIn(path: string, code: string, symbol: string): Promise<SignatureResolution> {
+  await write(path, code);
+  return createTreeSitterAnchoring(repository).resolveSignature({ path, symbol });
+}
+
+export async function resolveFileIn(path: string, code: string): Promise<FileResolution> {
+  await write(path, code);
+  return createTreeSitterAnchoring(repository).resolveFile(path);
 }
 
 export async function resolveTestIn(path: string, code: string, title: string): Promise<TestResolution> {

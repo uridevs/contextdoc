@@ -165,7 +165,7 @@ function namesIn(pattern: Node): Node[] {
   }
 }
 
-function membersOf(body: Node | null): Declaration[] {
+export function membersOf(body: Node | null): Declaration[] {
   return memberParts(body).flatMap(({ node: member, nodes }): Declaration[] => {
     const name = nameOfMember(member);
     const kind = kindOfMember(member);
@@ -183,7 +183,7 @@ function membersOf(body: Node | null): Declaration[] {
 }
 
 /** The members of a class or an interface, with or without a name. What cannot be read is not one. */
-function memberParts(body: Node | null): Part[] {
+export function memberParts(body: Node | null): Part[] {
   const parts: Part[] = [];
   // The TypeScript grammar puts the decorators of a method before it, as its siblings.
   let decorators: Node[] = [];

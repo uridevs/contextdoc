@@ -314,6 +314,8 @@ function openCode(root: string): Anchoring {
   const anchoring = createTreeSitterAnchoring(root);
   return {
     resolve: (target) => reportingIo(anchoring.resolve(target)),
+    resolveSignature: (target) => reportingIo(anchoring.resolveSignature(target)),
+    resolveFile: (path) => reportingIo(anchoring.resolveFile(path)),
     resolveTest: (target) => reportingIo(anchoring.resolveTest(target)),
   };
 }

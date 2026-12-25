@@ -50,6 +50,30 @@ const anchoring: Anchoring = {
         : { ok: false, problem: `${path} has nothing named ${symbol}` },
     );
   },
+  resolveSignature({ path, symbol }) {
+    const target = `${path}#${symbol}`;
+    asked.push(`the signature of ${target}`);
+    return Promise.resolve(
+      code.has(target)
+        ? {
+            ok: true,
+            fingerprint: `v1:signature of ${symbol}`,
+            lang: 'typescript',
+            pieces: piecesOf(symbol),
+            leavesOut: symbol !== 'BULK_QUANTITY',
+            returnsNotWritten: symbol === 'Cart.#total' ? [3] : [],
+          }
+        : { ok: false, problem: `${path} has nothing named ${symbol}` },
+    );
+  },
+  resolveFile(path) {
+    asked.push(path);
+    return Promise.resolve(
+      path === 'src/pricing.ts'
+        ? { ok: true, fingerprint: 'v1:all of it', lang: 'typescript' }
+        : { ok: false, problem: `there is no file ${path}` },
+    );
+  },
   resolveTest({ path, title }) {
     asked.push(`${path}#${title}`);
     const pieces = [{ kind: 'test', line: 7 }];

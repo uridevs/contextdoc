@@ -9,11 +9,16 @@ const VERSION = 'v1';
 /**
  * The sha256 of the syntax trees of a symbol: the type of every node and the text of every token,
  * in order, without what ADR-0019 lists as layout. Each piece is what the name stands for once, and
- * their order in the file does not count.
+ * their order in the file does not count. What a signature leaves out is given by its ids (ADR-0022).
  */
-export function fingerprintOf(pieces: readonly (readonly Node[])[]): string {
+export function fingerprintOf(pieces: readonly (readonly Node[])[], leftOut?: LeftOut): string {
   // A token is written as JSON, so a line break can only be the end of a piece.
-  return hashOf(pieces.map((nodes) => textOf(nodes)).sort().join('\n'));
+  return hashOf(pieces.map((nodes) => textOf(nodes, leftOut)).sort().join('\n'));
+}
+
+/** The same, of everything in a file (ADR-0022). */
+export function fingerprintOfFile(program: Node): string {
+  return hashOf(textOf([program]));
 }
 
 /**
@@ -29,8 +34,8 @@ function hashOf(text: string): string {
   return `${VERSION}:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
 }
 
-/** The ids of the statements that are not part of the value. */
-type LeftOut = ReadonlySet<number>;
+/** The ids of the nodes that are not part of the value. */
+export type LeftOut = ReadonlySet<number>;
 
 /** A node still to be written, or text that is ready. */
 type Part = Node | string;
@@ -43,7 +48,7 @@ function textOf(nodes: readonly Node[], leftOut: LeftOut = new Set()): string {
   for (let part = left.pop(); part !== undefined; part = left.pop()) {
     if (typeof part === 'string') {
       text += part;
-    } else if (part.childCount === 0) {
+    } else if (part.childCount === 0 && part.type !== 'program') {
       // In JavaScript, static get⏎ is a single token that holds its white space.
       text += token(part.type, part.type === 'static get' ? part.type : part.text);
     } else {
@@ -68,12 +73,16 @@ function partsOf(node: Node, leftOut: LeftOut): Part[] {
     case 'jsx_element':
       return partsOfMarkup(node);
     default: {
-      const children = childrenOf(node).filter(({ id }) => !leftOut.has(id));
+      const written = childrenOf(node);
+      const children = written.filter(({ id }) => !leftOut.has(id));
+      // A line break is between two neighbors of the source, also when one of them is left out.
+      const before = leftOut.size === 0 ? undefined : new Map(written.slice(1).map(({ id }, index) => [id, written[index]]));
       return children.flatMap((child, index) => {
         const [previous, next] = [children[index - 1], children[index + 1]];
         if (isSeparator(child, node, previous, next)) return [];
         const part = withoutLayout(child, node, previous, next);
-        return previous !== undefined && hasLineBreakThatCounts(previous, child, node) ? [lineBreak, part] : [part];
+        const neighbor = before === undefined ? previous : before.get(child.id);
+        return neighbor !== undefined && hasLineBreakThatCounts(neighbor, child, node) ? [lineBreak, part] : [part];
       });
     }
   }
@@ -137,7 +146,7 @@ const modifiers = new Set(['accessibility_modifier', 'override_modifier']);
  * The line breaks of ADR-0019 that are not layout: where the language ends something and the grammar
  * does not, or the other way round. The two nodes are neighbors, with only comments between them.
  */
-function hasLineBreakThatCounts(previous: Node, node: Node, parent: Node): boolean {
+export function hasLineBreakThatCounts(previous: Node, node: Node, parent: Node): boolean {
   const canCount =
     (node.type !== ';' && isWordThatEnds(previous)) || node.type === 'type_arguments' || isReadWithNext(previous, node, parent);
   if (!canCount) return false;
@@ -239,7 +248,8 @@ function withoutParentheses(parenthesized: Node, parent: Node, next: Node | unde
   return markup.has(inner.type) || isWholeValue(inner, parent, next) || repeatsPrecedence(inner, parent) ? inner : outer;
 }
 
-function insideOf(parenthesized: Node): Node | undefined {
+/** What is between two parentheses, or undefined for a node that could not be read. */
+export function insideOf(parenthesized: Node): Node | undefined {
   const [, inner, ...rest] = childrenOf(parenthesized);
   return rest.length === 1 ? inner : undefined;
 }

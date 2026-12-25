@@ -37,6 +37,27 @@ const anchoring: Anchoring = {
         : { ok: true, fingerprint: `v1:${text}`, lang: 'typescript', pieces: [{ kind: 'function', line: 1 }] },
     );
   },
+  resolveSignature({ path, symbol }) {
+    const text = code.get(`the signature of ${path}#${symbol}`);
+    return Promise.resolve(
+      text === undefined
+        ? { ok: false, problem: `${path} has nothing named ${symbol}` }
+        : {
+            ok: true,
+            fingerprint: `v1:${text}`,
+            lang: 'typescript',
+            pieces: [{ kind: 'function', line: 1 }],
+            leavesOut: true,
+            returnsNotWritten: [],
+          },
+    );
+  },
+  resolveFile(path) {
+    const text = code.get(path);
+    return Promise.resolve(
+      text === undefined ? { ok: false, problem: `there is no file ${path}` } : { ok: true, fingerprint: `v1:${text}`, lang: 'typescript' },
+    );
+  },
   resolveTest({ path, title }) {
     const failure = unreadable.get(`${path}#${title}`);
     if (failure !== undefined) return Promise.reject(failure);

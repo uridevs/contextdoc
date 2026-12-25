@@ -22,6 +22,27 @@ export type AnchorResolution =
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 
+export type SignatureResolution =
+  | {
+      ok: true;
+      /** Covers every piece without what ADR-0022 leaves out. */
+      fingerprint: string;
+      lang: string;
+      pieces: readonly AnchorPiece[];
+      /** False for a name that is only types or constants: then any change in it counts. */
+      leavesOut: boolean;
+      /** The lines of the functions that do not write the type they return: a change in it is not seen. */
+      returnsNotWritten: readonly number[];
+    }
+  /** Why the target cannot be tied to, as a sentence that names it. */
+  | { ok: false; problem: string };
+
+export type FileResolution =
+  /** Covers all of the file but its layout and its comments. */
+  | { ok: true; fingerprint: string; lang: string }
+  /** Why the file cannot be tied to, as a sentence that names it. */
+  | { ok: false; problem: string };
+
 /** A test in a file: "test/pricing.test.ts#rounds half a cent up". */
 export interface TestTarget {
   /** Relative to the repository root, with forward slashes. */
@@ -43,9 +64,14 @@ export type TestResolution =
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 
-/** Both reject with a CommandError when the file is there and cannot be read. */
+/** All of them reject with a CommandError when the file is there and cannot be read. */
 export interface Anchoring {
+  /** The whole piece. */
   resolve(target: AnchorTarget): Promise<AnchorResolution>;
+  /** Only what is seen of it from outside. */
+  resolveSignature(target: AnchorTarget): Promise<SignatureResolution>;
+  /** Everything in a file, given by its path from the repository root. */
+  resolveFile(path: string): Promise<FileResolution>;
   /** Reads the test and never runs it. */
   resolveTest(target: TestTarget): Promise<TestResolution>;
 }
