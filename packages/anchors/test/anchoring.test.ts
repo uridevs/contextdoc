@@ -330,6 +330,26 @@ describe('the fingerprint changes', () => {
   });
 });
 
+/** A folder, a file of another language and two links that cannot be followed. */
+async function placesIn(root: string): Promise<void> {
+  await mkdir(join(root, 'db', 'migrations'), { recursive: true });
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'src', 'a.c'), 'int a(void) { return 1; }\n');
+  await symlink(join(root, 'gone'), join(root, 'src', 'nowhere.ts'), 'junction');
+  await symlink(tmpdir(), join(root, 'src', 'outside.ts'), 'junction');
+}
+
+/** What each of the four questions of the port answers of a path. */
+async function askedInTheFourWays(path: string, rules: string | undefined): Promise<unknown[]> {
+  const anchoring = createAnchoring(repository);
+  return [
+    await anchoring.resolve({ path, symbol: 'a' }, rules),
+    await anchoring.resolveSignature({ path, symbol: 'a' }, rules),
+    await anchoring.resolveFile(path, rules),
+    await anchoring.resolveTest({ path, title: 'a' }, rules),
+  ];
+}
+
 describe('a value made with other rules', () => {
   const problem = (which: string): string => `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`;
 
@@ -354,7 +374,35 @@ describe('a value made with other rules', () => {
     expect(await createAnchoring(repository).resolve({ path: 'src/code.ts', symbol: 'plain' }, 'ts1')).toEqual(newest);
   });
 
-  it('says first that the file is not there, which nobody needs another version for', async () => {
-    expect(await createAnchoring(repository).resolveFile('src/none.ts', 'ts9')).toMatchObject({ problem: expect.stringMatching(/^there is no file/) as string });
+  // What the target names is for the version that has the rules to say: in it, a folder may be good.
+  describe.each([
+    ['ts9', 'it was made with rules (ts9) that this version does not have'],
+    ['', 'it does not say with which rules it was made'],
+  ])('with the rules "%s", is not compared either', (rules, which) => {
+    it.each([
+      ['when nothing is there', 'db/none'],
+      ['on a folder', 'db/migrations'],
+      ['on a file of another language', 'src/a.c'],
+      ['behind a link that leads nowhere', 'src/nowhere.ts'],
+      ['behind a link that leads outside', 'src/outside.ts'],
+    ])('%s', async (_, path) => {
+      await placesIn(repository);
+      const refusal = { ok: false, problem: problem(which) };
+      expect(await askedInTheFourWays(path, rules)).toEqual([refusal, refusal, refusal, refusal]);
+    });
+  });
+
+  it.each([
+    ['nothing is there', 'db/none', /^there is no file db\/none in the repository/],
+    ['it is a folder', 'db/migrations', /^there is no file db\/migrations in the repository/],
+    ['it is a file of another language', 'src/a.c', /^src\/a\.c is not TypeScript, TSX or JavaScript$/],
+    ['it is behind a link that leads nowhere', 'src/nowhere.ts', /^src\/nowhere\.ts leads nowhere/],
+    ['it is behind a link that leads outside', 'src/outside.ts', /^src\/outside\.ts leads outside the repository/],
+  ])('but with rules that this version has, or none given, it says that %s', async (_, path, words) => {
+    await placesIn(repository);
+    const refusal = { ok: false, problem: expect.stringMatching(words) as string };
+    for (const rules of ['ts1', undefined]) {
+      expect(await askedInTheFourWays(path, rules)).toEqual([refusal, refusal, refusal, refusal]);
+    }
   });
 });

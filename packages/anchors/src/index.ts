@@ -66,6 +66,12 @@ async function ask<T>(
   asked: string,
   answer: (reading: Reading, language: Language) => T,
 ): Promise<T | Problem> {
+  // Before looking for the file: only the version that has those rules knows what the target may be.
+  if (rules !== undefined && !languages.some((language) => language.rules === rules)) {
+    const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
+    return problem(`cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
+  }
+
   const source = await readSource(repository, path);
   if (source === 'outside') return problem(`${path} leads outside the repository through a symbolic link`);
   if (source === 'nowhere') return problem(`${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
@@ -74,11 +80,6 @@ async function ask<T>(
   }
   const language = languages.find(({ extensions }) => extensions.includes(extname(path)));
   if (language === undefined) return problem(`${path} is not ${readableFiles}`);
-  // Before reading it: a file that this version cannot read may be fine for the one that has those rules.
-  if (rules !== undefined && rules !== language.rules) {
-    const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
-    return problem(`cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
-  }
 
   const unreadable = (line: number, words: string): Problem => problem(`${asked} cannot be read: line ${String(line)}: ${words}`);
   if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
