@@ -25,3 +25,4 @@ One record per decision, in the order they were taken. All were accepted on 2026
 | [0019](0019-what-a-fingerprint-ignores.md) | What a fingerprint ignores, and what a name takes |
 | [0020](0020-code-the-grammar-cannot-read.md) | Code that the grammar cannot read is refused, never guessed |
 | [0021](0021-a-test-as-a-target.md) | A test is its file without the other tests |
+| [0022](0022-a-signature-and-a-whole-file.md) | What a signature and a whole file cover |
