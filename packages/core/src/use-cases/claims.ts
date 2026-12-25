@@ -1,5 +1,6 @@
 import type { Actor, ChangeRecord, Claim, SourceRef } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
+import { problemsOfNewTexts } from '../model/texts.js';
 import { validateModel } from '../model/validate.js';
 import { timestampOf, type Clock } from '../ports/clock.js';
 import type { IdSource } from '../ports/id-source.js';
@@ -54,8 +55,10 @@ export async function addClaim(
     sources: input.sources,
     provenance: { recordedBy: author, recordedAt, changeId, atCommit: input.atCommit },
   });
-  if (!checkedClaim.ok) {
-    throw new CommandError('the claim is not valid', checkedClaim.problems);
+  const { text, alternatives, sources } = input;
+  const problems = checkedClaim.ok ? problemsOfNewTexts({ text, alternatives, sources }) : checkedClaim.problems;
+  if (!checkedClaim.ok || problems.length > 0) {
+    throw new CommandError('the claim is not valid', problems);
   }
   const claim = checkedClaim.value;
 

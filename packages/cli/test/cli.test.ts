@@ -990,7 +990,7 @@ describe('ctxdoc show', () => {
     expect((await run(['show', 'order-pricing'])).stdout).toBe(
       [
         'order-pricing: Order pricing',
-        'How the price of an order is computed.',
+        'Summary: How the price of an order is computed.',
         'Owners: Ada Example, Zoe Example',
         'Paths: src/pricing.ts',
         'Claims:',

@@ -1,5 +1,6 @@
 import { claimId, repositoryTarget, type Actor, type Anchor, type AnchorMode, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
+import { whyNotOneLine } from '../model/texts.js';
 import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
@@ -166,7 +167,7 @@ async function anchorsFor(
     const isFile = target !== '' && !target.includes('#');
     const form = `<path>#<symbol>, for example ${example}, or only the <path> of a whole file`;
     const linked = claim.anchors.find((anchor) => anchor.target === target);
-    let problem = problemOfTarget(target, isFile || hasPathAndName(target) ? undefined : form, targets.slice(0, index));
+    let problem = problemOfNewTarget(target) ?? problemOfTarget(target, isFile || hasPathAndName(target) ? undefined : form, targets.slice(0, index));
     // One mode for each target: whatever changes a signature also changes the whole piece.
     if (linked !== undefined) problem ??= `${alreadyLinked(target)}, and what counts is ${linkedTo[linked.mode]}`;
     if (isFile && signature) problem ??= `${target}: a whole file has no signature: name something in it, for example ${example}`;
@@ -215,7 +216,10 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
   for (const [index, { target, strength }] of tests.entries()) {
     const form = '<path>#<title of the test>, for example test/pricing.test.ts#rounds half a cent up';
     const isLinked = claim.tests?.some((test) => test.target === target) === true;
+    const unseen = problemOfNewTarget(target);
+    const inTitle = whyNotOneLine(splitTarget(target)[1]) !== undefined;
     const problem =
+      (unseen !== undefined && inTitle ? `${unseen}: a test with such a title cannot be tied by its title` : unseen) ??
       problemOfTarget(target, hasPathAndName(target) ? undefined : form, targets.slice(0, index)) ??
       (isLinked ? alreadyLinked(target) : undefined);
     if (problem !== undefined) {
@@ -238,6 +242,12 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
     }
   }
   return found;
+}
+
+/** Only for a target that is going to be stored: one that already is, or the file asked for in show, is read as it is. */
+function problemOfNewTarget(target: string): string | undefined {
+  const why = whyNotOneLine(target);
+  return why === undefined ? undefined : `${target}: ${why}`;
 }
 
 /** Why a target is refused before it is looked for. The form is the one it should have, when it does not. */
