@@ -207,6 +207,29 @@ describe('refusing what is not there', () => {
       }
     });
 
+    const nowhere = (path: string): AnchorResolution => ({
+      ok: false,
+      problem: `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`,
+    });
+
+    it('refuses a file or a folder that is not there', async () => {
+      await symlink(join(repository, 'src', 'none.ts'), join(repository, 'src', 'linked.ts'), 'file');
+      await symlink(join(repository, 'none'), join(repository, 'linked'), 'junction');
+      expect(await plainOf('src/linked.ts')).toEqual(nowhere('src/linked.ts'));
+      expect(await plainOf('linked/code.ts')).toEqual(nowhere('linked/code.ts'));
+    });
+
+    it('refuses a path that goes through a file as if it were a folder', async () => {
+      await symlink(join(repository, 'src', 'code.ts', 'none.ts'), join(repository, 'linked.ts'), 'file');
+      expect(await plainOf('linked.ts')).toEqual(nowhere('linked.ts'));
+    });
+
+    it('refuses a loop', async () => {
+      await symlink(join(repository, 'second'), join(repository, 'first'), 'junction');
+      await symlink(join(repository, 'first'), join(repository, 'second'), 'junction');
+      expect(await plainOf('first/code.ts')).toEqual(nowhere('first/code.ts'));
+    });
+
     it('takes a file or a folder that is inside the repository', async () => {
       await symlink(join(repository, 'src'), join(repository, 'linked'), 'junction');
       await symlink(join(repository, 'src', 'code.ts'), join(repository, 'linked.ts'), 'file');

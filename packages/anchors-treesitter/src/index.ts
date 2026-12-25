@@ -28,6 +28,9 @@ export function createTreeSitterAnchoring(repository: string): Anchoring {
       if (code === 'outside') {
         return { ok: false, problem: `${path} leads outside the repository through a symbolic link` };
       }
+      if (code === 'nowhere') {
+        return { ok: false, problem: `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop` };
+      }
       if (code === 'missing') {
         return {
           ok: false,
@@ -102,21 +105,36 @@ function errorLine(node: Node): number | undefined {
 
 /**
  * The text of a file, unless there is none with exactly that path, or a symbolic link on the way
- * leads out of the repository: nothing is listed or read there. Windows and macOS open
+ * leads nowhere or out of the repository: nothing is listed or read there. Windows and macOS open
  * src/Pricing.ts when the file is src/pricing.ts and Linux does not, so every name on the way is
  * compared with what the folder lists: a target is good on every system or on none.
  */
-async function readSource(repository: string, path: string): Promise<{ text: string } | 'missing' | 'outside'> {
+async function readSource(repository: string, path: string): Promise<{ text: string } | 'missing' | 'nowhere' | 'outside'> {
   const root = await realpath(repository);
   let folder = root;
   for (const name of path.split('/')) {
     if (!(await isFolder(folder)) || !(await readdir(folder)).includes(name)) return 'missing';
-    folder = await realpath(join(folder, name));
+    const next = await followed(join(folder, name));
+    if (next === undefined) return 'nowhere';
+    folder = next;
     if (!isInside(root, folder)) return 'outside';
   }
   if (await isFolder(folder)) return 'missing';
   // Line ends depend on how git checked the file out, and they would count inside a template.
   return { text: (await readFile(folder, 'utf8')).replace(/\r\n?/g, '\n') };
+}
+
+// What systems answer for a link to nothing, to something inside a file, and to itself.
+const leadsNowhere = new Set(['ENOENT', 'ENOTDIR', 'ELOOP']);
+
+/** The real path of something that its folder lists, or undefined for a link that leads nowhere. */
+async function followed(path: string): Promise<string | undefined> {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && leadsNowhere.has(String(error.code))) return undefined;
+    throw error;
+  }
 }
 
 /** Whether a real path is under a real folder. Between two drives of Windows it stays absolute. */

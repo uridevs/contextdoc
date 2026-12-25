@@ -469,6 +469,24 @@ describe('ctxdoc link', () => {
     }
   });
 
+  it.each([
+    ['is broken', 'none'],
+    ['goes round in a loop', 'linked'],
+  ])('refuses code reached through a link that %s, and writes nothing', async (_, target) => {
+    await symlink(join(workspace, 'src', target), join(workspace, 'src', 'linked'), 'junction');
+    const before = await everyFile();
+    const result = await run(['link', 'clm-00000002', priceTarget, 'src/linked/code.ts#price'], { replace: linkIds });
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr:
+        'ctxdoc: clm-00000002 was not linked\n' +
+        '  src/linked/code.ts leads nowhere: a symbolic link on the way is broken or goes round in a loop\n',
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
   it('reads the path from the root of the repository, wherever it is run', async () => {
     const result = await run(['link', 'clm-00000002', priceTarget], { cwd: join(workspace, 'src'), replace: linkIds });
     expect(result.code).toBe(0);
