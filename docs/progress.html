@@ -87,7 +87,7 @@
 <!-- Everything this page shows comes from the JSON below, once per language. To update the page, edit only this block, in both languages. -->
 <script type="application/json" id="progress-data">
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-25",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
     "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, and read them back as documents.",
@@ -106,7 +106,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "The design is written down as 17 decision records, each with the options that were rejected and why.",
+          "text": "The design is written down as 18 decision records, each with the options that were rejected and why.",
           "try": "docs/adr/README.md"
         },
         {
@@ -125,7 +125,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "Claims are not tied to the code yet, so nothing is checked against it: that is the milestone in progress."
+        "Claims are not tied to the code yet, so nothing is checked against it: that is the epic in progress."
       ]
     },
     "explain": {
@@ -243,33 +243,38 @@
         ]
       },
       {
-        "n": 2,
-        "title": "Anchors and check",
+        "n": "01",
+        "kind": "epic",
+        "title": "See which claims have code that changed",
         "status": "in-progress",
-        "goal": "Break a function and see which sentence of the documentation falls into doubt.",
+        "goal": "Break a function and see which claims are tied to it.",
         "tasks": [
           {
             "text": "Clearer errors: the tool tells apart a bug of its own, a broken store and a git repository it cannot read",
             "status": "done"
           },
           {
-            "text": "Name a piece of code: a file, a function or class in it, or a test",
-            "status": "planned"
-          },
-          {
-            "text": "A fingerprint of that code that changes with what it does, not with its layout or comments",
-            "status": "planned"
-          },
-          {
-            "text": "Tie a claim to its code and its tests with `link`",
-            "status": "planned"
-          },
-          {
-            "text": "See which claims depend on a file with `refs`",
-            "status": "planned"
+            "text": "Tie a claim to the code that fulfils it with `link`",
+            "status": "in-progress"
           },
           {
             "text": "See which claims have code that changed under them with `check`",
+            "status": "in-progress"
+          },
+          {
+            "text": "Tie a rule to its tests, and say how much each test proves",
+            "status": "in-progress"
+          },
+          {
+            "text": "Choose which part of the code counts for a claim: only its signature, the whole piece or the whole file",
+            "status": "in-progress"
+          },
+          {
+            "text": "Tell code that changed from code that is no longer where it was",
+            "status": "planned"
+          },
+          {
+            "text": "See which claims depend on a file",
             "status": "planned"
           },
           {
@@ -283,21 +288,65 @@
         ]
       },
       {
-        "n": 3,
-        "title": "Change cycle",
+        "n": "02",
+        "kind": "epic",
+        "title": "Confirm, correct or retire a claim",
         "status": "planned",
-        "goal": "Record a change, apply it to the documents, confirm it, and trace any claim back to where it came from."
+        "goal": "A claim falls into doubt when its code changes. A person sees what changed, then confirms, corrects or retires the claim, and can trace it back to where it came from."
       },
       {
-        "n": 4,
-        "title": "Agents: MCP server and skill",
+        "n": "03",
+        "kind": "epic",
+        "title": "Explain every change",
         "status": "planned",
-        "goal": "The same change made with two different coding agents leaves the same record.",
+        "goal": "Each change names its ticket, says what it changes and why when there is no ticket, or states that nothing changes for the user. A pull request with a change that nobody explained does not pass."
+      },
+      {
+        "n": "04",
+        "kind": "epic",
+        "title": "Read the manuals",
+        "status": "planned",
+        "goal": "Two pages that open in any browser, offline: one for the team, with the reasons, the sources, the history and what is pending, and one for users, with only how the product works."
+      },
+      {
+        "n": "05",
+        "kind": "epic",
+        "title": "Work with agents",
+        "status": "planned",
+        "goal": "An agent receives what is already known about the code it is going to touch, explains its change and proposes claims. The same change made with two different agents leaves the same kind of record."
+      },
+      {
+        "n": "06",
+        "kind": "epic",
+        "title": "Document an application that already exists",
+        "status": "planned",
+        "goal": "See which parts of the code no claim explains and how big they are. An agent goes through them part by part and proposes claims, and a reason that nobody knows is shown as unknown."
+      },
+      {
+        "n": "07",
+        "kind": "epic",
+        "title": "Resolve what is pending in a panel",
+        "status": "planned",
+        "goal": "Everything that is pending in one list, resolved from a page that runs on your own computer, with no network."
+      },
+      {
+        "n": "08",
+        "kind": "epic",
+        "title": "AI mode",
+        "status": "planned",
+        "goal": "A person can let agents validate claims in a project, after reading a warning. It is off by default, and what an agent validated is always shown as validated by AI."
+      },
+      {
+        "n": "09",
+        "kind": "epic",
+        "title": "Install it and start",
+        "status": "planned",
+        "goal": "Go from installing it to a first manual on a clean Windows, macOS or Linux machine.",
         "version": "0.1 on npm"
       },
       {
         "n": 5,
-        "title": "Derived layer and bootstrap",
+        "title": "Derived layer and map",
         "status": "planned",
         "goal": "Point the tool at an existing repository and get a first map of its capabilities."
       },
@@ -348,7 +397,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "El diseño está escrito en 17 registros de decisión, cada uno con las opciones descartadas y el motivo.",
+          "text": "El diseño está escrito en 18 registros de decisión, cada uno con las opciones descartadas y el motivo.",
           "try": "docs/adr/README.md"
         },
         {
@@ -367,7 +416,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "Las afirmaciones aún no están ligadas al código, así que nada se comprueba contra él: es el hito en curso."
+        "Las afirmaciones aún no están ligadas al código, así que nada se comprueba contra él: es la épica en curso."
       ]
     },
     "explain": {
@@ -485,33 +534,38 @@
         ]
       },
       {
-        "n": 2,
-        "title": "Anclas y comprobación",
+        "n": "01",
+        "kind": "epic",
+        "title": "Ver qué afirmaciones tienen código que ha cambiado",
         "status": "in-progress",
-        "goal": "Romper una función y ver qué frase de la documentación queda en duda.",
+        "goal": "Romper una función y ver qué afirmaciones están ligadas a ella.",
         "tasks": [
           {
             "text": "Errores más claros: la herramienta distingue un fallo propio, un almacén roto y un repositorio de git que no se puede leer",
             "status": "done"
           },
           {
-            "text": "Nombrar un trozo de código: un fichero, una función o clase dentro de él, o un test",
-            "status": "planned"
-          },
-          {
-            "text": "Una huella de ese código que cambia cuando cambia lo que hace, pero no al tocar el formato o los comentarios",
-            "status": "planned"
-          },
-          {
-            "text": "Ligar una afirmación a su código y a sus tests con `link`",
-            "status": "planned"
-          },
-          {
-            "text": "Ver qué afirmaciones dependen de un fichero con `refs`",
-            "status": "planned"
+            "text": "Ligar una afirmación al código que la cumple con `link`",
+            "status": "in-progress"
           },
           {
             "text": "Ver con `check` qué afirmaciones tienen código que ha cambiado",
+            "status": "in-progress"
+          },
+          {
+            "text": "Ligar una regla a sus tests y decir cuánto prueba cada uno",
+            "status": "in-progress"
+          },
+          {
+            "text": "Elegir qué parte del código cuenta para una afirmación: solo su firma, el trozo entero o el fichero entero",
+            "status": "in-progress"
+          },
+          {
+            "text": "Distinguir el código que ha cambiado del que ya no está donde estaba",
+            "status": "planned"
+          },
+          {
+            "text": "Ver qué afirmaciones dependen de un fichero",
             "status": "planned"
           },
           {
@@ -525,21 +579,65 @@
         ]
       },
       {
-        "n": 3,
-        "title": "Ciclo del cambio",
+        "n": "02",
+        "kind": "epic",
+        "title": "Confirmar, corregir o retirar una afirmación",
         "status": "planned",
-        "goal": "Registrar un cambio, aplicarlo a los documentos, confirmarlo y seguir cualquier afirmación hasta su origen."
+        "goal": "Una afirmación queda en duda cuando cambia su código. Una persona ve qué ha cambiado, la confirma, la corrige o la retira, y puede seguirla hasta su origen."
       },
       {
-        "n": 4,
-        "title": "Agentes: servidor MCP y skill",
+        "n": "03",
+        "kind": "epic",
+        "title": "Explicar cada cambio",
         "status": "planned",
-        "goal": "El mismo cambio hecho con dos agentes de código distintos deja el mismo registro.",
+        "goal": "Cada cambio nombra su ticket, dice qué cambia y por qué si no hay ticket, o declara que no cambia nada para el usuario. Una pull request con un cambio que nadie ha explicado no pasa."
+      },
+      {
+        "n": "04",
+        "kind": "epic",
+        "title": "Leer los manuales",
+        "status": "planned",
+        "goal": "Dos páginas que se abren en cualquier navegador, sin conexión: una para el equipo, con los motivos, las fuentes, el historial y lo pendiente, y otra para los usuarios, que solo explica cómo funciona el producto."
+      },
+      {
+        "n": "05",
+        "kind": "epic",
+        "title": "Trabajar con agentes",
+        "status": "planned",
+        "goal": "Un agente recibe lo que ya se sabe del código que va a tocar, explica su cambio y propone afirmaciones. El mismo cambio hecho con dos agentes distintos deja la misma clase de registro."
+      },
+      {
+        "n": "06",
+        "kind": "epic",
+        "title": "Documentar una aplicación que ya existe",
+        "status": "planned",
+        "goal": "Ver qué partes del código no explica ninguna afirmación y qué tamaño tienen. Un agente las recorre una a una y propone afirmaciones, y un motivo que nadie sabe se muestra como desconocido."
+      },
+      {
+        "n": "07",
+        "kind": "epic",
+        "title": "Resolver lo pendiente en un panel",
+        "status": "planned",
+        "goal": "Todo lo pendiente en una sola lista, que se resuelve desde una página que funciona en tu propio ordenador, sin conexión."
+      },
+      {
+        "n": "08",
+        "kind": "epic",
+        "title": "Modo IA",
+        "status": "planned",
+        "goal": "Una persona puede autorizar a los agentes a validar afirmaciones en un proyecto, después de leer un aviso. Viene apagado, y lo que valida un agente se muestra siempre como validado por IA."
+      },
+      {
+        "n": "09",
+        "kind": "epic",
+        "title": "Instalarlo y empezar",
+        "status": "planned",
+        "goal": "Pasar de la instalación a un primer manual en un ordenador limpio con Windows, macOS o Linux.",
         "version": "0.1 en npm"
       },
       {
         "n": 5,
-        "title": "Capa derivada y arranque",
+        "title": "Capa derivada y mapa",
         "status": "planned",
         "goal": "Apuntar la herramienta a un repositorio que ya existe y obtener un primer mapa de sus capacidades."
       },
@@ -579,14 +677,14 @@
 (function () {
   var all = JSON.parse(document.getElementById('progress-data').textContent);
   var UI = {
-    en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (d, n) { return d + ' of ' + n + ' milestones done'; },
+    en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (m, d, n) { return m + ' milestones done · ' + d + ' of the ' + n + ' epics of version 0.1 done'; },
           updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
-          what: 'What ContextDoc is', milestones: 'Milestones', msHint: 'Each one ends with something that can be shown working.', ms: 'Milestone', version: 'version',
+          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Version 0.1 is nine epics, which replace milestones 2 to 4 of the first plan. The later milestones come after it. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
           built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
           foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
-    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', count: function (d, n) { return d + ' de ' + n + ' hitos terminados'; },
+    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
           updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
-          what: 'Qué es ContextDoc', milestones: 'Hitos', msHint: 'Cada uno termina con algo que se puede enseñar funcionando.', ms: 'Hito', version: 'versión',
+          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'La versión 0.1 son nueve épicas, que sustituyen a los hitos 2 a 4 del primer plan. Los hitos siguientes vienen después. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
           built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
           foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
   };
@@ -635,15 +733,21 @@
   });
   app.appendChild(sw);
   var ms = data.milestones;
-  var doneCount = ms.filter(function (m) { return m.status === 'done'; }).length;
+  function isEpic(m) { return m.kind === 'epic'; }
+  function isDone(m) { return m.status === 'done'; }
+  // "Milestone 1. ..." or "Epic 01. ...", so that the two numberings are told apart.
+  function name(m) { return (isEpic(m) ? L.epic : L.ms) + ' ' + m.n + '. ' + m.title; }
+  var epics = ms.filter(isEpic);
+  var doneEpics = epics.filter(isDone).length;
+  var doneMilestones = ms.filter(isDone).length - doneEpics;
 
   app.appendChild(el('h1', '', 'ContextDoc'));
   app.appendChild(el('p', 'lead', data.tagline));
   app.appendChild(el('p', '', data.state));
   var bar = el('div', 'bar');
-  ms.forEach(function (m) { var s = el('span', m.status); s.title = L.ms + ' ' + m.n + ': ' + m.title; bar.appendChild(s); });
+  ms.forEach(function (m) { var s = el('span', m.status); s.title = name(m); bar.appendChild(s); });
   app.appendChild(bar);
-  app.appendChild(el('p', 'meta', L.count(doneCount, ms.length) + ' · ' + L.updated + ' ' + date(all.updated)));
+  app.appendChild(el('p', 'meta', L.count(doneMilestones, doneEpics, epics.length) + ' · ' + L.updated + ' ' + date(all.updated)));
 
   app.appendChild(el('h2', '', L.works));
   app.appendChild(el('p', 'hint', L.worksHint));
@@ -675,7 +779,7 @@
   ms.forEach(function (m) {
     var box = el('section', 'ms ' + m.status);
     var head = el('header');
-    head.appendChild(el('h3', '', m.n + '. ' + m.title));
+    head.appendChild(el('h3', '', name(m)));
     head.appendChild(el('span', 'pill ' + m.status, L[m.status]));
     if (m.date) head.appendChild(el('span', 'when', date(m.date)));
     if (m.version) head.appendChild(el('span', 'when', L.version + ' ' + m.version));
