@@ -15,6 +15,13 @@ function packageProjects(folder: string): { test: { name: string; include: strin
     });
 }
 
+// git gives its GIT_* variables to what it runs, in a hook or in git rebase --exec, and with them the
+// git of a test would write in the repository of whoever runs the tests, and not in its own folder.
+// Taken out here, before any test starts, no test gets them. One that needs one sets it itself.
+for (const name of Object.keys(process.env)) {
+  if (name.toUpperCase().startsWith('GIT_')) Reflect.deleteProperty(process.env, name);
+}
+
 export default defineConfig({
   ssr: {
     resolve: {
