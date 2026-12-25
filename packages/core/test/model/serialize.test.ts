@@ -227,4 +227,11 @@ describe('parseDocument', () => {
 
     expect(!read.ok && read.problems).toEqual([expect.stringMatching(/^line 3: .*unique/i)]);
   });
+
+  it('refuses an alias that names nothing, with its line', () => {
+    expect(parseDocument('settings', 'contextdoc: 1\nproject: *other\n')).toEqual({
+      ok: false,
+      problems: ['line 2: Unresolved alias (the anchor must be set before the alias): other'],
+    });
+  });
 });
