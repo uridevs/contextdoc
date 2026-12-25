@@ -4,7 +4,7 @@ ContextDoc is a local tool that keeps a verifiable record of what a product does
 
 ## Status
 
-Under construction. The command line runs from a clone: it records capabilities and claims with their sources, shows them, and writes them as documents. Claims are not tied to code yet, so nothing is checked against it: that is epic 01, in progress. Nothing is published yet: version 0.1 will be on npm as `contextdoc`, with the command `ctxdoc`.
+Under construction. The command line runs from a clone: it records capabilities and claims with their sources, ties each claim to the code that fulfils it and to its tests, shows them, and writes them as documents. `ctxdoc check` names the claims whose code or tests changed since they were tied. It only informs: no claim is marked as in doubt yet, and there is no command to review one. Nothing is published yet: version 0.1 will be on npm as `contextdoc`, with the command `ctxdoc`.
 
 What works today, what each milestone built and the nine epics of version 0.1, in English and Spanish: [progress page](docs/progress.html) (open the file in a browser).
 
