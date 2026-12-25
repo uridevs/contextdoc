@@ -187,6 +187,12 @@ const different: [row: string, pairs: Pair[]][] = [
     ['return [,,];', 'return [,];'],
     ['return [1,/* a */,];', 'return [1,];'],
   ]],
+  ['the comma that no bracket closes', [
+    ['const a = 1,\nconst b = 2', 'const a = 1;\nconst b = 2'],
+    ['let a,', 'let a'],
+    ['for (let a = 1,;;) b();', 'for (let a = 1;;) b();'],
+    ['class A extends B, {}', 'class A extends B {}'],
+  ]],
   ['any other escape, and a template', [
     [String.raw`return '\x61';`, "return 'a';"],
     [String.raw`return '\\n';`, String.raw`return '\n';`],
@@ -273,6 +279,10 @@ const differentInTypes: [row: string, pairs: Pair[]][] = [
     ['class f { m() { let a: T[b]; } }', 'class f { m() { let a: T /*\n*/ [b]; } }'],
     ['class f { m() { a <b> c; } }', 'class f { m() { a <b>\nc; } }'],
     ['class f { m() { a as (b); } }', 'class f { m() { a /*\n*/ as (b); } }'],
+  ]],
+  ['the comma that no bracket closes', [
+    ['class f implements A, {}', 'class f implements A {}'],
+    ['interface f extends A, {}', 'interface f extends A {}'],
   ]],
   ['the parameter of an arrow function that is not a plain name', [
     ['const f = (a: 1) => a;', 'const f = (a) => a;'],

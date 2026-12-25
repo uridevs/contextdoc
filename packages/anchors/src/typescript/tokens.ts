@@ -3,6 +3,7 @@ import type { Span, Stretch, Token, TokenKind } from '../reader.js';
 import { areLayout } from './parentheses.js';
 
 const Kind = ts.SyntaxKind;
+const closingSigns = new Set([Kind.CloseParenToken, Kind.CloseBracketToken, Kind.CloseBraceToken, Kind.GreaterThanToken]);
 
 /** The text of a file in tokens, and which of them each node of the tree has. */
 export interface Cut {
@@ -59,9 +60,10 @@ export function cut(file: ts.SourceFile): Cut {
     if (hasStatements(parent) || isListOfMembers(children, parent)) {
       return children.flatMap((child, index) => (isIdle(child, children[index + 1]) ? [asLayout(child)] : withEnd(child)));
     }
+    const isInBrackets = isBeforeClosing(list, file);
     return children.map((child, index) => {
       const isLeading = index === 0 && (ts.isUnionTypeNode(parent) || ts.isIntersectionTypeNode(parent)) && isOperatorOfType(child);
-      const isTrailing = index === children.length - 1 && child.kind === Kind.CommaToken && endsAnElement(children[index - 1]);
+      const isTrailing = isInBrackets && index === children.length - 1 && child.kind === Kind.CommaToken && endsAnElement(children[index - 1]);
       return isLeading || isTrailing ? asLayout(child) : child;
     });
   };
@@ -170,6 +172,13 @@ function isIdle(node: ts.Node, next: ts.Node | undefined): boolean {
 
 function isOperatorOfType(node: ts.Node): boolean {
   return node.kind === Kind.BarToken || node.kind === Kind.AmpersandToken;
+}
+
+/** Whether a list ends at its ), ], } or >. The one of const a = 1, and the one of extends A, {} have none, and there a comma is a mistake. */
+function isBeforeClosing(list: ts.Node, file: ts.SourceFile): boolean {
+  const around = list.parent.getChildren(file);
+  const next = around[around.indexOf(list) + 1];
+  return next !== undefined && closingSigns.has(next.kind);
 }
 
 /** After nothing, or after another comma, a comma makes a hole: [,] and [1,,]. */

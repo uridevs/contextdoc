@@ -60,6 +60,7 @@ describe('the value of a file changes with', () => {
     ['two functions swapped', 'function a() {}\nfunction b() {}', 'function b() {}\nfunction a() {}'],
     ['a directive', "'use strict';\na();", 'a();'],
     ['the semicolon that turns a directive off', "'use strict';\na();", ";'use strict';\na();"],
+    ['a comma in place of the semicolon between two declarations', 'const a = 1;\nconst b = 2', 'const a = 1,\nconst b = 2'],
     ['the first statement of an empty file', '', 'a();'],
   ]))('%s: %s', async (path, _, before, after) => {
     expect(await valueOf(path, after)).not.toBe(await valueOf(path, before));
