@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 // docs/progress.html draws itself from one JSON block, in English and Spanish. These rules keep
@@ -165,6 +166,53 @@ function progressProblems(data: unknown): string[] {
   return problems;
 }
 
+// The few parts of a browser that the page's own script uses, enough to read what it draws.
+class FakeElement {
+  className = '';
+  children: (FakeElement | string)[] = [];
+  appendChild(child: FakeElement | string): void {
+    this.children.push(child);
+  }
+  setAttribute(): void {
+    // Attributes do not change the text that is drawn.
+  }
+  get textContent(): string {
+    return this.children.map((child) => (typeof child === 'string' ? child : child.textContent)).join('');
+  }
+  set textContent(text: string) {
+    this.children = text === '' ? [] : [text];
+  }
+  withClass(name: string): FakeElement[] {
+    const inside = this.children.flatMap((child) => (typeof child === 'string' ? [] : child.withClass(name)));
+    return this.className.split(' ').includes(name) ? [this, ...inside] : inside;
+  }
+}
+
+// The label with the state of each milestone and epic, as the page draws it in one language.
+function drawnStates(html: string, lang: string): { n: Json; epic: boolean; label: string }[] {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+  const app = new FakeElement();
+  const data = new FakeElement();
+  data.textContent = dataBlock.exec(html)?.[1] ?? '';
+  runInNewContext(script, {
+    document: {
+      documentElement: {},
+      getElementById: (id: string) => (id === 'app' ? app : data),
+      createElement: () => new FakeElement(),
+      createTextNode: (text: string) => text,
+    },
+    location: { search: `?lang=${lang}` },
+  });
+  const labels = app.withClass('pill').map((pill) => pill.textContent);
+  const drawn = nodes(((readData(html) as Node)[lang] as Node)['milestones']);
+  expect(labels).toHaveLength(drawn.length);
+  return drawn.map((item, index) => ({
+    n: item['n'] ?? null,
+    epic: item['kind'] === 'epic',
+    label: labels[index] ?? '',
+  }));
+}
+
 describe('docs/progress.html', () => {
   const html = readFileSync(pagePath, 'utf8');
 
@@ -174,6 +222,19 @@ describe('docs/progress.html', () => {
 
   it('keeps its data well formed and the two languages in step', () => {
     expect(progressProblems(readData(html))).toEqual([]);
+  });
+
+  it('gives the state of an epic in the feminine in Spanish, and of a milestone in the masculine', () => {
+    // Every state is drawn for both kinds, whatever the page says today.
+    const labels = (status: string, epic: boolean): string[] => {
+      const all = html.replace(/"status": "[a-z-]+"/g, `"status": "${status}"`);
+      return [...new Set(drawnStates(all, 'es').filter((item) => item.epic === epic).map((item) => item.label))];
+    };
+    expect(labels('planned', true)).toEqual(['Prevista']);
+    expect(labels('planned', false)).toEqual(['Previsto']);
+    expect(labels('done', true)).toEqual(['Hecha']);
+    expect(labels('done', false)).toEqual(['Hecho']);
+    expect(drawnStates(html, 'es').filter((item) => item.epic && item.label === 'Previsto')).toEqual([]);
   });
 });
 

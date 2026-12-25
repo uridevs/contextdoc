@@ -146,7 +146,7 @@
         },
         {
           "title": "A person confirms",
-          "text": "Agents can only propose. A person confirms what the product is supposed to do, and only has to look at what is new or in doubt."
+          "text": "Agents propose. A person confirms what the product is supposed to do, and only has to look at what is new or in doubt. Agents will be able to validate only in a project where a person turns on AI mode (epic 08), and it will always show that they did it."
         }
       ],
       "words": [
@@ -247,7 +247,7 @@
         "kind": "epic",
         "title": "See which claims have code that changed",
         "status": "in-progress",
-        "goal": "Break a function and see which claims are tied to it.",
+        "goal": "Break a function and see which claims have to be looked at again, because their code changed.",
         "tasks": [
           {
             "text": "Clearer errors: the tool tells apart a bug of its own, a broken store and a git repository it cannot read",
@@ -299,7 +299,7 @@
         "kind": "epic",
         "title": "Explain every change",
         "status": "planned",
-        "goal": "Each change names its ticket, says what it changes and why when there is no ticket, or states that nothing changes for the user. A pull request with a change that nobody explained does not pass."
+        "goal": "Each change is explained in one of three ways: with its ticket; without one, saying what changes and why; or stating that nothing changes for the user. A pull request with a change that nobody explained does not pass, unless the team chooses only to be warned."
       },
       {
         "n": "04",
@@ -348,7 +348,7 @@
         "n": 5,
         "title": "Derived layer and map",
         "status": "planned",
-        "goal": "Point the tool at an existing repository and get a first map of its capabilities."
+        "goal": "The tool proposes on its own a first map of the capabilities of an existing repository."
       },
       {
         "n": 6,
@@ -437,7 +437,7 @@
         },
         {
           "title": "Una persona confirma",
-          "text": "Los agentes solo proponen. Una persona confirma lo que el producto debe hacer, y solo tiene que mirar lo nuevo o lo que está en duda."
+          "text": "Los agentes proponen. Una persona confirma lo que el producto debe hacer y solo tiene que mirar lo nuevo o lo que está en duda. Los agentes solo podrán validar en los proyectos donde una persona active el modo IA (épica 08), y siempre se verá que lo han hecho ellos."
         }
       ],
       "words": [
@@ -538,7 +538,7 @@
         "kind": "epic",
         "title": "Ver qué afirmaciones tienen código que ha cambiado",
         "status": "in-progress",
-        "goal": "Romper una función y ver qué afirmaciones están ligadas a ella.",
+        "goal": "Romper una función y ver qué afirmaciones hay que revisar porque su código ha cambiado.",
         "tasks": [
           {
             "text": "Errores más claros: la herramienta distingue un fallo propio, un almacén roto y un repositorio de git que no se puede leer",
@@ -573,7 +573,7 @@
             "status": "planned"
           },
           {
-            "text": "Un banco de pruebas con pequeños cambios de código para medir qué detecta `check` y cuántas falsas alarmas da",
+            "text": "Un conjunto de pequeños cambios de código que mide qué detecta `check` y cuántas falsas alarmas da",
             "status": "planned"
           }
         ]
@@ -590,7 +590,7 @@
         "kind": "epic",
         "title": "Explicar cada cambio",
         "status": "planned",
-        "goal": "Cada cambio nombra su ticket, dice qué cambia y por qué si no hay ticket, o declara que no cambia nada para el usuario. Una pull request con un cambio que nadie ha explicado no pasa."
+        "goal": "Cada cambio se explica de una de estas tres maneras: con su ticket; sin él, diciendo qué cambia y por qué; o declarando que no cambia nada para el usuario. Una pull request con un cambio que nadie ha explicado no pasa, salvo que el equipo prefiera que solo se le avise."
       },
       {
         "n": "04",
@@ -639,7 +639,7 @@
         "n": 5,
         "title": "Capa derivada y mapa",
         "status": "planned",
-        "goal": "Apuntar la herramienta a un repositorio que ya existe y obtener un primer mapa de sus capacidades."
+        "goal": "La herramienta propone por sí sola un primer mapa de las capacidades de un repositorio que ya existe."
       },
       {
         "n": 6,
@@ -679,12 +679,12 @@
   var UI = {
     en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (m, d, n) { return m + ' milestones done · ' + d + ' of the ' + n + ' epics of version 0.1 done'; },
           updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
-          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Version 0.1 is nine epics, which replace milestones 2 to 4 of the first plan. The later milestones come after it. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
+          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Next comes version 0.1: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
           built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
           foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
-    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
+    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', epicStates: { done: 'Hecha', 'in-progress': 'En curso', planned: 'Prevista' }, count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
           updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
-          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'La versión 0.1 son nueve épicas, que sustituyen a los hitos 2 a 4 del primer plan. Los hitos siguientes vienen después. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
+          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
           built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
           foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
   };
@@ -737,6 +737,8 @@
   function isDone(m) { return m.status === 'done'; }
   // "Milestone 1. ..." or "Epic 01. ...", so that the two numberings are told apart.
   function name(m) { return (isEpic(m) ? L.epic : L.ms) + ' ' + m.n + '. ' + m.title; }
+  // In Spanish "épica" is feminine and "hito" is masculine, so an epic can have its own words.
+  function state(m) { return ((isEpic(m) && L.epicStates) || L)[m.status]; }
   var epics = ms.filter(isEpic);
   var doneEpics = epics.filter(isDone).length;
   var doneMilestones = ms.filter(isDone).length - doneEpics;
@@ -780,7 +782,7 @@
     var box = el('section', 'ms ' + m.status);
     var head = el('header');
     head.appendChild(el('h3', '', name(m)));
-    head.appendChild(el('span', 'pill ' + m.status, L[m.status]));
+    head.appendChild(el('span', 'pill ' + m.status, state(m)));
     if (m.date) head.appendChild(el('span', 'when', date(m.date)));
     if (m.version) head.appendChild(el('span', 'when', L.version + ' ' + m.version));
     box.appendChild(head);
