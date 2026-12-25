@@ -237,7 +237,7 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
 }
 
 /** Why a target is refused before it is looked for. The form is the one it should have, when it does not. */
-function problemOfTarget(target: string, form: string | undefined, before: readonly string[]): string | undefined {
+export function problemOfTarget(target: string, form: string | undefined, before: readonly string[]): string | undefined {
   if (form !== undefined) return `${target}: must be ${form}`;
   const checked = repositoryTarget.safeParse(target);
   if (!checked.success) return `${target}: ${checked.error.issues.map((issue) => issue.message).join('; ')}`;
