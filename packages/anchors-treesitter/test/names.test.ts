@@ -1,6 +1,6 @@
 import type { AnchorPiece } from '@contextdoc/core';
 import { describe, expect, it } from 'vitest';
-import { fingerprintOf, resolveIn } from './repository.js';
+import { fingerprintOf, problemOf, resolveIn } from './repository.js';
 
 async function piecesOf(code: string, symbol: string, path = 'code.ts'): Promise<readonly AnchorPiece[]> {
   const resolved = await resolveIn(path, code, symbol);
@@ -64,4 +64,28 @@ describe('a name written with quotes', () => {
   it.each(['code.ts', 'code.js'])('is the name without them in %s', async (path) => {
     expect(await fingerprintOf(path, "class C { 'add'() {} }", 'C.add')).toBe(await fingerprintOf(path, 'class C { add() {} }', 'C.add'));
   });
+});
+
+describe('a constant exported in a way that is not read', () => {
+  it.each([
+    'export default f satisfies T;',
+    'export default f as const;',
+    'export default (f);',
+    'export default f!;',
+    'export default <T>f;',
+    'export = f;',
+  ])('is not said to be without an export: %s', async (statement) => {
+    expect(await problemOf('src/code.ts', `const f = 1;\n${statement}`, 'f')).toBe(
+      'f in src/code.ts is a constant exported in a way that cannot be read yet: use "export const", "export { f }" or "export default f"',
+    );
+  });
+
+  it.each(['export default { f };', 'export default g(f);', 'export default f.g;'])(
+    'is not the same as one that is only used there: %s',
+    async (statement) => {
+      expect(await problemOf('src/code.ts', `const f = 1;\n${statement}`, 'f')).toBe(
+        'f in src/code.ts is a constant that is not exported: only an exported one can be named',
+      );
+    },
+  );
 });

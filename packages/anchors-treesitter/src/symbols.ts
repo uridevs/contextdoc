@@ -26,7 +26,8 @@ export interface Piece extends AnchorPiece {
 
 export type SymbolSearch =
   | { found: true; pieces: Piece[] }
-  | { found: false; hiddenConstant: boolean };
+  /** Whether there is a constant with that name that cannot be used, and why. */
+  | { found: false; constant?: 'not exported' | 'exported in another way' };
 
 interface Declaration extends Piece {
   name: string;
@@ -48,15 +49,16 @@ export function findSymbol(program: Node, symbol: string): SymbolSearch {
       .filter((declaration) => declaration.name === symbol.slice(0, dot))
       .flatMap((declaration) => membersOf(declaration.body))
       .filter((member) => member.name === symbol.slice(dot + 1));
-    return members.some((member) => member.nameable === 'yes') ? { found: true, pieces: piecesOf(members) } : { found: false, hiddenConstant: false };
+    return members.some((member) => member.nameable === 'yes') ? { found: true, pieces: piecesOf(members) } : { found: false };
   }
   const named = declarations.filter((declaration) => declaration.name === symbol);
   const exported = exportedNames(program);
   const isUsable = ({ nameable }: Declaration): boolean =>
-    nameable === 'yes' || (nameable === 'when exported' && exported.has(symbol));
+    nameable === 'yes' || (nameable === 'when exported' && exported.byName.has(symbol));
   // One that can be named brings the others with it (ADR-0019), a constant that is not exported too.
   if (named.some(isUsable)) return { found: true, pieces: piecesOf(named) };
-  return { found: false, hiddenConstant: named.some(({ nameable }) => nameable === 'when exported') };
+  if (!named.some(({ nameable }) => nameable === 'when exported')) return { found: false };
+  return { found: false, constant: exported.inAnotherWay.has(symbol) ? 'exported in another way' : 'not exported' };
 }
 
 /** Declarations of one kind are parts of the same thing: overloads, or an interface declared twice. */
@@ -201,20 +203,48 @@ function lineOf(node: Node): number {
   return node.startPosition.row + 1;
 }
 
-/** The names this file exports of its own: declared with export, listed in export { }, or the default. */
-function exportedNames(program: Node): Set<string> {
-  const names = new Set<string>();
+/**
+ * The names this file exports of its own. By name: declared with export, listed in export { }, or
+ * the default. In another way: export = name, or the default inside an expression, as in
+ * export default name satisfies Type.
+ */
+function exportedNames(program: Node): { byName: Set<string>; inAnotherWay: Set<string> } {
+  const byName = new Set<string>();
+  const inAnotherWay = new Set<string>();
   for (const statement of program.namedChildren) {
     if (statement.type !== 'export_statement' || statement.childForFieldName('source') !== null) continue;
     const node = declared(statement);
-    if (node.type === 'identifier') names.add(node.text);
-    if (variableDeclarations.has(node.type)) variablesOf(node).forEach(({ name }) => names.add(name));
+    if (node.type === 'identifier') byName.add(node.text);
+    if (variableDeclarations.has(node.type)) variablesOf(node).forEach(({ name }) => byName.add(name));
+    const inner = node === statement ? exportedWithEquals(statement) : withoutType(node);
+    if (inner?.type === 'identifier') inAnotherWay.add(inner.text);
     for (const clause of statement.namedChildren.filter((child) => child.type === 'export_clause')) {
       for (const specifier of clause.namedChildren) {
         const name = specifier.childForFieldName('name');
-        if (name !== null) names.add(name.text);
+        if (name !== null) byName.add(name.text);
       }
     }
   }
-  return names;
+  return { byName, inAnotherWay };
+}
+
+function exportedWithEquals(statement: Node): Node | undefined {
+  const equals = statement.children.findIndex((child) => child.type === '=');
+  return equals < 0 ? undefined : statement.children.slice(equals + 1).find((child) => child.isNamed && child.type !== 'comment');
+}
+
+/** The f of f satisfies T, f as const, <T>f, f! and (f). */
+function withoutType(expression: Node): Node | undefined {
+  const parts = expression.namedChildren.filter((child) => child.type !== 'comment');
+  switch (expression.type) {
+    case 'satisfies_expression':
+    case 'as_expression':
+    case 'non_null_expression':
+    case 'parenthesized_expression':
+      return parts[0] && withoutType(parts[0]);
+    case 'type_assertion':
+      return parts[1] && withoutType(parts[1]);
+    default:
+      return expression;
+  }
 }

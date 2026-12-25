@@ -56,10 +56,16 @@ export function createTreeSitterAnchoring(repository: string): Anchoring {
 function resolveIn(program: Node, path: string, symbol: string, lang: Lang): AnchorResolution {
   const search = findSymbol(program, symbol);
   if (!search.found) {
-    if (search.hiddenConstant) {
+    if (search.constant === 'not exported') {
       return {
         ok: false,
         problem: `${symbol} in ${path} is a constant that is not exported: only an exported one can be named`,
+      };
+    }
+    if (search.constant === 'exported in another way') {
+      return {
+        ok: false,
+        problem: `${symbol} in ${path} is a constant exported in a way that cannot be read yet: use "export const", "export { ${symbol} }" or "export default ${symbol}"`,
       };
     }
     const line = errorLine(program);
