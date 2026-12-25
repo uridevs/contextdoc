@@ -103,6 +103,9 @@ const sameInTypes: [row: string, pairs: Pair[]][] = [
     ['interface f { get: 1\nx(): 2 }', 'interface f { get: 1; x(): 2 }'],
     ['interface f { a /* c */ (): 1 }', 'interface f { a(): 1 }'],
     ['type f = A /* c */ <B>;', 'type f = A<B>;'],
+    ['const f = a\n  .b<T>();', 'const f = a.b<T>();'],
+    // The grammar calls the whole declaration "module", like the word after which a line break counts.
+    ['module A {}\nb();', 'module A {} b();'],
   ]],
   ['the separators of an interface or an object type', [
     ['interface f { a: 1; b(): 2; }', 'interface f { a: 1, b(): 2 }'],
