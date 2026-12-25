@@ -966,6 +966,162 @@ describe('ctxdoc show', () => {
   });
 });
 
+describe('ctxdoc show --file', () => {
+  const linkIds: Partial<CliEnvironment> = { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, 9]) } };
+  const bulk = 'Five or more copies of one title get 10% off that title.';
+
+  beforeEach(async () => {
+    await initWithCapability();
+    await run(bulkRule);
+    await mkdir(join(workspace, 'src'));
+    await mkdir(join(workspace, 'test'));
+    await writeFile(join(workspace, 'src', 'pricing.ts'), 'export const BULK_QUANTITY = 5;\nexport function priceOrder() {}\n');
+    await writeFile(join(workspace, 'src', 'money.ts'), 'export function percentOf() {}\n');
+    await writeFile(join(workspace, 'test', 'pricing.test.ts'), "it('takes 10% off', () => {});\n");
+    const targets = ['src/pricing.ts#BULK_QUANTITY', 'src/money.ts#percentOf', 'src/pricing.ts'];
+    const tests = ['--test', 'asserts-real:test/pricing.test.ts#takes 10% off'];
+    expect((await run(['link', 'clm-00000002', ...targets, ...tests], { replace: linkIds })).code).toBe(0);
+  });
+
+  it('prints the claims that depend on a file, under their capability, with the pieces of that file', async () => {
+    expect(await run(['show', '--file', 'src/pricing.ts'])).toEqual({
+      code: 0,
+      stdout: [
+        'order-pricing: Order pricing',
+        `- clm-00000002 [inferred] rule, both: ${bulk}`,
+        '  - Code (whole piece): src/pricing.ts#BULK_QUANTITY',
+        '  - Code (whole file): src/pricing.ts',
+        '1 claim depends on src/pricing.ts.',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+  });
+
+  it('prints the rules tied to the tests of a file', async () => {
+    expect((await run(['show', '--file', 'test/pricing.test.ts'])).stdout).toBe(
+      [
+        'order-pricing: Order pricing',
+        `- clm-00000002 [inferred] rule, both: ${bulk}`,
+        '  - Test (asserts-real): test/pricing.test.ts#takes 10% off',
+        '1 claim depends on test/pricing.test.ts.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('counts the claims of every capability', async () => {
+    const otherIds: Partial<CliEnvironment> = { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, prefix === 'clm' ? 7 : 8]) } };
+    await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.']);
+    await run(['claim', 'add', 'billing', ...bulkRule.slice(3)], { replace: otherIds });
+    const lastIds: Partial<CliEnvironment> = { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, 10]) } };
+    expect((await run(['link', 'clm-00000007', 'src/pricing.ts#priceOrder', '--signature'], { replace: lastIds })).code).toBe(0);
+
+    expect((await run(['show', '--file', 'src/pricing.ts'])).stdout).toBe(
+      [
+        'billing: Billing',
+        `- clm-00000007 [inferred] rule, both: ${bulk}`,
+        '  - Code (signature): src/pricing.ts#priceOrder',
+        'order-pricing: Order pricing',
+        `- clm-00000002 [inferred] rule, both: ${bulk}`,
+        '  - Code (whole piece): src/pricing.ts#BULK_QUANTITY',
+        '  - Code (whole file): src/pricing.ts',
+        '2 claims depend on src/pricing.ts.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it.each([
+    ['code', 'src/other.ts', 'export {};\n'],
+    ['code that cannot be parsed', 'src/broken.ts', 'export function (\n'],
+    ['a file in another language', 'notes.md', '# Notes\n'],
+  ])('says that no claim depends on %s, with exit code 0', async (_, path, text) => {
+    await writeFile(join(workspace, path), text);
+
+    expect(await run(['show', '--file', path])).toEqual({ code: 0, stdout: `No claim depends on ${path}.\n`, stderr: '' });
+    expect(await run(['show', '--file', path, '--json'])).toEqual({ code: 0, stdout: '[]\n', stderr: '' });
+  });
+
+  it('prints JSON with --json: the capabilities as show prints them, with only those claims and pieces', async () => {
+    const [shown] = JSON.parse((await run(['show', '--file', 'src/pricing.ts', '--json'])).stdout) as [
+      { claims: [{ anchors: { target: string }[] }] },
+    ];
+    expect(shown).toMatchObject({ id: 'order-pricing', title: 'Order pricing', claims: [{ id: 'clm-00000002', text: bulk }] });
+    expect(shown.claims[0].anchors.map(({ target }) => target)).toEqual(['src/pricing.ts#BULK_QUANTITY', 'src/pricing.ts']);
+    expect(shown.claims[0]).not.toHaveProperty('tests');
+  });
+
+  it('reads the path from the root of the repository, wherever it is run', async () => {
+    const result = await run(['show', '--file', 'src/pricing.ts'], { cwd: join(workspace, 'src') });
+    expect(result.stdout).toContain('1 claim depends on src/pricing.ts.\n');
+  });
+
+  it('refuses with the words of link a path that is not a file of the repository, and gives the path', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'contextdoc-outside-'));
+    try {
+      await writeFile(join(outside, 'secret.ts'), 'export function secret() {}\n');
+      await symlink(outside, join(workspace, 'src', 'linked'), 'junction');
+      await symlink(join(workspace, 'src', 'none'), join(workspace, 'src', 'broken'), 'junction');
+      const before = await everyFile();
+      const paths: [path: string, problem: string][] = [
+        ['src/gone.ts', 'there is no file src/gone.ts in the repository (write its path from the root, with the same capital letters)'],
+        ['src/Pricing.ts', 'there is no file src/Pricing.ts in the repository (write its path from the root, with the same capital letters)'],
+        ['./src/pricing.ts', 'there is no file ./src/pricing.ts in the repository (write its path from the root, with the same capital letters)'],
+        ['src', 'there is no file src in the repository (write its path from the root, with the same capital letters)'],
+        ['src/pricing.ts/more.ts', 'there is no file src/pricing.ts/more.ts in the repository (write its path from the root, with the same capital letters)'],
+        ['src/linked/secret.ts', 'src/linked/secret.ts leads outside the repository through a symbolic link'],
+        ['src/broken/code.ts', 'src/broken/code.ts leads nowhere: a symbolic link on the way is broken or goes round in a loop'],
+        ['../secret.ts', '../secret.ts: must be relative to the repository root and use forward slashes'],
+        ['/secret.ts', '/secret.ts: must be relative to the repository root and use forward slashes'],
+      ];
+      for (const [path, problem] of paths) {
+        expect(await run(['show', '--file', path]), path).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: ${problem}\n` });
+        expect((await run(['link', 'clm-00000002', path])).stderr, path).toBe(`ctxdoc: clm-00000002 was not linked\n  ${problem}\n`);
+      }
+      expect(await everyFile()).toEqual(before);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('finds the claims tied to a file by the path of a symbolic link to it', async () => {
+    await symlink(join(workspace, 'src'), join(workspace, 'code'), 'junction');
+
+    const result = await run(['show', '--file', 'code/money.ts']);
+    expect(result.stdout).toContain('  - Code (whole piece): src/money.ts#percentOf\n1 claim depends on code/money.ts.\n');
+  });
+
+  it('writes nothing', async () => {
+    const before = await everyFile();
+    for (const path of ['src/pricing.ts', 'test/pricing.test.ts', 'src/gone.ts']) await run(['show', '--file', path]);
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('exits 2 for a store that cannot be read, and gives no part of the answer', async () => {
+    await writeFile(store('capabilities', 'returns.yaml'), 'contextdoc: 1\n');
+    const result = await run(['show', '--file', 'src/pricing.ts']);
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/^ctxdoc: capabilities\/returns\.yaml cannot be read\n/);
+  });
+
+  it('says that the repository cannot be read, and not that ContextDoc has a bug', async () => {
+    const result = await run(['show', '--file', 'src/pricing.ts'], { git: { root: join(workspace, 'gone') } });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/^ctxdoc: ENOENT: [^\n]*gone'\n$/);
+  });
+
+  it('takes a capability or a file, and not both', async () => {
+    expect(await run(['show', 'order-pricing', '--file', 'src/pricing.ts'])).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: give a capability or --file <path>, not both\n',
+    });
+  });
+});
+
 describe('ctxdoc render', () => {
   it('writes the two views of every capability, or of one', async () => {
     await initWithCapability();
@@ -1049,7 +1205,7 @@ describe('something in capabilities/ that looks like a capability and is not rea
     stdout: '',
     stderr: `ctxdoc: the store cannot be read: part of capabilities/ would be left out\n  ${problem}\n`,
   });
-  const reading = [['check'], ['lint'], ['lint', '--json'], ['show'], ['show', '--json'], ['show', 'order-pricing'], ['render'], ['render', 'order-pricing']];
+  const reading = [['check'], ['lint'], ['lint', '--json'], ['show'], ['show', '--json'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'], ['render'], ['render', 'order-pricing']];
   const addAgain = ['capability', 'add', 'order-pricing', '--title', 'T', '--summary', 'S.'];
   const writing = [bulkRule, addAgain, ['link', 'clm-00000002', 'src/pricing.ts#priceOrder']];
 

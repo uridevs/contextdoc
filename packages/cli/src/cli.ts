@@ -9,6 +9,7 @@ import {
   assertCapabilityId,
   assertClaimId,
   checkClaims,
+  claimsOfFile,
   documentPath,
   initStore,
   linkClaim,
@@ -33,6 +34,7 @@ import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, shownPath } from './locate-store.js';
 import { openDirectory, reportingIo } from './open-directory.js';
+import { openRepository } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h).
@@ -224,11 +226,32 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, or print one with its claims')
+    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file')
     .argument('[capability]', 'the capability id')
+    .option(
+      '--file <path>',
+      'only the claims tied to that file, to the code or to the tests in it: src/cart.ts (path from the repository root). Does not say whether it changed: that is check',
+    )
     .option('--json', 'print JSON')
-    .action(async (capabilityId: string | undefined, options: { json?: boolean }) => {
+    .action(async (capabilityId: string | undefined, options: { file?: string; json?: boolean }) => {
+      if (capabilityId !== undefined && options.file !== undefined) {
+        throw new CommandError('give a capability or --file <path>, not both');
+      }
       const store = await openStore();
+      if (options.file !== undefined) {
+        const capabilities = await claimsOfFile({ store, files: openRepository(await environment.git.root()) }, options.file);
+        if (options.json === true) {
+          out(JSON.stringify(capabilities, null, 2));
+          return;
+        }
+        capabilities.forEach(({ id, title, claims }) => {
+          out(`${id}: ${title}`);
+          claims.flatMap(claimLines).forEach(out);
+        });
+        const count = capabilities.reduce((sum, { claims }) => sum + claims.length, 0);
+        out(`${count === 0 ? 'No claim depends' : count === 1 ? '1 claim depends' : `${String(count)} claims depend`} on ${options.file}.`);
+        return;
+      }
       if (capabilityId !== undefined) {
         const shown = await readCapability(store, capabilityId);
         if (options.json === true) {
@@ -243,15 +266,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out('Claims: none');
         } else {
           out('Claims:');
-          for (const item of shown.claims) {
-            out(`- ${item.id} [${item.status}] ${item.kind}, ${item.audience}: ${item.text}`);
-            item.anchors.forEach(({ target, mode }) => {
-              out(`  - Code (${modeNames[mode]}): ${target}`);
-            });
-            item.tests?.forEach(({ target, strength }) => {
-              out(`  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`);
-            });
-          }
+          shown.claims.flatMap(claimLines).forEach(out);
         }
         return;
       }
@@ -315,6 +330,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     );
     return BUG;
   }
+}
+
+/** A claim as show prints it, with the code and the tests it is tied to. */
+function claimLines({ id, status, kind, audience, text, anchors, tests = [] }: Claim): string[] {
+  return [
+    `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
+    ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
+    ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
+  ];
 }
 
 /** What a person has to know of a signature: a change that it does not see, or that it sees them all. */

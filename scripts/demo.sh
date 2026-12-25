@@ -40,3 +40,4 @@ node "$ctxdoc" claim add order-pricing --kind rule --audience both \
 node "$ctxdoc" render
 node "$ctxdoc" lint
 node "$ctxdoc" show order-pricing
+node "$ctxdoc" show --file src/pricing.ts

@@ -90,7 +90,7 @@
   "updated": "2026-12-25",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since, and read them back as documents.",
+    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since, ask which ones depend on a file, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -132,6 +132,10 @@
         {
           "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
           "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc show --file` answers which claims depend on a file before someone touches it: each one with its capability and the code or the tests of that file it is tied to.",
+          "try": "node packages/cli/dist/bin.js show --help"
         },
         {
           "text": "A sample store for the sample app, written by the commands and compared byte for byte on every pull request.",
@@ -348,7 +352,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces, preguntar cuáles dependen de un fichero y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -390,6 +394,10 @@
         {
           "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
           "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc show --file` responde qué afirmaciones dependen de un fichero antes de que alguien lo toque: cada una con su capacidad y con el código o los tests de ese fichero a los que está atada.",
+          "try": "node packages/cli/dist/bin.js show --help"
         },
         {
           "text": "Un almacén de ejemplo para la aplicación de ejemplo, escrito por los comandos y comparado byte a byte en cada pull request.",
