@@ -226,10 +226,30 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has one delta operation in this milestone: add', () => {
+  it('has two delta operations: add and link', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: Invalid input: expected "add"',
+      'delta[0].op: must be add or link',
     ]);
+  });
+
+  describe('a link operation', () => {
+    const link = { op: 'link', claim: rule.id, anchors: [anchor], recordedAt: '2026-12-17T10:00:00Z' };
+    const problemsOfLink = (change: object): string[] =>
+      problemsOf('changeRecord', { ...changeRecord, delta: [{ ...link, ...change }] });
+
+    it('names the claim, its new anchors and when they were recorded', () => {
+      expect(problemsOfLink({})).toEqual([]);
+      expect(problemsOfLink({ claim: 'R1' })).toEqual([
+        'delta[0].claim: must be clm- and 8 characters of lowercase Crockford base32',
+      ]);
+      expect(problemsOfLink({ recordedAt: '2026-12-17' })).toEqual([
+        'delta[0].recordedAt: must be an ISO 8601 time in UTC with seconds, like 2026-12-17T10:00:00Z',
+      ]);
+    });
+
+    it('needs at least one anchor', () => {
+      expect(problemsOfLink({ anchors: [] })).toEqual(['delta[0].anchors: must have at least one anchor']);
+    });
   });
 
   it('lists every problem of a document', () => {

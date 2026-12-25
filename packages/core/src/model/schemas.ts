@@ -46,7 +46,7 @@ const repositoryPathMessage = 'must be relative to the repository root and use f
 const repositoryPath = z.string().refine(isRepositoryPath, repositoryPathMessage);
 
 // "<path>#<name>": only the path part follows the path rules; a test name may hold slashes.
-const repositoryTarget = z
+export const repositoryTarget = z
   .string()
   .refine((target) => isRepositoryPath(target.split('#', 1)[0] ?? ''), repositoryPathMessage);
 
@@ -135,11 +135,22 @@ export const capability = z.strictObject({
   claims: z.array(claim),
 });
 
-// Milestone 1 has one delta operation. Milestone 3 adds the others.
-export const deltaOp = z.strictObject({
+const addOp = z.strictObject({
   op: z.literal('add'),
   claim,
 });
+
+// The anchors a claim gained. When it happened is here because the record itself has no time:
+// an add keeps its own in the provenance of its claim.
+const linkOp = z.strictObject({
+  op: z.literal('link'),
+  claim: claimId,
+  anchors: z.array(anchor).min(1, 'must have at least one anchor'),
+  recordedAt: timestamp,
+});
+
+// Milestone 3 adds the other delta operations.
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp], { error: 'must be add or link' });
 
 export const changeRecord = z.strictObject({
   contextdoc: formatVersion,
