@@ -397,16 +397,14 @@ function parseTest(value: string): TestToLink {
   return { target: value.slice(colon + 1), strength };
 }
 
-// The person is the actor: CONTEXTDOC_ACTOR_NAME and CONTEXTDOC_ACTOR_EMAIL when set, else git config.
+// The person is the actor: CONTEXTDOC_ACTOR_NAME when set, else the name in git config. Nothing else is asked.
 async function currentActor(environment: CliEnvironment): Promise<Actor> {
   const name =
     nonEmpty(environment.env['CONTEXTDOC_ACTOR_NAME']) ?? nonEmpty(await environment.git.config('user.name'));
   if (name === undefined) {
     throw new CommandError('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME');
   }
-  const email =
-    nonEmpty(environment.env['CONTEXTDOC_ACTOR_EMAIL']) ?? nonEmpty(await environment.git.config('user.email'));
-  return email === undefined ? { type: 'human', name } : { type: 'human', name, email };
+  return { type: 'human', name };
 }
 
 function claimCounts(summary: CapabilitySummary): string {

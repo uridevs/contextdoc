@@ -30,7 +30,7 @@ function counterIds(): IdSource {
   };
 }
 
-const ada = { type: 'human', name: 'Ada Lovelace', email: 'ada@example.com' } as const;
+const ada = { type: 'human', name: 'Ada Lovelace' } as const;
 const atCommit = '0123456789abcdef0123456789abcdef01234567';
 
 async function newStore(): Promise<Store> {

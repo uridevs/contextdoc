@@ -35,7 +35,7 @@ interface RunOptions {
   replace?: Partial<CliEnvironment>;
 }
 
-const defaultGit = { 'user.name': 'Ada Lovelace', 'user.email': 'ada@example.com', head: atCommit };
+const defaultGit = { 'user.name': 'Ada Lovelace', head: atCommit };
 
 async function run(args: string[], options: RunOptions = {}): Promise<Run> {
   let stdout = '';
@@ -43,7 +43,8 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
   let counter = 0;
   const git: Partial<Record<string, string>> & { head: string; root?: string } = { ...defaultGit, ...options.git };
   const gitReader: GitReader = {
-    config: (key) => Promise.resolve(git[key]),
+    // The name is all that is asked of the settings of git.
+    config: (key) => (key === 'user.name' ? Promise.resolve(git[key]) : Promise.reject(new Error(`asked for ${key}`))),
     head: () => Promise.resolve(git.head),
     root: () => Promise.resolve(git.root ?? workspace),
   };
@@ -266,7 +267,6 @@ describe('ctxdoc claim add', () => {
         '      recordedBy:',
         '        type: human',
         '        name: Ada Lovelace',
-        '        email: ada@example.com',
         '      recordedAt: 2026-12-17T10:00:00Z',
         '      changeId: chg-00000001',
         `      atCommit: ${atCommit}`,
@@ -345,21 +345,15 @@ describe('ctxdoc claim add', () => {
     });
   });
 
-  it('takes the actor from CONTEXTDOC_ACTOR_NAME and CONTEXTDOC_ACTOR_EMAIL when they are set', async () => {
+  it('takes the name of the author from CONTEXTDOC_ACTOR_NAME when it is set, whatever git has', async () => {
     await initWithCapability();
-    await run(bulkRule, { env: { CONTEXTDOC_ACTOR_NAME: 'Grace Hopper', CONTEXTDOC_ACTOR_EMAIL: 'grace@example.com' } });
+    const git = { 'user.name': 'ada@example.com' };
+    const result = await run(bulkRule, { env: { CONTEXTDOC_ACTOR_NAME: 'Grace Hopper' }, git });
 
+    expect(result).toMatchObject({ code: 0, stderr: '' });
     expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toContain(
-      '        name: Grace Hopper\n        email: grace@example.com\n',
+      '        name: Grace Hopper\n      recordedAt:',
     );
-  });
-
-  it('records an actor without an email when git has none', async () => {
-    await initWithCapability();
-    await run(bulkRule, { git: { 'user.email': undefined } });
-    const capability = await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8');
-
-    expect(capability).toContain('        name: Ada Lovelace\n      recordedAt:');
   });
 
   it('exits 2 when there is no actor name', async () => {
@@ -393,7 +387,7 @@ describe('ctxdoc link', () => {
   const linkIds: Partial<CliEnvironment> = { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, 9]) } };
 
   it('ties a claim to its code, and show prints each piece of code under the claim', async () => {
-    const pedro = { CONTEXTDOC_ACTOR_NAME: 'Pedro Example', CONTEXTDOC_ACTOR_EMAIL: 'pedro@example.com' };
+    const pedro = { CONTEXTDOC_ACTOR_NAME: 'Pedro Example' };
     const result = await run(['link', 'clm-00000002', priceTarget, quantityTarget], { env: pedro, replace: linkIds });
 
     expect(result).toEqual({
@@ -412,7 +406,7 @@ describe('ctxdoc link', () => {
       ].join('\n'),
     );
     const change = await readFile(store('changes', '2026-12-17-chg-00000009.yaml'), 'utf8');
-    expect(change).toContain('actor:\n  type: human\n  name: Pedro Example\n  email: pedro@example.com\n');
+    expect(change).toContain('actor:\n  type: human\n  name: Pedro Example\nintent: ');
     expect(change).toContain(`  - op: link\n    claim: clm-00000002\n    anchors:\n      - target: ${priceTarget}\n`);
     expect(change).toContain('    recordedAt: 2026-12-17T10:00:00Z\n');
     expect((await run(['lint'])).code).toBe(0);
