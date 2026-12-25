@@ -31,8 +31,8 @@ The unit of documentation is the **capability**: a stable thing the product does
          +---------------------+---------------------+
         /            |                  |             \
    Anchoring       Store             Sources       AgentRuntime
-  (tree-sitter)  (directory,     (git, PRs, tickets,  (drafter and judge:
-                  Confluence)     wiki; read-only)     the only model use)
+  (a reader for  (directory,     (git, PRs, tickets,  (drafter and judge:
+  each language)  Confluence)     wiki; read-only)     the only model use)
 ```
 
 The core never calls a model and never touches disk or network. Everything else is an adapter.
@@ -45,7 +45,7 @@ A package is created when the milestone or epic of the [roadmap](#roadmap) that 
 |---|---|---|
 | `core` | Schemas, routing, `check`, policy, provenance and the generated views | Milestone 1, epics 01 to 08 |
 | `store-fs` | Directory store | Milestone 1, epic 02, milestone 7 |
-| `anchors-treesitter` | Anchoring to code and tests for TypeScript, TSX and JavaScript | Epics 01, 03 and 06 |
+| `anchors` | Anchoring to code and tests, with one reader for each language ([ADR-0023](adr/0023-one-reader-for-each-language.md)). There is one, for TypeScript, TSX and JavaScript, on the TypeScript compiler | Epics 01, 03 and 06 |
 | `cli` | Commands and git hooks. Published as `contextdoc`, command `ctxdoc` | Milestone 1, epics 01 to 09, milestone 7 |
 | `mcp` and the skill | MCP server with three tools, and the skill that explains them | Epics 05, 06 and 08 |
 | `derive` | Derived layer, bootstrapping with `map`, importers | Milestone 5 |
@@ -180,7 +180,7 @@ Nine epics, in this order. Version 0.1 is published on npm in the last one.
 
 | Epic | Delivers | Demo |
 |---|---|---|
-| 01. See which claims have code that changed | tree-sitter anchoring to code and tests, `link`, `check`, the claims that depend on a file, mutation bench | Break a function and see which claims have to be looked at again, because their code changed |
+| 01. See which claims have code that changed | Anchoring to code and tests, `link`, `check`, the claims that depend on a file, mutation bench | Break a function and see which claims have to be looked at again, because their code changed |
 | 02. Confirm, correct or retire a claim | The `in-doubt` status, tests as evidence, the list of people who can resolve a claim, `trace` | Change the code of a rule, see the claim fall into doubt, correct it and trace its history |
 | 03. Explain every change | Change records with a ticket, without one, or stating that nothing changes for the user; routing; a check for changes that nobody explained, also on pull requests | A pull request with an unexplained change fails, and passes once it is explained |
 | 04. Read the manuals | Two pages that open in any browser, offline: one for the team, with reasons, sources, history and what is pending; one for users, with only how the product works | Open both, and find no reason, name or ticket in the one for users |

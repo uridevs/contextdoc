@@ -1,13 +1,13 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { createTreeSitterAnchoring } from '@contextdoc/anchors-treesitter';
+import { createAnchoring } from '@contextdoc/anchors';
 import { encodeId } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
 
 // The real one, unless a test puts another in its place.
-vi.mock(import('@contextdoc/anchors-treesitter'), { spy: true });
+vi.mock(import('@contextdoc/anchors'), { spy: true });
 
 const atCommit = '0123456789abcdef0123456789abcdef01234567';
 
@@ -522,25 +522,30 @@ describe('ctxdoc link', () => {
     expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toBe(before);
   });
 
+  // The reader before this one refused the first, and lost the function of the second.
   it.each([
-    ['a bare & in the markup', 'export const Tag = () => <p>R&D</p>;\n', 1, '; between tags and in attributes, write & as &amp;'],
-    [
-      'a function that the parser loses',
-      'export interface Tag { a: string }\nexport function Tag() { return <p>&nbsp</p>; }\n',
-      2,
-      '',
-    ],
-  ])('refuses code that cannot be read, for %s, and writes nothing', async (_, code, line, advice) => {
-    await writeFile(join(workspace, 'src', 'tag.tsx'), code);
-    const before = await everyFile();
-    const result = await run(['link', 'clm-00000002', priceTarget, 'src/tag.tsx#Tag'], { replace: linkIds });
+    ['a bare & in the markup', 'export const Tag = () => <p>R&D</p>;\n', 'R&D'],
+    ['a type with its name before', 'export interface Tag { a: string }\nexport function Tag() { return <p>&nbsp</p>; }\n', 'nbsp'],
+  ])('ties to a function with %s, and check tells when it changes', async (_, before, text) => {
+    const file = join(workspace, 'src', 'tag.tsx');
+    await writeFile(file, before);
+    expect((await run(['link', 'clm-00000002', 'src/tag.tsx#Tag'], { replace: linkIds })).code).toBe(0);
+    expect((await run(['check'])).code).toBe(0);
+    await writeFile(file, before.replace(text, 'other'));
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('Code: src/tag.tsx#Tag: has changed since it was linked');
+  });
 
-    expect(result).toEqual({
+  it('refuses code with a syntax error anywhere in its file, and writes nothing', async () => {
+    await writeFile(join(workspace, 'src', 'tag.tsx'), 'export const Tag = () => <p>a</p>;\nconst other = <p>b</i>;\n');
+    const before = await everyFile();
+    expect(await run(['link', 'clm-00000002', priceTarget, 'src/tag.tsx#Tag'], { replace: linkIds })).toEqual({
       code: 2,
       stdout: '',
       stderr:
         'ctxdoc: clm-00000002 was not linked\n' +
-        `  Tag in src/tag.tsx cannot be read: line ${String(line)} has a syntax error, or valid code that this version does not know${advice}\n`,
+        "  Tag in src/tag.tsx cannot be read: line 2: Expected corresponding JSX closing tag for 'p'.\n",
     });
     expect(await everyFile()).toEqual(before);
   });
@@ -743,8 +748,9 @@ describe('ctxdoc link, check and show, with a part of the code', () => {
     [['src/pricing.ts', '--signature'], 'src/pricing.ts: a whole file has no signature: name something in it, for example src/pricing.ts#priceOrder'],
     [['src/data.json'], 'src/data.json is not TypeScript, TSX or JavaScript'],
     [['src/View.vue'], 'src/View.vue is not TypeScript, TSX or JavaScript'],
-    [['src/broken.ts'], 'src/broken.ts cannot be read: line 2 has a syntax error, or valid code that this version does not know'],
-    [['src/broken.ts#b', '--signature'], 'b in src/broken.ts cannot be read: line 2 has a syntax error, or valid code that this version does not know'],
+    [['src/broken.ts'], 'src/broken.ts cannot be read: line 2: Expression expected.'],
+    // The error is in another function: all of the file is refused.
+    [['src/broken.ts#a', '--signature'], 'a in src/broken.ts cannot be read: line 2: Expression expected.'],
   ])('refuses %j, and writes nothing', async (args, problem) => {
     await writeFile(code('data.json'), '{}');
     await writeFile(code('View.vue'), '<template />');
@@ -889,11 +895,33 @@ describe('ctxdoc check', () => {
     expect(result.stdout).toContain('2 of 3 claims to review.\n');
   });
 
+  it('names the claims of a file with a syntax error, with its line, and no other', async () => {
+    await writeFile(code('pricing.ts'), `${pricing}\nexport function free() { return ; ) }\n`);
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toMatch(/ {2}Code: src\/pricing\.ts#BULK_QUANTITY: BULK_QUANTITY in src\/pricing\.ts cannot be read: line \d+: /);
+    expect(result.stdout).not.toContain('src/notice.ts');
+    expect(result.stdout).toContain('2 of 3 claims to review.\n');
+  });
+
+  it('says of a value made with rules that this version does not have that it cannot be compared, and not that it changed', async () => {
+    const store = join(workspace, '.contextdoc', 'capabilities', 'order-pricing.yaml');
+    const written = await readFile(store, 'utf8');
+    await writeFile(store, written.replaceAll('fingerprint: ts1:', 'fingerprint: ts9:'));
+    const result = await run(['check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(
+      '  Code: src/pricing.ts#BULK_QUANTITY: cannot be compared with how it was linked: it was made with rules (ts9) that this version does not have. ContextDoc may have to be updated\n',
+    );
+    expect(result.stdout).not.toContain('has changed');
+    expect(result.stdout).not.toContain('Nothing to review');
+  });
+
   it('names the claims whose file cannot be read, and still checks the others', async () => {
     // Taking the permission away does nothing on Windows or for root, so the system error is made here.
     const denied = Object.assign(new Error("EACCES: permission denied, open 'notice.ts'"), { code: 'EACCES', syscall: 'open' });
-    vi.mocked(createTreeSitterAnchoring).mockImplementationOnce((root) => {
-      const real = createTreeSitterAnchoring(root);
+    vi.mocked(createAnchoring).mockImplementationOnce((root) => {
+      const real = createAnchoring(root);
       return { ...real, resolve: (target, rules) => (target.path === 'src/notice.ts' ? Promise.reject(denied) : real.resolve(target, rules)) };
     });
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));

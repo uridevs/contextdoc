@@ -130,6 +130,10 @@
           "try": "docs/adr/0021-a-test-as-a-target.md"
         },
         {
+          "text": "The code is read with the TypeScript compiler. A file with a syntax error is refused with its line, and never read by halves. When a claim was tied with other rules than the ones of this version, `ctxdoc check` says that it cannot be compared, and not that the code changed.",
+          "try": "docs/adr/0023-one-reader-for-each-language.md"
+        },
+        {
           "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
           "try": "node packages/cli/dist/bin.js check --help"
         },
@@ -439,6 +443,10 @@
         {
           "text": "`ctxdoc link --test` ata una regla o un caso límite a un test, por su título. La persona dice cuánto prueba el test: nada, solo que el código se ejecuta, resultados comprobados con piezas simuladas o resultados reales. La herramienta lee el test y no lo ejecuta.",
           "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "El código se lee con el compilador de TypeScript. Un fichero con un error de sintaxis se rechaza indicando su línea, y nunca se lee a medias. Cuando una afirmación se ató con otras reglas que las de esta versión, `ctxdoc check` dice que no se puede comparar, y no que el código ha cambiado.",
+          "try": "docs/adr/0023-one-reader-for-each-language.md"
         },
         {
           "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",

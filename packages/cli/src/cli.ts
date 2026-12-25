@@ -1,5 +1,5 @@
 import { basename, resolve } from 'node:path';
-import { createTreeSitterAnchoring } from '@contextdoc/anchors-treesitter';
+import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
   InvalidStoreIdError,
@@ -370,7 +370,7 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
 function openCode(root: string): Anchoring {
-  const anchoring = createTreeSitterAnchoring(root);
+  const anchoring = createAnchoring(root);
   return {
     resolve: (target, rules) => reportingIo(anchoring.resolve(target, rules)),
     resolveSignature: (target, rules) => reportingIo(anchoring.resolveSignature(target, rules)),
