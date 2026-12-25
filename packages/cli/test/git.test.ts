@@ -42,11 +42,12 @@ function withPath(folder: string, extra: Record<string, string>): Record<string,
 async function run(
   args: string[],
   env: Record<string, string | undefined> = environmentWith(author),
+  cwd = workspace,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = '';
   let stderr = '';
   const code = await runCli(args, {
-    ...systemEnvironment(workspace, env),
+    ...systemEnvironment(cwd, env),
     stdout: (text) => {
       stdout += text;
     },
@@ -201,5 +202,35 @@ describe('ctxdoc claim add, when git can be read', () => {
       refused('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME'),
     );
     expect(await readdir(join(workspace, '.contextdoc'))).not.toContain('changes');
+  });
+});
+
+describe('ctxdoc link', () => {
+  const code = 'export function invoice(): number {\n  return 1;\n}\n';
+  const link = (id: string): string[] => ['link', id, 'src/invoice.ts#invoice'];
+
+  it('refuses an invalid claim id before it asks git for anything', async () => {
+    expect(await run(link('R1'), environmentWith({}))).toEqual(
+      refused('R1 is not a claim id\n  must be clm- and 8 characters of lowercase Crockford base32'),
+    );
+  });
+
+  it('says that the folder is not in a git repository', async () => {
+    expect(await run(link('clm-00000001'))).toEqual(
+      refused(
+        'cannot read the root of the repository: this folder is not in a git repository. ' +
+          'Run ctxdoc inside one that has at least one commit',
+      ),
+    );
+  });
+
+  it('finds the code from the root of the real repository, from a folder inside it', async () => {
+    git('init', '--quiet');
+    git('-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'Start');
+    await mkdir(join(workspace, 'src'));
+    await writeFile(join(workspace, 'src', 'invoice.ts'), code);
+    const id = /clm-[0-9a-z]{8}/.exec((await run(addRule)).stdout)?.[0] ?? '';
+
+    expect(await run(link(id), environmentWith(author), join(workspace, 'src'))).toMatchObject({ code: 0, stderr: '' });
   });
 });

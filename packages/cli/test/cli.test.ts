@@ -37,10 +37,11 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
   let stdout = '';
   let stderr = '';
   let counter = 0;
-  const git: Partial<Record<string, string>> & { head: string } = { ...defaultGit, ...options.git };
+  const git: Partial<Record<string, string>> & { head: string; root?: string } = { ...defaultGit, ...options.git };
   const gitReader: GitReader = {
     config: (key) => Promise.resolve(git[key]),
     head: () => Promise.resolve(git.head),
+    root: () => Promise.resolve(git.root ?? workspace),
   };
   const environment: CliEnvironment = {
     cwd: options.cwd ?? workspace,
@@ -360,6 +361,82 @@ describe('ctxdoc claim add', () => {
       stderr: 'ctxdoc: no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME\n',
     });
     expect(await readdir(store())).not.toContain('changes');
+  });
+});
+
+describe('ctxdoc link', () => {
+  const priceTarget = 'src/pricing.ts#priceOrder';
+  const quantityTarget = 'src/pricing.ts#BULK_QUANTITY';
+
+  beforeEach(async () => {
+    await initWithCapability();
+    await run(bulkRule);
+    await mkdir(join(workspace, 'src'));
+    await writeFile(
+      join(workspace, 'src', 'pricing.ts'),
+      'export const BULK_QUANTITY = 5;\nexport function priceOrder(): number {\n  return BULK_QUANTITY;\n}\n',
+    );
+  });
+
+  // Ids are counted anew in every run, so the record of the link needs one of its own.
+  const linkIds: Partial<CliEnvironment> = { ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, 9]) } };
+
+  it('ties a claim to its code, and show prints each piece of code under the claim', async () => {
+    const pedro = { CONTEXTDOC_ACTOR_NAME: 'Pedro Example', CONTEXTDOC_ACTOR_EMAIL: 'pedro@example.com' };
+    const result = await run(['link', 'clm-00000002', priceTarget, quantityTarget], { env: pedro, replace: linkIds });
+
+    expect(result).toEqual({
+      code: 0,
+      stdout:
+        'Linked clm-00000002 of capabilities/order-pricing.yaml through changes/2026-12-17-chg-00000009.yaml:\n' +
+        `  ${priceTarget}\n  ${quantityTarget}\n`,
+      stderr: '',
+    });
+    expect((await run(['show', 'order-pricing'])).stdout).toContain(
+      [
+        '- clm-00000002 [inferred] rule, both: Five or more copies of one title get 10% off that title.',
+        `  - Code: ${priceTarget}`,
+        `  - Code: ${quantityTarget}`,
+        '',
+      ].join('\n'),
+    );
+    const change = await readFile(store('changes', '2026-12-17-chg-00000009.yaml'), 'utf8');
+    expect(change).toContain('actor:\n  type: human\n  name: Pedro Example\n  email: pedro@example.com\n');
+    expect(change).toContain(`  - op: link\n    claim: clm-00000002\n    anchors:\n      - target: ${priceTarget}\n`);
+    expect(change).toContain('    recordedAt: 2026-12-17T10:00:00Z\n');
+    expect((await run(['lint'])).code).toBe(0);
+  });
+
+  it('reads the path from the root of the repository, wherever it is run', async () => {
+    const result = await run(['link', 'clm-00000002', priceTarget], { cwd: join(workspace, 'src'), replace: linkIds });
+    expect(result.code).toBe(0);
+  });
+
+  it('refuses a function that does not exist, names it and writes nothing', async () => {
+    const before = await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8');
+    const result = await run(['link', 'clm-00000002', quantityTarget, 'src/pricing.ts#priceBasket'], { replace: linkIds });
+
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr:
+        'ctxdoc: clm-00000002 was not linked\n' +
+        '  src/pricing.ts has no function, class, method, type or exported constant named priceBasket\n',
+    });
+    expect(await readdir(store('changes'))).toEqual(['2026-12-17-chg-00000001.yaml']);
+    expect(await readFile(store('capabilities', 'order-pricing.yaml'), 'utf8')).toBe(before);
+  });
+
+  it('asks for at least one target', async () => {
+    const result = await run(['link', 'clm-00000002']);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("missing required argument 'target'");
+  });
+
+  it('says that the code cannot be read, and not that ContextDoc has a bug', async () => {
+    const result = await run(['link', 'clm-00000002', priceTarget], { git: { root: join(workspace, 'gone') } });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/^ctxdoc: ENOENT: [^\n]*gone'\n$/);
   });
 });
 

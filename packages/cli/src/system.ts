@@ -52,6 +52,13 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       }
       return commit;
     },
+    async root() {
+      try {
+        return await git(['rev-parse', '--show-toplevel']);
+      } catch (error) {
+        throw gitProblem('the root of the repository', error);
+      }
+    },
   };
 }
 

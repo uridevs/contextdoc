@@ -1,13 +1,15 @@
 import type { Clock, IdSource } from '@contextdoc/core';
 
 /**
- * What a git repository can tell the command line: the author and the current commit.
- * When git cannot be read, both reject with a CommandError that says why.
+ * What a git repository can tell the command line: the author, the current commit and its root folder.
+ * When git cannot be read, all reject with a CommandError that says why.
  */
 export interface GitReader {
   /** The value of a key, or undefined when it is not set. */
   config(key: string): Promise<string | undefined>;
   head(): Promise<string>;
+  /** The folder that the paths of the store are relative to. */
+  root(): Promise<string>;
 }
 
 /**

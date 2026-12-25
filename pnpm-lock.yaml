@@ -229,6 +229,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@contextdoc/anchors-treesitter':
+        specifier: workspace:*
+        version: link:../anchors-treesitter
       '@contextdoc/core':
         specifier: workspace:*
         version: link:../core

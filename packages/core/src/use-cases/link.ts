@@ -2,6 +2,7 @@ import { claimId, repositoryTarget, type Actor, type Anchor, type Capability, ty
 import { serializeDocument } from '../model/serialize.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
+import { documentPath } from '../ports/store.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
@@ -24,7 +25,7 @@ export interface LinkClaimInput {
 export async function linkClaim(
   context: LinkContext,
   input: LinkClaimInput,
-): Promise<{ capability: string; changeRecord: ChangeRecord }> {
+): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string }> {
   assertClaimId(input.claim);
   if (input.targets.length === 0) {
     throw new CommandError('a link needs at least one target');
@@ -56,9 +57,11 @@ export async function linkClaim(
     ...capability,
     claims: capability.claims.map((item) => (item === claim ? linked : item)),
   });
-  await context.store.write('change', `${recordedAt.slice(0, 10)}-${changeId}`, changeText);
+  // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
+  const changeName = `${recordedAt.slice(0, 10)}-${changeId}`;
+  await context.store.write('change', changeName, changeText);
   await context.store.write('capability', capability.id, capabilityText);
-  return { capability: capability.id, changeRecord };
+  return { capability: capability.id, changeRecord, changeFile: documentPath('change', changeName) };
 }
 
 export function assertClaimId(id: string): void {

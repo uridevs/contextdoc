@@ -102,7 +102,11 @@ export async function writeSampleStore(storeFolder) {
           return encodeId(prefix, [0, 0, 0, 0, counter]);
         },
       },
-      git: { config: () => Promise.resolve(undefined), head: () => Promise.resolve(sampleAppCommit) },
+      git: {
+        config: () => Promise.resolve(undefined),
+        head: () => Promise.resolve(sampleAppCommit),
+        root: () => Promise.resolve(repository),
+      },
     });
     if (code !== 0) {
       throw new Error(`ctxdoc ${command.join(' ')} exited ${String(code)}: ${stderr}`);

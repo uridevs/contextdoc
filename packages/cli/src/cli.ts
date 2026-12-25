@@ -1,4 +1,5 @@
 import { basename, resolve } from 'node:path';
+import { createTreeSitterAnchoring } from '@contextdoc/anchors-treesitter';
 import {
   CommandError,
   InvalidStoreIdError,
@@ -6,14 +7,17 @@ import {
   addCapability,
   addClaim,
   assertCapabilityId,
+  assertClaimId,
   documentPath,
   initStore,
+  linkClaim,
   lintStore,
   listCapabilities,
   parseDocument,
   readCapability,
   renderStoreViews,
   type Actor,
+  type Anchoring,
   type CapabilitySummary,
   type Claim,
   type SourceRef,
@@ -22,7 +26,7 @@ import {
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, shownPath } from './locate-store.js';
-import { openDirectory } from './open-directory.js';
+import { openDirectory, reportingIo } from './open-directory.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h).
@@ -136,6 +140,30 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     );
 
   program
+    .command('link')
+    .description('tie a claim to the code that fulfils it, through a change record of origin manual')
+    .argument('<claim>', 'the claim id, as show prints it')
+    .argument(
+      '<target...>',
+      'a function, class, method, type or exported constant: src/cart.ts#total, src/cart.ts#Cart.add (path from the repository root)',
+    )
+    .action(async (claimId: string, targets: string[]) => {
+      const store = await openStore();
+      // Before git is read, so that a wrong id is never reported as a problem of git.
+      assertClaimId(claimId);
+      const anchoring = openCode(await environment.git.root());
+      const actor = await currentActor(environment);
+      const { capability: capabilityId, changeFile } = await linkClaim(
+        { store, clock: environment.clock, ids: environment.ids, anchoring },
+        { claim: claimId, targets, actor },
+      );
+      out(`Linked ${claimId} of ${documentPath('capability', capabilityId)} through ${changeFile}:`);
+      targets.forEach((target) => {
+        out(`  ${target}`);
+      });
+    });
+
+  program
     .command('show')
     .description('list the capabilities with their claim counts, or print one with its claims')
     .argument('[capability]', 'the capability id')
@@ -158,6 +186,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out('Claims:');
           for (const item of shown.claims) {
             out(`- ${item.id} [${item.status}] ${item.kind}, ${item.audience}: ${item.text}`);
+            item.anchors.forEach(({ target }) => {
+              out(`  - Code: ${target}`);
+            });
           }
         }
         return;
@@ -222,6 +253,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     );
     return BUG;
   }
+}
+
+/** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
+function openCode(root: string): Anchoring {
+  const anchoring = createTreeSitterAnchoring(root);
+  return { resolve: (target) => reportingIo(anchoring.resolve(target)) };
 }
 
 function collect(value: string, previous: string[]): string[] {
