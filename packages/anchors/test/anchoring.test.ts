@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AnchorResolution } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTreeSitterAnchoring } from '../src/index.js';
+import { createAnchoring } from '../src/index.js';
 import { fingerprintOf, problemOf, repository, resolveIn } from './repository.js';
 
 const sharedCode = `
@@ -75,20 +75,19 @@ const typedKinds: [string, string][] = [
 
 describe('naming a piece of code', () => {
   describe.each([
-    ['src/code.ts', 'typescript', ''],
-    ['src/code.mts', 'typescript', ''],
-    ['src/code.cts', 'typescript', ''],
-    ['src/code.tsx', 'tsx', 'export const View = () => <b>Hi</b>;'],
-    ['src/code.js', 'javascript', 'export const View = () => <b>Hi</b>;'],
-    ['src/code.mjs', 'javascript', ''],
-    ['src/code.cjs', 'javascript', ''],
-    ['src/code.jsx', 'javascript', 'export const View = () => <b>Hi</b>;'],
-  ])('in %s', (path, lang, extra) => {
+    ['src/code.ts', ''],
+    ['src/code.mts', ''],
+    ['src/code.cts', ''],
+    ['src/code.tsx', 'export const View = () => <b>Hi</b>;'],
+    ['src/code.js', 'export const View = () => <b>Hi</b>;'],
+    ['src/code.mjs', ''],
+    ['src/code.cjs', ''],
+    ['src/code.jsx', 'export const View = () => <b>Hi</b>;'],
+  ])('in %s', (path, extra) => {
     it.each(sharedKinds)(`finds %s`, async (_, symbol) => {
       expect(await resolveIn(path, sharedCode + extra, symbol)).toEqual({
         ok: true,
-        fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string,
-        lang,
+        fingerprint: expect.stringMatching(/^ts1:[0-9a-f]{64}$/) as string,
         pieces: [{ kind: expect.any(String) as string, line: expect.any(Number) as number }],
       });
     });
@@ -117,7 +116,7 @@ describe('naming a piece of code', () => {
 
   it('gives every fingerprint the same value each time', async () => {
     // Written down on purpose: a fingerprint is stored, so a change here breaks every store.
-    expect(await fingerprintOf('code.ts', 'export const LIMIT = 5;', 'LIMIT')).toBe('v1:8217fe13229bad160fdf124f8af42f5cff6b769c46418306e0e107c76cd9ec11');
+    expect(await fingerprintOf('code.ts', 'export const LIMIT = 5;', 'LIMIT')).toBe('ts1:fba1b7e62c5815709f0f7ac4227e9d0bf595c9e48602401b38f8f0ddb3ed1069');
   });
 });
 
@@ -147,7 +146,7 @@ describe('refusing what is not there', () => {
   });
 
   it('refuses a file that does not exist', async () => {
-    expect(await createTreeSitterAnchoring(repository).resolve({ path: 'src/none.ts', symbol: 'a' })).toEqual({
+    expect(await createAnchoring(repository).resolve({ path: 'src/none.ts', symbol: 'a' })).toEqual({
       ok: false,
       problem: 'there is no file src/none.ts in the repository (write its path from the root, with the same capital letters)',
     });
@@ -157,7 +156,7 @@ describe('refusing what is not there', () => {
     'refuses a path that only some systems would find: %s',
     async (path) => {
       await resolveIn('src/code.ts', sharedCode, 'plain');
-      expect(await createTreeSitterAnchoring(repository).resolve({ path, symbol: 'plain' })).toEqual({
+      expect(await createAnchoring(repository).resolve({ path, symbol: 'plain' })).toEqual({
         ok: false,
         problem: `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`,
       });
@@ -178,7 +177,7 @@ describe('refusing what is not there', () => {
     });
 
     const plainOf = (path: string, root = repository): Promise<AnchorResolution> =>
-      createTreeSitterAnchoring(root).resolve({ path, symbol: 'plain' });
+      createAnchoring(root).resolve({ path, symbol: 'plain' });
     const refusal = (path: string): AnchorResolution => ({
       ok: false,
       problem: `${path} leads outside the repository through a symbolic link`,
@@ -328,5 +327,82 @@ describe('the fingerprint changes', () => {
     expect(await fingerprintOf('code.ts', 'class C { @Role(2) m() {} n() {} }', 'C.n')).toBe(
       await fingerprintOf('code.ts', 'class C { @Role(1) m() {} n() {} }', 'C.n'),
     );
+  });
+});
+
+/** A folder, a file of another language and two links that cannot be followed. */
+async function placesIn(root: string): Promise<void> {
+  await mkdir(join(root, 'db', 'migrations'), { recursive: true });
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'src', 'a.c'), 'int a(void) { return 1; }\n');
+  await symlink(join(root, 'gone'), join(root, 'src', 'nowhere.ts'), 'junction');
+  await symlink(tmpdir(), join(root, 'src', 'outside.ts'), 'junction');
+}
+
+/** What each of the four questions of the port answers of a path. */
+async function askedInTheFourWays(path: string, rules: string | undefined): Promise<unknown[]> {
+  const anchoring = createAnchoring(repository);
+  return [
+    await anchoring.resolve({ path, symbol: 'a' }, rules),
+    await anchoring.resolveSignature({ path, symbol: 'a' }, rules),
+    await anchoring.resolveFile(path, rules),
+    await anchoring.resolveTest({ path, title: 'a' }, rules),
+  ];
+}
+
+describe('a value made with other rules', () => {
+  const problem = (which: string): string => `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`;
+
+  it.each([
+    ['ts9', 'it was made with rules (ts9) that this version does not have'],
+    ['py1', 'it was made with rules (py1) that this version does not have'],
+    ['', 'it does not say with which rules it was made'],
+  ])('is not compared, and never said to be another: "%s"', async (rules, which) => {
+    // Not valid here, and it can be for the version that has those rules.
+    await resolveIn('src/code.ts', 'export function plain( {', 'plain');
+    const anchoring = createAnchoring(repository);
+    const target = { path: 'src/code.ts', symbol: 'plain' };
+    const refusal = { ok: false, problem: problem(which) };
+    expect(await anchoring.resolve(target, rules)).toEqual(refusal);
+    expect(await anchoring.resolveSignature(target, rules)).toEqual(refusal);
+    expect(await anchoring.resolveFile('src/code.ts', rules)).toEqual(refusal);
+  });
+
+  it('is the same one when its rules are asked for by name', async () => {
+    const newest = await resolveIn('src/code.ts', sharedCode, 'plain');
+    expect(newest).toMatchObject({ ok: true, fingerprint: expect.stringMatching(/^ts1:/) as string });
+    expect(await createAnchoring(repository).resolve({ path: 'src/code.ts', symbol: 'plain' }, 'ts1')).toEqual(newest);
+  });
+
+  // What the target names is for the version that has the rules to say: in it, a folder may be good.
+  describe.each([
+    ['ts9', 'it was made with rules (ts9) that this version does not have'],
+    ['', 'it does not say with which rules it was made'],
+  ])('with the rules "%s", is not compared either', (rules, which) => {
+    it.each([
+      ['when nothing is there', 'db/none'],
+      ['on a folder', 'db/migrations'],
+      ['on a file of another language', 'src/a.c'],
+      ['behind a link that leads nowhere', 'src/nowhere.ts'],
+      ['behind a link that leads outside', 'src/outside.ts'],
+    ])('%s', async (_, path) => {
+      await placesIn(repository);
+      const refusal = { ok: false, problem: problem(which) };
+      expect(await askedInTheFourWays(path, rules)).toEqual([refusal, refusal, refusal, refusal]);
+    });
+  });
+
+  it.each([
+    ['nothing is there', 'db/none', /^there is no file db\/none in the repository/],
+    ['it is a folder', 'db/migrations', /^there is no file db\/migrations in the repository/],
+    ['it is a file of another language', 'src/a.c', /^src\/a\.c is not TypeScript, TSX or JavaScript$/],
+    ['it is behind a link that leads nowhere', 'src/nowhere.ts', /^src\/nowhere\.ts leads nowhere/],
+    ['it is behind a link that leads outside', 'src/outside.ts', /^src\/outside\.ts leads outside the repository/],
+  ])('but with rules that this version has, or none given, it says that %s', async (_, path, words) => {
+    await placesIn(repository);
+    const refusal = { ok: false, problem: expect.stringMatching(words) as string };
+    for (const rules of ['ts1', undefined]) {
+      expect(await askedInTheFourWays(path, rules)).toEqual([refusal, refusal, refusal, refusal]);
+    }
   });
 });

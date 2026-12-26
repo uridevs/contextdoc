@@ -1,6 +1,6 @@
 # ADR-0020: Code that the grammar cannot read is refused, never guessed
 
-- Status: accepted
+- Status: superseded by ADR-0023
 - Date: 2026-12-25
 - Refines: ADR-0004, ADR-0019
 
