@@ -411,3 +411,24 @@ describe('changes/ that cannot be read', () => {
     expect(await stored()).toEqual(before);
   });
 });
+
+it.each(['changes', 'views'])('claim add, link and render save nothing when %s is a file, and say what to do', async (folder) => {
+  for (const args of [['config', 'user.name', 'Ada Example'], ['config', 'user.email', 'ada@example.com'], ['commit', '--quiet', '--allow-empty', '-m', 'Start']]) {
+    execFileSync('git', args, { cwd: workspace });
+  }
+  await rename(at(`.contextdoc/${folder}`), at('moved'));
+  await writeFile(at(`.contextdoc/${folder}`), 'x\n');
+  const before = await stored();
+  for (const args of [
+    ['claim', 'add', 'order-pricing', '--kind', 'rule', '--audience', 'both', '--text', 'A gift card has no discount.', '--source', 'ticket:SHOP-20'],
+    ['link', bulk, `${app}/src/money.ts`],
+    ['render'],
+  ]) {
+    expect(await run(...args), args.join(' ')).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: `ctxdoc: the store cannot be read: ${folder} is not a folder\n  ${folder}: take it out of there, and put the folder back in its place, for example from git\n`,
+    });
+  }
+  expect(await stored()).toEqual(before);
+});

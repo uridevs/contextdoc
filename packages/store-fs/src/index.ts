@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CommandError,
@@ -131,7 +131,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       withLock(
         root,
         async () => {
-          for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseLinkToNoFolder(join(root, folder), folder);
+          for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseFileInItsPlace(join(root, folder), folder);
           return change();
         },
         options,
@@ -202,12 +202,27 @@ export async function refuseLinkToNoFolder(path: string, folder: string): Promis
 /** Refuses a folder that could not be read, with what to do. Not one that is not there, nor another error. */
 async function refuseWhatIsNoFolder(path: string, folder: string, error: unknown): Promise<void> {
   await refuseLinkToNoFolder(path, folder);
-  if (codeOf(error) === 'ENOTDIR') {
-    throw new CommandError(`the store cannot be read: ${folder} is not a folder`, [
-      `${folder}: take it out of there, and put the folder back in its place, for example from git`,
-    ]);
-  }
+  if (codeOf(error) === 'ENOTDIR') throw notAFolder(folder);
   if (isDenied(error)) throw new CommandError(`the store cannot be read: there is no permission to read ${folder}/`, [`${folder}: give that permission back`]);
+}
+
+/** The same before a change, for a folder that it may write in without having read it. One that is not there will be made. */
+async function refuseFileInItsPlace(path: string, folder: string): Promise<void> {
+  await refuseLinkToNoFolder(path, folder);
+  let there;
+  try {
+    there = await stat(path);
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+  if (!there.isDirectory()) throw notAFolder(folder);
+}
+
+function notAFolder(folder: string): CommandError {
+  return new CommandError(`the store cannot be read: ${folder} is not a folder`, [
+    `${folder}: take it out of there, and put the folder back in its place, for example from git`,
+  ]);
 }
 
 async function refuseLeftOut(kind: 'capability' | 'change', path: string, entries: readonly Dirent[]): Promise<void> {

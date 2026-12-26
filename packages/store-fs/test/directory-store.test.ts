@@ -311,6 +311,19 @@ describe('directory store', () => {
     }
   });
 
+  it.each(['capabilities', 'changes', 'views'])('starts no change with a file in the place of a folder: %s', async (folder) => {
+    await writeFile(join(root, folder), 'x\n');
+    let started = false;
+    const refused = expect(createDirectoryStore(root).exclusively(() => Promise.resolve((started = true)))).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({
+      message: `the store cannot be read: ${folder} is not a folder`,
+      problems: [`${folder}: take it out of there, and put the folder back in its place, for example from git`],
+    });
+    expect(started).toBe(false);
+    expect(await readdir(root)).toEqual([folder]);
+  });
+
   // Windows has no such permission, and root needs none.
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each(folders)('says that there is no permission to read a folder, and no path of the computer: %s', async (kind, folder) => {
     await mkdir(join(root, 'elsewhere'));

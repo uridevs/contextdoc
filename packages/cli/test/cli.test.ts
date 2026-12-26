@@ -1669,7 +1669,7 @@ describe('an unexpected error', () => {
     const written = await run(bulkRule);
     expect(written.code).toBe(2);
     expect(written.stdout).toBe('');
-    expect(written.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+    expect(written.stderr).toMatch(/^ctxdoc: the store cannot be read: changes is not a folder\n/);
 
     await mkdir(join(workspace, 'other', 'contextdoc.yaml'), { recursive: true });
     const read = await run(['init', '--store', 'other']);
