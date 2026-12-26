@@ -72,6 +72,19 @@ it('cuts a file that has an error once too, and names what each one asked for', 
   expect(await both()).toMatchObject([{ ok: true }, { ok: true }]);
 });
 
+// The stack ends while it is read, and that takes long.
+it('cuts a file that is nested too deep once too, and names what each one asked for', async () => {
+  const anchoring = createAnchoring(repository);
+  await write('a.ts', `export const a = ${'['.repeat(60_000)}${']'.repeat(60_000)};\n`);
+  const both = (): Promise<object[]> => Promise.all([anchoring.resolve({ path: 'a.ts', symbol: 'a' }), anchoring.resolveFile('a.ts')]);
+  const answers = [...(await both()), ...(await both())];
+  expect(read).toHaveBeenCalledTimes(1);
+  const [a, file] = ['a in a.ts', 'a.ts'].map((asked) => ({ ok: false, reason: 'cannot-be-read', problem: `${asked} cannot be read: line 1: the code of the file is nested too deep` }));
+  expect(answers).toEqual([a, file, a, file]);
+  await write('a.ts', 'export const a = 1;\n');
+  expect(await both()).toMatchObject([{ ok: true }, { ok: true }]);
+});
+
 it('says to each one that asks that the file cannot be read, and reads it when it can', async () => {
   await write('a.ts', 'export const a = 1;\n');
   const anchoring = createAnchoring(repository);

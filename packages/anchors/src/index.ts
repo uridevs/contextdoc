@@ -119,17 +119,27 @@ function askIn(repository: string): Ask {
       return 'error' in reading ? unreadable(reading.error.line, reading.error.words) : answer(reading, language, written);
     } catch (error) {
       // Wherever the stack ends, nothing is said of the file: part of it was not looked at.
-      if (error instanceof RangeError) return unreadable(1, 'the code of the file is nested too deep');
+      if (error instanceof RangeError) return unreadable(1, tooDeep);
       throw error;
     }
   };
 }
 
+const tooDeep = 'the code of the file is nested too deep';
+
 /** A file is read whole or not at all: with a part that the reader loses, nothing of it is good. */
 function readWhole(reader: Reader, path: string, text: string): Reading | Unreadable {
-  const reading = reader.read(basename(path), text);
-  if ('error' in reading) return reading;
-  const lost = lostText(text, reading);
+  let reading: Reading | Unreadable;
+  let lost: number | undefined;
+  try {
+    reading = reader.read(basename(path), text);
+    if ('error' in reading) return reading;
+    lost = lostText(text, reading);
+  } catch (error) {
+    // Given as the error of the file, so that it is not cut again for each thing that is asked of it.
+    if (error instanceof RangeError) return { error: { line: 1, words: tooDeep } };
+    throw error;
+  }
   if (lost === undefined) return reading;
   return { error: { line: text.slice(0, lost).split('\n').length, words: 'this version does not know how to read what is written there' } };
 }
