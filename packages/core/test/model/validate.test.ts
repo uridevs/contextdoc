@@ -4,7 +4,7 @@ import { validateModel, type ModelKind } from '../../src/index.js';
 const human = { type: 'human', name: 'Ada Lovelace', email: 'ada@example.com' };
 const agent = { type: 'agent', name: 'drafter', model: 'claude-opus-5-5' };
 const source = { type: 'ticket', ref: 'SHOP-12', note: 'Agreed with sales' };
-const anchor = { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:abc', lang: 'typescript' };
+const anchor = { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:abc' };
 const testRef = {
   target: 'test/pricing.test.ts#applies the bulk discount from five copies',
   fingerprint: 'sha256:def',
@@ -213,6 +213,18 @@ describe('validateModel', () => {
     },
   );
 
+  it('takes a whole file without a #, and a signature or a whole piece with the name of something in it', () => {
+    const problems = (mode: string, target: string): string[] => problemsOf('anchor', { ...anchor, mode, target });
+    expect(problems('file', 'src/pricing.ts')).toEqual([]);
+    expect(problems('signature', 'src/pricing.ts#priceOrder')).toEqual([]);
+    expect(problems('file', 'src/pricing.ts#priceOrder')).toEqual(['target: a whole file is a path without #']);
+    for (const mode of ['body', 'signature']) {
+      for (const target of ['src/pricing.ts', 'src/pricing.ts#']) {
+        expect(problems(mode, target)).toEqual([`target: must be <path>#<symbol> when its mode is ${mode}`]);
+      }
+    }
+  });
+
   it('allows slashes in the test name after the # of a test target', () => {
     expect(problemsOf('testRef', { ...testRef, target: 'test/pricing.test.ts#prices 1/2 copies' })).toEqual([]);
   });
@@ -226,10 +238,44 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has one delta operation in this milestone: add', () => {
+  it('has two delta operations: add and link', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: Invalid input: expected "add"',
+      'delta[0].op: must be add or link',
     ]);
+  });
+
+  describe('a link operation', () => {
+    const link = { op: 'link', claim: rule.id, anchors: [anchor], recordedAt: '2026-12-17T10:00:00Z' };
+    const problemsOfLink = (change: object): string[] =>
+      problemsOf('changeRecord', { ...changeRecord, delta: [{ ...link, ...change }] });
+
+    it('names the claim, its new anchors and when they were recorded', () => {
+      expect(problemsOfLink({})).toEqual([]);
+      expect(problemsOfLink({ claim: 'R1' })).toEqual([
+        'delta[0].claim: must be clm- and 8 characters of lowercase Crockford base32',
+      ]);
+      expect(problemsOfLink({ recordedAt: '2026-12-17' })).toEqual([
+        'delta[0].recordedAt: must be an ISO 8601 time in UTC with seconds, like 2026-12-17T10:00:00Z',
+      ]);
+    });
+
+    it('takes no language in an anchor: its path and its value already say it', () => {
+      expect(problemsOfLink({ anchors: [{ ...anchor, lang: 'typescript' }] })).toEqual([expect.stringMatching(/^delta\[0\]\.anchors\[0\].*lang/)]);
+    });
+
+    it('needs at least one anchor', () => {
+      expect(problemsOfLink({ anchors: [] })).toEqual(['delta[0].anchors: must have at least one anchor']);
+    });
+
+    it('has anchors, tests or both, and at least one', () => {
+      const test = { target: 'test/pricing.test.ts#a', fingerprint: 'v1:a', strength: 'asserts-real', strengthSource: 'person' };
+      const { anchors, ...without } = link;
+      const problems = (operation: object): string[] => problemsOf('changeRecord', { ...changeRecord, delta: [operation] });
+      expect(problems({ ...without, tests: [test] })).toEqual([]);
+      expect(problems({ ...without, anchors, tests: [test] })).toEqual([]);
+      expect(problems({ ...without, tests: [] })).toEqual(['delta[0].tests: must have at least one test']);
+      expect(problems(without)).toEqual(['delta[0]: must have anchors, tests or both']);
+    });
   });
 
   it('lists every problem of a document', () => {

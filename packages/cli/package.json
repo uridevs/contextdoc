@@ -26,6 +26,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@contextdoc/anchors": "workspace:*",
     "@contextdoc/core": "workspace:*",
     "@contextdoc/store-fs": "workspace:*",
     "commander": "15.1.0"

@@ -19,7 +19,7 @@ afterEach(async () => {
   await rm(workspace, { recursive: true, force: true });
 });
 
-const author = { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace', CONTEXTDOC_ACTOR_EMAIL: 'ada@example.com' };
+const author = { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace' };
 
 // Without the git of whoever runs the tests: no global settings, and no repository above.
 function environmentWith(extra: Record<string, string>): Record<string, string | undefined> {
@@ -42,11 +42,12 @@ function withPath(folder: string, extra: Record<string, string>): Record<string,
 async function run(
   args: string[],
   env: Record<string, string | undefined> = environmentWith(author),
+  cwd = workspace,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = '';
   let stderr = '';
   const code = await runCli(args, {
-    ...systemEnvironment(workspace, env),
+    ...systemEnvironment(cwd, env),
     stdout: (text) => {
       stdout += text;
     },
@@ -185,7 +186,8 @@ describe('ctxdoc claim add, when git can be read', () => {
   it('records the current commit and the author of the git config', async () => {
     git('init', '--quiet');
     git('config', 'user.name', 'Grace Hopper');
-    git('-c', 'user.email=grace@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'Start');
+    git('config', 'user.email', 'grace@example.com');
+    git('commit', '--quiet', '--allow-empty', '-m', 'Start');
     const result = await run(addRule, environmentWith({}));
 
     expect(result).toMatchObject({ code: 0, stderr: '' });
@@ -201,5 +203,48 @@ describe('ctxdoc claim add, when git can be read', () => {
       refused('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME'),
     );
     expect(await readdir(join(workspace, '.contextdoc'))).not.toContain('changes');
+  });
+});
+
+describe('ctxdoc link', () => {
+  const code = 'export function invoice(): number {\n  return 1;\n}\n';
+  const link = (id: string): string[] => ['link', id, 'src/invoice.ts#invoice'];
+
+  it('refuses an invalid claim id before it asks git for anything', async () => {
+    expect(await run(link('R1'), environmentWith({}))).toEqual(
+      refused('R1 is not a claim id\n  must be clm- and 8 characters of lowercase Crockford base32'),
+    );
+  });
+
+  it('says that the folder is not in a git repository', async () => {
+    expect(await run(link('clm-00000001'))).toEqual(
+      refused(
+        'cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one',
+      ),
+    );
+  });
+
+  it('finds the code from the root of the real repository, from a folder inside it', async () => {
+    git('init', '--quiet');
+    git('-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'Start');
+    await mkdir(join(workspace, 'src'));
+    await writeFile(join(workspace, 'src', 'invoice.ts'), code);
+    const id = /clm-[0-9a-z]{8}/.exec((await run(addRule)).stdout)?.[0] ?? '';
+
+    expect(await run(link(id), environmentWith(author), join(workspace, 'src'))).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe('ctxdoc check', () => {
+  it('says that the folder is not in a git repository, and asks for no commit', async () => {
+    expect(await run(['check'])).toEqual(
+      refused('cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one'),
+    );
+  });
+
+  it('needs no commit', async () => {
+    git('init', '--quiet');
+
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
   });
 });

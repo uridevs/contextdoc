@@ -26,13 +26,15 @@ const CHECK_GIT = 'Check that git --version works, or install git again';
 
 function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
   // LC_ALL: the reasons below are read from git's own messages, so they must be in English.
-  const git = async (args: string[]): Promise<string> =>
-    (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout.trim();
+  const answer = async (args: string[]): Promise<string> => (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout;
+  const git = async (args: string[]): Promise<string> => (await answer(args)).trim();
 
   return {
     async config(key) {
       try {
-        return nonEmpty(await git(['config', '--get', key]));
+        // git ends the value with one line feed. Any other is part of it.
+        const value = (await answer(['config', '--get', key])).replace(/\n$/, '');
+        return nonEmpty(value) === undefined ? undefined : value;
       } catch (error) {
         // git config exits 1 when the key is not set.
         if (exitOf(error).code === 1) return undefined;
@@ -45,26 +47,32 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
         // Without --quiet: a git that fails in silence must not pass for a repository with no commits.
         commit = await git(['rev-parse', '--verify', 'HEAD']);
       } catch (error) {
-        throw gitProblem('the current commit', error);
+        throw gitProblem('the current commit', error, ' that has at least one commit');
       }
       if (!/^[0-9a-f]{40,64}$/.test(commit)) {
         throw new CommandError(`cannot read the current commit: git did not answer with a commit. ${CHECK_GIT}`);
       }
       return commit;
     },
+    async root() {
+      try {
+        return await git(['rev-parse', '--show-toplevel']);
+      } catch (error) {
+        throw gitProblem('the root of the repository', error);
+      }
+    },
   };
 }
 
 // Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
-function gitProblem(what: string, error: unknown): CommandError {
+// needed is what the repository must also have, for a person who is outside one.
+function gitProblem(what: string, error: unknown, needed = ''): CommandError {
   const { code, signal, stderr } = exitOf(error);
   if (code === 'ENOENT') {
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
   }
   if (stderr.includes('not a git repository')) {
-    return new CommandError(
-      `cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one that has at least one commit`,
-    );
+    return new CommandError(`cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one${needed}`);
   }
   if (stderr.includes('Needed a single revision')) {
     return new CommandError(

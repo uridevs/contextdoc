@@ -90,7 +90,7 @@
   "updated": "2026-12-25",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, and read them back as documents.",
+    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since, ask which ones depend on a file, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -106,7 +106,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "The design is written down as 18 decision records, each with the options that were rejected and why.",
+          "text": "The design is written down as 23 decision records, each with the options that were rejected and why.",
           "try": "docs/adr/README.md"
         },
         {
@@ -118,6 +118,30 @@
           "try": "fixtures/sample-store/changes/"
         },
         {
+          "text": "`ctxdoc link` ties a claim to the code that fulfils it: a function, a class, a method, a type or an exported constant, in TypeScript, TSX or JavaScript. `ctxdoc show` lists that code under the claim, and a change record keeps who linked it and when.",
+          "try": "node packages/cli/dist/bin.js link --help"
+        },
+        {
+          "text": "A person chooses which part of the code counts for each claim: the whole piece, only its signature (its name, what it receives and what it returns) or the whole file. `ctxdoc show` says which one it is, and `ctxdoc check` which one changed.",
+          "try": "docs/adr/0022-a-signature-and-a-whole-file.md"
+        },
+        {
+          "text": "`ctxdoc link --test` ties a rule or an edge case to a test, by its title. The person says how much the test proves: nothing, only that the code runs, results checked with fakes, or real results. The tool reads the test and does not run it.",
+          "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "The code is read with the TypeScript compiler. A file with a syntax error is refused with its line, and never read by halves. When a claim was tied with other rules than the ones of this version, `ctxdoc check` says that it cannot be compared, and not that the code changed.",
+          "try": "docs/adr/0023-one-reader-for-each-language.md"
+        },
+        {
+          "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
+          "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc show --file` answers which claims depend on a file before someone touches it: each one with its capability and the code or the tests of that file it is tied to.",
+          "try": "node packages/cli/dist/bin.js show --help"
+        },
+        {
           "text": "A sample store for the sample app, written by the commands and compared byte for byte on every pull request.",
           "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
@@ -125,7 +149,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "Claims are not tied to the code yet, so nothing is checked against it: that is the epic in progress."
+        "`ctxdoc check` only informs: a claim whose code or tests changed is not marked as in doubt yet, and there is no command to review it."
       ]
     },
     "explain": {
@@ -381,7 +405,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces, preguntar cuáles dependen de un fichero y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -397,7 +421,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "El diseño está escrito en 18 registros de decisión, cada uno con las opciones descartadas y el motivo.",
+          "text": "El diseño está escrito en 23 registros de decisión, cada uno con las opciones descartadas y el motivo.",
           "try": "docs/adr/README.md"
         },
         {
@@ -409,6 +433,30 @@
           "try": "fixtures/sample-store/changes/"
         },
         {
+          "text": "`ctxdoc link` ata una afirmación al código que la cumple: una función, una clase, un método, un tipo o una constante exportada, en TypeScript, TSX o JavaScript. `ctxdoc show` enseña ese código bajo la afirmación, y un registro de cambio guarda quién la ató y cuándo.",
+          "try": "node packages/cli/dist/bin.js link --help"
+        },
+        {
+          "text": "Una persona elige qué parte del código cuenta para cada afirmación: el trozo entero, solo su firma (el nombre, lo que recibe y lo que devuelve) o el fichero entero. `ctxdoc show` dice cuál es, y `ctxdoc check` cuál ha cambiado.",
+          "try": "docs/adr/0022-a-signature-and-a-whole-file.md"
+        },
+        {
+          "text": "`ctxdoc link --test` ata una regla o un caso límite a un test, por su título. La persona dice cuánto prueba el test: nada, solo que el código se ejecuta, resultados comprobados con piezas simuladas o resultados reales. La herramienta lee el test y no lo ejecuta.",
+          "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "El código se lee con el compilador de TypeScript. Un fichero con un error de sintaxis se rechaza indicando su línea, y nunca se lee a medias. Cuando una afirmación se ató con otras reglas que las de esta versión, `ctxdoc check` dice que no se puede comparar, y no que el código ha cambiado.",
+          "try": "docs/adr/0023-one-reader-for-each-language.md"
+        },
+        {
+          "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
+          "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc show --file` responde qué afirmaciones dependen de un fichero antes de que alguien lo toque: cada una con su capacidad y con el código o los tests de ese fichero a los que está atada.",
+          "try": "node packages/cli/dist/bin.js show --help"
+        },
+        {
           "text": "Un almacén de ejemplo para la aplicación de ejemplo, escrito por los comandos y comparado byte a byte en cada pull request.",
           "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
@@ -416,7 +464,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "Las afirmaciones aún no están ligadas al código, así que nada se comprueba contra él: es la épica en curso."
+        "`ctxdoc check` solo informa: una afirmación cuyo código o cuyos tests han cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
       ]
     },
     "explain": {

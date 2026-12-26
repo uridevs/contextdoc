@@ -1,10 +1,7 @@
 import { CommandError, type Store } from '@contextdoc/core';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 
-/**
- * The directory store, with a failure of the file system told apart from a bug: a file that cannot
- * be read or written becomes a CommandError, and anything else goes through as it is.
- */
+/** The directory store. A file that cannot be read or written is reported as such, not as a bug. */
 export function openDirectory(folder: string): Store {
   const store = createDirectoryStore(folder);
   return {
@@ -14,7 +11,8 @@ export function openDirectory(folder: string): Store {
   };
 }
 
-async function reportingIo<T>(operation: Promise<T>): Promise<T> {
+/** Tells a failure of the file system, as a CommandError, apart from a bug. */
+export async function reportingIo<T>(operation: Promise<T>): Promise<T> {
   try {
     return await operation;
   } catch (error) {
