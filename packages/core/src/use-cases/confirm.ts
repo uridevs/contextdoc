@@ -4,21 +4,17 @@ import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath, type Store } from '../ports/store.js';
 import { nameToAnswer } from './author.js';
-import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
 import { afterItsRecord, assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
 import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
 import { together, whoCanChange } from './people.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
+import { questionOf, saveAsShown, type AnswerContext } from './two-steps.js';
 
-// Confirming a claim, in two steps (ADR-0024, "How a person answers"): one gives the question as data, and the other takes
-// the answer with what was shown. Here it is looked at that nothing changed in between. That a person is there and read
-// it, only who calls can know: no tool for agents may offer either step.
+// Confirming a claim, in the two steps of two-steps.ts.
 
-export interface ConfirmContext extends ClaimContext {
+export interface ConfirmContext extends AnswerContext {
   anchoring: Anchoring & CodeText;
-  /** The name that git has at that moment, as it is. Nothing else says who answers. */
-  nameInGit: () => Promise<string | undefined>;
 }
 
 /** All that a person has to see before answering. Nothing in it is cut, and it can go through JSON. */
@@ -56,40 +52,24 @@ export interface TestInQuestion {
   whyNotAccepted?: string;
 }
 
-/** The first step. It takes nothing and changes nothing: the store is free while the question is open. */
-export async function askToConfirm(context: ConfirmContext, id: string): Promise<ConfirmQuestion> {
-  const { question } = await prepare(context, id);
-  await context.store.assertFolders();
-  return question;
+/** The first step: the question, or why nobody can answer it. */
+export function askToConfirm(context: ConfirmContext, id: string): Promise<ConfirmQuestion> {
+  return questionOf(context.store, () => prepare(context, id));
 }
 
 /**
- * The second step, for a yes: with the store taken, everything is read again, and the claim is confirmed only if it is
- * all as it was shown. Another claim of its capability can have changed meanwhile, and stays as it is.
+ * The second step, for a yes: the claim is confirmed only if everything is as it was shown. Another claim of its
+ * capability can have changed meanwhile, and stays as it is.
  */
-export async function confirmClaim(context: ConfirmContext, shown: ConfirmQuestion): Promise<{ claim: Claim; changeRecord: ChangeRecord; changeFile: string }> {
+export function confirmClaim(context: ConfirmContext, shown: ConfirmQuestion): Promise<{ claim: Claim; changeRecord: ChangeRecord; changeFile: string }> {
   const { store } = context;
-  return store.exclusively(async () => {
-    const { capability, claim, question } = await prepareAgain(context, shown.claim.id);
-    if (JSON.stringify(question) !== JSON.stringify(shown)) throw new CommandError(startAgain);
+  return saveAsShown(store, shown, () => prepare(context, shown.claim.id), ({ capability, claim, question }) => {
     const answer = answered(claim, question, { change: context.ids.next('chg'), recordedAt: timestampOf(context.clock) });
     return write(store, capability, claim, answer);
   });
 }
 
-const startAgain = 'Nothing was saved, because something is not as it was shown: start again';
-
-async function prepareAgain(context: ConfirmContext, id: string): ReturnType<typeof prepare> {
-  try {
-    return await prepare(context, id);
-  } catch (error) {
-    // It was good when it was shown, so what refuses it now is what changed.
-    if (error instanceof CommandError) throw new CommandError(startAgain, [error.message, ...error.problems]);
-    throw error;
-  }
-}
-
-/** Everything that a question has, or why nobody can answer it. Both steps come here, so what refuses one refuses the other. */
+/** Everything that a question has, or why nobody can answer it. */
 async function prepare(context: ConfirmContext, id: string): Promise<{ capability: Capability; claim: Claim; question: ConfirmQuestion }> {
   const { store, anchoring } = context;
   assertClaimId(id);

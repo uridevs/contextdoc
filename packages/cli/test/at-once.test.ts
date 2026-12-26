@@ -12,6 +12,7 @@ import { runCli, systemEnvironment, type CliEnvironment } from '../src/index.js'
 
 let folder: string;
 let program: string;
+let startProgram: string;
 let workspace: string;
 let count = 0;
 
@@ -22,13 +23,18 @@ beforeAll(async () => {
     logLevel: 'error',
     ssr: { noExternal: true, resolve: { conditions: ['@contextdoc/source', 'import', 'default'] } },
     build: {
-      ssr: join(import.meta.dirname, 'command-process.ts'),
+      ssr: true,
       outDir: join(folder, 'program'),
       // Only the commands that read code load the compiler, and none of these does.
-      rolldownOptions: { external: ['typescript'], output: { entryFileNames: 'command.mjs' } },
+      rolldownOptions: {
+        input: { command: join(import.meta.dirname, 'command-process.ts'), start: join(import.meta.dirname, 'start-process.ts') },
+        external: ['typescript'],
+        output: { entryFileNames: '[name].mjs', chunkFileNames: '[name].mjs' },
+      },
     },
   });
   program = join(folder, 'program', 'command.mjs');
+  startProgram = join(folder, 'program', 'start.mjs');
 }, 60_000);
 
 afterAll(async () => {
@@ -87,8 +93,8 @@ async function run(args: string[], replace: Partial<CliEnvironment> = {}): Promi
 }
 
 /** Starts a command in a process of its own, which waits to be told to go. */
-function start(args: string[], extra: Record<string, string> = {}): { child: ChildProcess; said: (what: string) => Promise<void>; go: () => void; ended: Promise<Run> } {
-  const child = spawn(process.execPath, [program, ...args], { cwd: workspace, env: { ...env(), ...extra } });
+function start(args: string[], extra: Record<string, string> = {}, which = program): { child: ChildProcess; said: (what: string) => Promise<void>; go: () => void; ended: Promise<Run> } {
+  const child = spawn(process.execPath, [which, ...args], { cwd: workspace, env: { ...env(), ...extra } });
   let stdout = '';
   let stderr = '';
   child.stderr.on('data', (data: Buffer) => (stderr += data.toString()));
@@ -132,6 +138,32 @@ describe('twenty commands at once', () => {
     // In the output of the CI, which has the slowest systems.
     console.log(`the longest wait of twenty commands at once: ${String(Math.max(...waits))} ms`);
     expect(Math.max(...waits)).toBeLessThan(5000);
+  });
+});
+
+describe('two people who start the list at once', () => {
+  const answering = (name: string): ReturnType<typeof start> => start([], { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: name }, startProgram);
+
+  it('leave one of them on it and the other refused, twenty times', { timeout: 120_000 }, async () => {
+    const names = ['Marta Example', 'Pedro Example'];
+    for (let time = 1; time <= 20; time += 1) {
+      const both = names.map(answering);
+      await Promise.all(both.map(({ said }) => said('ready')));
+      both.forEach(({ go }) => {
+        go();
+      });
+      const ended = await Promise.all(both.map((one) => one.ended));
+
+      expect(ended.map(({ code }) => code).sort(), String(time)).toEqual([0, 2]);
+      expect(ended.find(({ code }) => code === 2)?.stderr).toMatch(/^Nothing was saved, because something is not as it was shown: start again/);
+      const [record = '', ...others] = await records();
+      expect(others).toEqual([]);
+      const onIt = names[ended.findIndex(({ code }) => code === 0)] ?? '';
+      expect(await readFile(join(workspace, '.contextdoc', 'changes', record), 'utf8')).toContain(`list:\n      - ${onIt}\n    add:\n      - ${onIt}\n`);
+      await expect(lstat(lock())).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await run(['lint'])).toMatchObject({ code: 0 });
+      await rm(join(workspace, '.contextdoc', 'changes', record));
+    }
   });
 });
 
