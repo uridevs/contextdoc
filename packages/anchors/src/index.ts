@@ -63,6 +63,16 @@ type Ask = <T>(path: string, rules: string | undefined, asked: string, answer: (
 function askIn(repository: string): Ask {
   // Only the last file, so that a big repository is not kept whole. Who asks for many goes file by file.
   let last: { path: string; text: string; reading: Reading } | undefined;
+  // Those that ask while a file is being read wait for the same text: however many they are, it is opened once and
+  // there is one copy of it. Whoever asks later has it read again.
+  const beingRead = new Map<string, ReturnType<typeof readSource>>();
+  const read = (path: string): ReturnType<typeof readSource> => {
+    const started = beingRead.get(path);
+    if (started !== undefined) return started;
+    const reading = readSource(repository, path).finally(() => beingRead.delete(path));
+    beingRead.set(path, reading);
+    return reading;
+  };
 
   return async (path, rules, asked, answer) => {
     // Before looking for the file: only the version that has those rules knows what the target may be.
@@ -74,7 +84,7 @@ function askIn(repository: string): Ask {
       return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}`);
     }
 
-    const source = await readSource(repository, path);
+    const source = await read(path);
     if (source === 'outside') return unresolved('cannot-be-read', `${path} leads outside the repository through a symbolic link`);
     if (source === 'nowhere') return unresolved('cannot-be-read', `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
     if (source === 'missing') {
