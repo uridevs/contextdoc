@@ -1,5 +1,5 @@
 import { basename, resolve } from 'node:path';
-import { createTreeSitterAnchoring } from '@contextdoc/anchors-treesitter';
+import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
   InvalidStoreIdError,
@@ -9,8 +9,11 @@ import {
   assertCapabilityId,
   assertClaimId,
   checkClaims,
+  claimsOfFile,
   documentPath,
+  holdsEmail,
   initStore,
+  jsonOf,
   linkClaim,
   lintStore,
   listCapabilities,
@@ -18,6 +21,8 @@ import {
   readCapability,
   renderStoreViews,
   testStrengths,
+  visible,
+  whyNotOneLine,
   type Actor,
   type AnchorMode,
   type AnchorPiece,
@@ -33,6 +38,7 @@ import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, shownPath } from './locate-store.js';
 import { openDirectory, reportingIo } from './open-directory.js';
+import { openRepository } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h).
@@ -48,8 +54,12 @@ const statusOrder: readonly Claim['status'][] = ['proposed', 'inferred', 'confir
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
+  // Everything printed goes through one of these two, which mark or escape what is not seen in a text.
   const out = (line: string): void => {
-    environment.stdout(`${line}\n`);
+    environment.stdout(`${visible(line)}\n`);
+  };
+  const outJson = (value: unknown): void => {
+    environment.stdout(`${jsonOf(value, withoutEmail)}\n`);
   };
 
   const program = new Command('ctxdoc')
@@ -59,6 +69,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .configureOutput({
       writeOut: environment.stdout,
       writeErr: environment.stderr,
+      outputError: (message, write) => {
+        write(usageError(message));
+      },
     })
     .showHelpAfterError(false);
 
@@ -90,7 +103,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<id>', 'kebab-case id, also the file name: order-pricing')
     .requiredOption('--title <title>', 'its name, as a person would say it')
     .requiredOption('--summary <summary>', 'one paragraph, in product language')
-    .option('--owner <owner>', 'who confirms its product rules (repeatable)', collect, [])
+    .option('--owner <owner>', 'who confirms its product rules: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
     .option('--path <glob>', 'code it lives in, relative to the repository root (repeatable)', collect, [])
     .action(async (id: string, options: { title: string; summary: string; owner: string[]; path: string[] }) => {
       const added = await addCapability(await openStore(), {
@@ -224,40 +237,53 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, or print one with its claims')
+    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file')
     .argument('[capability]', 'the capability id')
+    .option(
+      '--file <path>',
+      'only the claims tied to that file, to the code or to the tests in it: src/cart.ts (path from the repository root). Does not say whether it changed: that is check',
+    )
     .option('--json', 'print JSON')
-    .action(async (capabilityId: string | undefined, options: { json?: boolean }) => {
+    .action(async (capabilityId: string | undefined, options: { file?: string; json?: boolean }) => {
+      if (capabilityId !== undefined && options.file !== undefined) {
+        throw new CommandError('give a capability or --file <path>, not both');
+      }
       const store = await openStore();
+      if (options.file !== undefined) {
+        const capabilities = await claimsOfFile({ store, files: openRepository(await environment.git.root()) }, options.file);
+        if (options.json === true) {
+          outJson(capabilities);
+          return;
+        }
+        capabilities.forEach(({ id, title, claims }) => {
+          out(`${id}: ${title}`);
+          claims.flatMap(claimLines).forEach(out);
+        });
+        const count = capabilities.reduce((sum, { claims }) => sum + claims.length, 0);
+        out(`${count === 0 ? 'No claim depends' : count === 1 ? '1 claim depends' : `${String(count)} claims depend`} on ${options.file}.`);
+        return;
+      }
       if (capabilityId !== undefined) {
         const shown = await readCapability(store, capabilityId);
         if (options.json === true) {
-          out(JSON.stringify(shown, null, 2));
+          outJson(shown);
           return;
         }
         out(`${shown.id}: ${shown.title}`);
-        out(shown.summary);
+        out(`Summary: ${shown.summary}`);
         out(`Owners: ${listOrNone(shown.owners)}`);
         out(`Paths: ${listOrNone(shown.paths)}`);
         if (shown.claims.length === 0) {
           out('Claims: none');
         } else {
           out('Claims:');
-          for (const item of shown.claims) {
-            out(`- ${item.id} [${item.status}] ${item.kind}, ${item.audience}: ${item.text}`);
-            item.anchors.forEach(({ target, mode }) => {
-              out(`  - Code (${modeNames[mode]}): ${target}`);
-            });
-            item.tests?.forEach(({ target, strength }) => {
-              out(`  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`);
-            });
-          }
+          shown.claims.flatMap(claimLines).forEach(out);
         }
         return;
       }
       const summaries = await listCapabilities(store);
       if (options.json === true) {
-        out(JSON.stringify(summaries, null, 2));
+        outJson(summaries);
       } else if (summaries.length === 0) {
         out('No capabilities yet.');
       } else {
@@ -284,7 +310,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .action(async (options: { json?: boolean }) => {
       const problems = await lintStore(openDirectory(await locateStore(environment, storeOption())));
       if (options.json === true) {
-        out(JSON.stringify(problems, null, 2));
+        outJson(problems);
       } else {
         problems.forEach(({ file, problem }) => {
           out(`${file}: ${problem}`);
@@ -302,19 +328,46 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       return error.exitCode === 0 ? DONE : BAD_USAGE;
     }
     if (error instanceof CommandError) {
-      environment.stderr(`ctxdoc: ${error.message}\n${error.problems.map((problem) => `  ${problem}\n`).join('')}`);
+      environment.stderr(`ctxdoc: ${visible(error.message)}\n${error.problems.map((problem) => `  ${visible(problem)}\n`).join('')}`);
       return BAD_USAGE;
     }
     if (error instanceof InvalidStoreIdError) {
-      environment.stderr(`ctxdoc: ${error.message}\n`);
+      environment.stderr(`ctxdoc: ${visible(error.message)}\n`);
       return BAD_USAGE;
     }
-    const details = error instanceof Error ? (error.stack ?? error.message) : String(error);
     environment.stderr(
-      `ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.\n${details}\n`,
+      `ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.\n${detailsOf(error)}\n`,
     );
     return BUG;
   }
+}
+
+/** An error of commander, which repeats what was typed. Its suggestion is the only line break that is its own. */
+function usageError(message: string): string {
+  const [suggestion = '\n'] = /\n\(Did you mean [^\n]*\)\n$/.exec(message) ?? [];
+  return `${visible(message.slice(0, -suggestion.length))}${suggestion}`;
+}
+
+/** An unexpected error and where it happened. The line breaks of its message are marked, and those of its stack are kept. */
+function detailsOf(error: unknown): string {
+  if (!(error instanceof Error)) return visible(String(error));
+  const { name, message, stack = '' } = error;
+  const calls = stack.slice(stack.indexOf(message) + message.length).split('\n').slice(1);
+  return [`${name}: ${message}`, ...calls].map(visible).join('\n');
+}
+
+/** For jsonOf: an author in a file of an earlier version may have an e-mail, which is not printed. */
+function withoutEmail(key: string, value: unknown): unknown {
+  return key === 'email' ? undefined : value;
+}
+
+/** A claim as show prints it, with the code and the tests it is tied to. */
+function claimLines({ id, status, kind, audience, text, anchors, tests = [] }: Claim): string[] {
+  return [
+    `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
+    ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
+    ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
+  ];
 }
 
 /** What a person has to know of a signature: a change that it does not see, or that it sees them all. */
@@ -340,12 +393,12 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
 function openCode(root: string): Anchoring {
-  const anchoring = createTreeSitterAnchoring(root);
+  const anchoring = createAnchoring(root);
   return {
-    resolve: (target) => reportingIo(anchoring.resolve(target)),
-    resolveSignature: (target) => reportingIo(anchoring.resolveSignature(target)),
-    resolveFile: (path) => reportingIo(anchoring.resolveFile(path)),
-    resolveTest: (target) => reportingIo(anchoring.resolveTest(target)),
+    resolve: (target, rules) => reportingIo(anchoring.resolve(target, rules)),
+    resolveSignature: (target, rules) => reportingIo(anchoring.resolveSignature(target, rules)),
+    resolveFile: (path, rules) => reportingIo(anchoring.resolveFile(path, rules)),
+    resolveTest: (target, rules) => reportingIo(anchoring.resolveTest(target, rules)),
   };
 }
 
@@ -373,16 +426,26 @@ function parseTest(value: string): TestToLink {
   return { target: value.slice(colon + 1), strength };
 }
 
-// The person is the actor: CONTEXTDOC_ACTOR_NAME and CONTEXTDOC_ACTOR_EMAIL when set, else git config.
+// The person is the actor: CONTEXTDOC_ACTOR_NAME when set, else the name in git config. Nothing else is asked.
 async function currentActor(environment: CliEnvironment): Promise<Actor> {
-  const name =
-    nonEmpty(environment.env['CONTEXTDOC_ACTOR_NAME']) ?? nonEmpty(await environment.git.config('user.name'));
-  if (name === undefined) {
+  const variable = environment.env['CONTEXTDOC_ACTOR_NAME'];
+  const fromVariable = nonEmpty(variable) === undefined ? undefined : variable;
+  const given = fromVariable ?? (await environment.git.config('user.name'));
+  if (given === undefined) {
     throw new CommandError('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME');
   }
-  const email =
-    nonEmpty(environment.env['CONTEXTDOC_ACTOR_EMAIL']) ?? nonEmpty(await environment.git.config('user.email'));
-  return email === undefined ? { type: 'human', name } : { type: 'human', name, email };
+  // The core refuses both too, but only here is it known which setting to correct.
+  const setting = fromVariable === undefined ? 'git config user.name' : 'CONTEXTDOC_ACTOR_NAME';
+  const why = whyNotOneLine(given);
+  if (why !== undefined) {
+    throw new CommandError(`${setting} ${why}. Nothing was saved`);
+  }
+  // Only the spaces around it: trim() would also take away an invisible character.
+  const name = given.replace(/^\p{Zs}+|\p{Zs}+$/gu, '');
+  if (holdsEmail(name)) {
+    throw new CommandError(`${setting} holds an e-mail, and only names are stored. Nothing was saved: set it to your name and surname`);
+  }
+  return { type: 'human', name };
 }
 
 function claimCounts(summary: CapabilitySummary): string {

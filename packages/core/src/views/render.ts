@@ -1,4 +1,5 @@
 import type { Capability, Claim, SourceRef } from '../model/schemas.js';
+import { visible } from '../model/texts.js';
 
 export interface RenderedView {
   id: string;
@@ -15,19 +16,23 @@ const GROUPS: readonly { kind: Claim['kind']; heading: string }[] = [
   { kind: 'constraint', heading: 'Constraints' },
 ];
 
-// Texts are written by people: joining their lines keeps them from opening a heading or a list item.
-function oneLine(value: string): string {
-  return value
-    .split(/[\r\n\u0085\p{Zl}\p{Zp}]+/u)
-    .map((part) => part.trim())
-    .filter((part) => part !== '')
-    .join(' ');
-}
+/** What Markdown gives a meaning to, wherever it is in a text. */
+const marks = /[\\`*_[\]<>&~$|#!]/g;
+/** What it gives a meaning to only at the start: a list, or the line under a heading. */
+const marksAtStart = /^(\d+(?=[.)])|(?=[-+=]))/;
+/** GitHub's Markdown writes a picture in the place of the name of an emoji, such as :tada:. */
+const emoji = /:(?=[\w+-]+:)/g;
+/** It also makes a link of an address, where a \ is one more character. One with no \ is left whole, and can be followed. */
+const address = /(?::(?=\/\/)|(?<=www)\.)(?=[^ ]*\\)/gi;
 
-// A paragraph that starts with a Markdown marker would become a heading, a list or a quote.
-function paragraph(value: string): string {
-  const line = oneLine(value);
-  return /^(?:[#>+*<-]|\d+[.)])/u.test(line) ? `\\${line}` : line;
+// Texts are written by people, and a view is read as Markdown: each one takes one line and is read as text.
+function oneLine(value: string): string {
+  return visible(value)
+    .trim()
+    .replace(marks, '\\$&')
+    .replace(marksAtStart, '$1\\')
+    .replace(emoji, '\\$&')
+    .replace(address, '\\$&');
 }
 
 function sourceLine(source: SourceRef): string {
@@ -53,7 +58,7 @@ function renderView(capability: Capability, audience: Audience): RenderedView {
     '',
     `# ${oneLine(capability.title)}`,
     '',
-    paragraph(capability.summary),
+    oneLine(capability.summary),
     '',
     `Owners: ${owners === '' ? 'none' : owners}`,
   ];

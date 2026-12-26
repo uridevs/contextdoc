@@ -17,7 +17,6 @@ mkdir test
 cp "$repository/fixtures/sample-app/test/pricing.test.ts" test/pricing.test.ts
 git -c user.name=Demo -c user.email=demo@example.com commit --quiet --allow-empty -m "Start the demo"
 export CONTEXTDOC_ACTOR_NAME="Demo Author"
-export CONTEXTDOC_ACTOR_EMAIL="demo@example.com"
 
 node "$ctxdoc" init
 node "$ctxdoc" capability add order-pricing --title "Order price" \
@@ -40,3 +39,4 @@ node "$ctxdoc" claim add order-pricing --kind rule --audience both \
 node "$ctxdoc" render
 node "$ctxdoc" lint
 node "$ctxdoc" show order-pricing
+node "$ctxdoc" show --file src/pricing.ts

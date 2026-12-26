@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 // docs/progress.html draws itself from one JSON block, in English and Spanish. These rules keep
@@ -9,6 +10,8 @@ const pagePath = join(import.meta.dirname, '..', 'docs', 'progress.html');
 const dataBlock = /<script type="application\/json" id="progress-data">([\s\S]*?)<\/script>/;
 const statuses = ['done', 'in-progress', 'planned'];
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+// The list the page draws, in order: an epic has two digits and `kind: "epic"`, a milestone is a number.
+const plan = [0, 1, '01', '02', '03', '04', '05', '06', '07', '08', '09', 5, 6, 7, 8, 9];
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Node = Record<string, Json>;
@@ -75,6 +78,14 @@ function languageProblems(lang: string, data: Node): string[] {
       if (items(milestone['see']).length === 0) problems.push(`${where}: a done milestone has see items`);
     }
   });
+  if (JSON.stringify(milestones.map((milestone) => milestone['n'])) !== JSON.stringify(plan)) {
+    problems.push(`${lang}: milestones 0 and 1, epics 01 to 09 and milestones 5 to 9, in that order`);
+  }
+  milestones.forEach((milestone, index) => {
+    if ((milestone['kind'] === 'epic') !== (typeof milestone['n'] === 'string')) {
+      problems.push(`${lang}.milestones[${String(index)}]: an epic, and only an epic, has kind epic and two digits`);
+    }
+  });
   if (milestones.filter((milestone) => milestone['status'] === 'in-progress').length > 1) {
     problems.push(`${lang}: at most one milestone is in-progress`);
   }
@@ -108,6 +119,7 @@ function countsOf(data: Node): Record<string, number> {
 function skeletonOf(data: Node): unknown {
   return nodes(data['milestones']).map((milestone) => ({
     n: milestone['n'],
+    kind: milestone['kind'] ?? 'milestone',
     status: milestone['status'],
     date: milestone['date'] ?? null,
     hasVersion: 'version' in milestone,
@@ -154,6 +166,53 @@ function progressProblems(data: unknown): string[] {
   return problems;
 }
 
+// The few parts of a browser that the page's own script uses, enough to read what it draws.
+class FakeElement {
+  className = '';
+  children: (FakeElement | string)[] = [];
+  appendChild(child: FakeElement | string): void {
+    this.children.push(child);
+  }
+  setAttribute(): void {
+    // Attributes do not change the text that is drawn.
+  }
+  get textContent(): string {
+    return this.children.map((child) => (typeof child === 'string' ? child : child.textContent)).join('');
+  }
+  set textContent(text: string) {
+    this.children = text === '' ? [] : [text];
+  }
+  withClass(name: string): FakeElement[] {
+    const inside = this.children.flatMap((child) => (typeof child === 'string' ? [] : child.withClass(name)));
+    return this.className.split(' ').includes(name) ? [this, ...inside] : inside;
+  }
+}
+
+// The label with the state of each milestone and epic, as the page draws it in one language.
+function drawnStates(html: string, lang: string): { n: Json; epic: boolean; label: string }[] {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+  const app = new FakeElement();
+  const data = new FakeElement();
+  data.textContent = dataBlock.exec(html)?.[1] ?? '';
+  runInNewContext(script, {
+    document: {
+      documentElement: {},
+      getElementById: (id: string) => (id === 'app' ? app : data),
+      createElement: () => new FakeElement(),
+      createTextNode: (text: string) => text,
+    },
+    location: { search: `?lang=${lang}` },
+  });
+  const labels = app.withClass('pill').map((pill) => pill.textContent);
+  const drawn = nodes(((readData(html) as Node)[lang] as Node)['milestones']);
+  expect(labels).toHaveLength(drawn.length);
+  return drawn.map((item, index) => ({
+    n: item['n'] ?? null,
+    epic: item['kind'] === 'epic',
+    label: labels[index] ?? '',
+  }));
+}
+
 describe('docs/progress.html', () => {
   const html = readFileSync(pagePath, 'utf8');
 
@@ -163,6 +222,19 @@ describe('docs/progress.html', () => {
 
   it('keeps its data well formed and the two languages in step', () => {
     expect(progressProblems(readData(html))).toEqual([]);
+  });
+
+  it('gives the state of an epic in the feminine in Spanish, and of a milestone in the masculine', () => {
+    // Every state is drawn for both kinds, whatever the page says today.
+    const labels = (status: string, epic: boolean): string[] => {
+      const all = html.replace(/"status": "[a-z-]+"/g, `"status": "${status}"`);
+      return [...new Set(drawnStates(all, 'es').filter((item) => item.epic === epic).map((item) => item.label))];
+    };
+    expect(labels('planned', true)).toEqual(['Prevista']);
+    expect(labels('planned', false)).toEqual(['Previsto']);
+    expect(labels('done', true)).toEqual(['Hecha']);
+    expect(labels('done', false)).toEqual(['Hecho']);
+    expect(drawnStates(html, 'es').filter((item) => item.epic && item.label === 'Previsto')).toEqual([]);
   });
 });
 
@@ -237,7 +309,25 @@ describe('the progress page rules', () => {
         }),
       ),
     ).toContain('en and es: milestones, dates, versions or tasks differ');
-    expect(progressProblems(broken((d) => delete milestone(d.es, 4)['version']))).toContain(
+    const withVersion = (data: Node): Node => nodes(data['milestones']).find((item) => 'version' in item) ?? {};
+    expect(progressProblems(broken((d) => delete withVersion(d.es)['version']))).toContain(
+      'en and es: milestones, dates, versions or tasks differ',
+    );
+  });
+
+  it('refuses an epic that is missing, out of its place or shown as a milestone', () => {
+    const order = 'es: milestones 0 and 1, epics 01 to 09 and milestones 5 to 9, in that order';
+    expect(progressProblems(broken((d) => items(d.es['milestones']).splice(4, 1)))).toContain(order);
+    expect(
+      progressProblems(broken((d) => items(d.es['milestones']).splice(4, 0, ...items(d.es['milestones']).splice(5, 1)))),
+    ).toContain(order);
+    expect(progressProblems(broken((d) => delete milestone(d.es, 2)['kind']))).toContain(
+      'es.milestones[2]: an epic, and only an epic, has kind epic and two digits',
+    );
+  });
+
+  it('refuses an epic whose state differs between languages', () => {
+    expect(progressProblems(broken((d) => (milestone(d.es, 2)['status'] = 'planned')))).toContain(
       'en and es: milestones, dates, versions or tasks differ',
     );
   });

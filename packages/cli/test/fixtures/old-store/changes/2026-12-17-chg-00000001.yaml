@@ -1,0 +1,34 @@
+contextdoc: 1
+id: chg-00000001
+origin: manual
+actor:
+  type: human
+  name: Pedro Example
+  email: pedro@example.com
+intent: Add a rule to order-pricing by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: add
+    claim:
+      id: clm-00000002
+      kind: rule
+      audience: both
+      text: Five or more copies of one title get 10% off that title.
+      status: inferred
+      anchors: []
+      sources:
+        - type: ticket
+          ref: SHOP-12
+      provenance:
+        recordedBy:
+          type: human
+          name: Pedro Example
+          email: pedro@example.com
+        recordedAt: 2026-12-17T10:00:00Z
+        changeId: chg-00000001
+        atCommit: 0123456789abcdef0123456789abcdef01234567
+status: applied
