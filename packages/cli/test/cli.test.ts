@@ -1008,14 +1008,19 @@ describe('ctxdoc check', () => {
   });
 
   it('says of a value made with rules that this version does not have that it cannot be compared, and not that it changed', async () => {
-    const store = join(workspace, '.contextdoc', 'capabilities', 'order-pricing.yaml');
-    const written = await readFile(store, 'utf8');
-    await writeFile(store, written.replaceAll('fingerprint: ts1:', 'fingerprint: ts9:'));
+    // In the claims and in their records, or they would not be what these say.
+    for (const folder of ['capabilities', 'changes']) {
+      for (const name of await readdir(join(workspace, '.contextdoc', folder))) {
+        const file = join(workspace, '.contextdoc', folder, name);
+        await writeFile(file, (await readFile(file, 'utf8')).replaceAll('fingerprint: ts1:', 'fingerprint: ts9:'));
+      }
+    }
     const result = await run(['check']);
     expect(result.code).toBe(1);
     expect(result.stdout).toContain(
-      '  Code: src/pricing.ts#BULK_QUANTITY: cannot be compared with how it was linked: it was made with rules (ts9) that this version does not have. ContextDoc may have to be updated\n',
+      '  Code: src/pricing.ts#BULK_QUANTITY: cannot be compared with how it was linked: it was made with rules (ts9) that this version does not have. Update ContextDoc to check it\n',
     );
+    expect(result.stdout).toContain('\n  Status: not checked\n');
     expect(result.stdout).not.toContain('has changed');
     expect(result.stdout).not.toContain('Nothing to review');
   });
@@ -1097,7 +1102,7 @@ describe('ctxdoc show', () => {
       {
         id: 'order-pricing',
         title: 'Order pricing',
-        claims: { proposed: 0, inferred: 1, confirmed: 0, 'in-doubt': 0, retired: 0 },
+        claims: { proposed: 0, inferred: 1, confirmed: 0, 'in-doubt': 0, 'not-checked': 0, retired: 0 },
       },
     ]);
     const one = await run(['show', 'order-pricing', '--json']);

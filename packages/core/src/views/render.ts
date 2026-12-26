@@ -14,7 +14,7 @@ export interface RenderOptions {
 }
 
 /** What every command says when it shows claims without looking at their code. */
-export const codeNotLookedAt = 'The code was not looked at, so a claim can be in doubt and not be shown so';
+export const codeNotLookedAt = 'The code was not looked at, so no claim that is tied to code was checked';
 
 type Audience = 'product' | 'technical';
 
@@ -62,11 +62,11 @@ function claimLines(item: ShownClaim, audience: Audience): string[] {
   const lines = [`- ${oneLine(item.text)} _(${item.status}, ${item.id})_`];
   for (const alternative of item.alternatives ?? []) lines.push(`  - Alternative: ${oneLine(alternative)}`);
   if (audience === 'technical') lines.push(...item.sources.map(sourceLine));
-  if (item.why !== undefined) lines.push(...linesOfWhy(item.why).map((line) => `  - ${oneLine(line)}`));
+  lines.push(...linesOfWhy(item).map((line) => `  - ${oneLine(line)}`));
   return lines;
 }
 
-function isFor(item: Claim, audience: Audience): boolean {
+function isFor(item: ShownClaim, audience: Audience): boolean {
   return item.audience === 'both' || item.audience === audience;
 }
 

@@ -55,5 +55,5 @@ export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput
 export { lintStore, type LintProblem } from './use-cases/lint.js';
 export { everythingOfThem, nameForText } from './use-cases/names.js';
 export { listCapabilities, showCapability, type CapabilitySummary, type ShowContext, type ShownCapability } from './use-cases/show.js';
-export { linesOfWhy, type CodeReason, type Reason, type ShownClaim, type Why } from './use-cases/shown.js';
+export { linesOfWhy, type CodeReason, type Reason, type ShownClaim, type ShownStatus, type Why } from './use-cases/shown.js';
 export { renderStoreViews, type WrittenViews } from './use-cases/render-views.js';

@@ -67,8 +67,11 @@ function askIn(repository: string): Ask {
   return async (path, rules, asked, answer) => {
     // Before looking for the file: only the version that has those rules knows what the target may be.
     if (rules !== undefined && !languages.some((language) => language.rules === rules)) {
-      const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
-      return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
+      const which =
+        rules === ''
+          ? 'it does not say with which rules it was made. ContextDoc may have to be updated'
+          : `it was made with rules (${rules}) that this version does not have. Update ContextDoc to check it`;
+      return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}`);
     }
 
     const source = await readSource(repository, path);

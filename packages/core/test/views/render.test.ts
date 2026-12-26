@@ -189,7 +189,7 @@ describe('renderCapabilityViews', () => {
     const lines = [
       '  - In doubt: it has another text: put back "\\*Five\\*"',
       '  - In doubt: src/a.ts\\#A\\_B: has changed',
-      '  - To review: src/b.ts: cannot be read',
+      '  - Not checked: src/b.ts: cannot be read',
       '  - To review: test/a.test.ts\\#one: the test is no longer there',
       '',
     ];
@@ -198,7 +198,7 @@ describe('renderCapabilityViews', () => {
   });
 
   it('says that the code was not looked at only when it was not, and in a view that has claims', () => {
-    const line = 'The code was not looked at, so a claim can be in doubt and not be shown so.';
+    const line = 'The code was not looked at, so no claim that is tied to code was checked.';
     const [product, technical] = renderCapabilityViews(capability([ruleTech]), { codeLookedAt: false });
     expect(technical?.text).toContain(`Owners: Ada, Grace\n\n${line}\n\n## Rules\n`);
     expect(product?.text).not.toContain(line);

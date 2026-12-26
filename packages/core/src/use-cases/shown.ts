@@ -11,38 +11,53 @@ export interface Reason {
 }
 
 export interface CodeReason extends Reason {
-  /** False when nobody can know whether it changed. */
+  /** False when it cannot be read or compared, and so nobody can know whether it changed. */
   inDoubt: boolean;
 }
 
-/** What there is to say of a claim: what puts it in doubt, and what has to be looked at all the same. */
+/** What there is to say of a claim: what puts it in doubt or leaves it not checked, and what has to be looked at all the same. */
 export interface Why {
   /** Why it is not what its change records say, each to be read after its id. Any of them puts it in doubt. */
   records: string[];
   code: CodeReason[];
-  /** None of them puts it in doubt (ADR-0025). */
+  /** None of them changes what is shown of it (ADR-0025). */
   tests: Reason[];
 }
 
+/** `not-checked` is never stored: it is a claim with code that could not be read or compared, or was not looked at. */
+export type ShownStatus = Claim['status'] | 'not-checked';
+
 /** A claim as every command shows it: its status is the one that is shown, and not always the one that is stored. */
-export interface ShownClaim extends Claim {
+export interface ShownClaim extends Omit<Claim, 'status'> {
+  status: ShownStatus;
   /** Only when there is something to say. */
   why?: Why;
 }
 
 /** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
-export function linesOfWhy({ records, code, tests }: Why): string[] {
+export function linesOfWhy(claim: ShownClaim): string[] {
+  const last = lastConfirmed(claim);
+  const { records, code, tests } = claim.why ?? { records: [], code: [], tests: [] };
   return [
     ...records.map((reason) => `In doubt: it ${reason}`),
-    ...code.map(({ target, problem, inDoubt }) => `${inDoubt ? 'In doubt' : 'To review'}: ${target}: ${problem}`),
+    ...code.map(({ target, problem, inDoubt }) => `${inDoubt ? 'In doubt' : 'Not checked'}: ${target}: ${problem}`),
+    ...(last === undefined ? [] : [last]),
     ...tests.map(({ target, problem }) => `To review: ${target}: ${problem}`),
   ];
+}
+
+/** Who confirmed last a claim that is not checked, in one line, when that is stored. It does not say that the claim is good. */
+export function lastConfirmed({ status, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
+  if (status !== 'not-checked' || confirmedBy === undefined) return undefined;
+  const day = confirmedAt === undefined ? '' : ` on ${confirmedAt.slice(0, 10)}`;
+  return `Last confirmed by ${confirmedBy.name}${day}, which says nothing of its code as it is now`;
 }
 
 /**
  * What is shown of each claim, and why (ADR-0025, "What is shown"). It is worked out each time and never
  * stored, and this is the only place that does it: every command that prints a status asks here.
- * With no anchoring the code is not looked at, and only the records can put a claim in doubt.
+ * With no anchoring the code is not looked at: a claim that is tied to code is not checked, and only the records can
+ * put one in doubt.
  */
 export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
@@ -55,9 +70,11 @@ export async function shownClaims(claims: readonly Claim[], recorded: Recorded, 
     const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
     const tests = (claim.tests ?? []).flatMap((test) => problemOfTest(test, found.get(test), same) ?? []);
     const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
+    // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
+    const notChecked = anchoring === undefined ? claim.anchors.length > 0 : code.length > 0;
     return {
       ...claim,
-      status: inDoubt ? 'in-doubt' : claim.status,
+      status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
       ...(records.length + code.length + tests.length > 0 && { why: { records, code, tests } }),
     };
   });

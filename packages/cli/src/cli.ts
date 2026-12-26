@@ -35,6 +35,7 @@ import {
   type LintProblem,
   type ShowContext,
   type ShownClaim,
+  type ShownStatus,
   type SourceRef,
   type Store,
   type TestToLink,
@@ -56,7 +57,7 @@ const BUG = 70;
 /** What counts of the code that a claim is tied to (ADR-0022). */
 const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
 
-const statusOrder: readonly Claim['status'][] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'retired'];
+const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
@@ -238,18 +239,20 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, or when it is not what its change records say; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
+    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, or when it is not what its change records say, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
       problems.forEach(printProblem);
-      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, records, code, tests }) => {
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, code, tests }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
         if (status === 'in-doubt') out('  Status: in doubt');
+        if (status === 'not-checked') out('  Status: not checked');
         if (records.length > 0) out('  Records: it is not what its change records say, as named above');
         code.forEach(({ target, problem }) => {
           out(`  Code: ${target}: ${problem}`);
         });
+        if (lastConfirmed !== undefined) out(`  ${lastConfirmed}`);
         tests.forEach(({ target, problem }) => {
           out(`  Test: ${target}: ${problem}`);
         });
@@ -271,7 +274,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file. Says which claims are in doubt now, and why. Changes no file')
+    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
     .argument('[capability]', 'the capability id')
     .option(
       '--file <path>',
@@ -341,7 +344,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('render')
-    .description('write the product and technical views of one capability, or of all, with the claims that are in doubt now, and why')
+    .description('write the product and technical views of one capability, or of all, with the claims that are in doubt now or not checked, and why')
     .argument('[capability]', 'the capability id')
     .action(async (capabilityId: string | undefined) => {
       const { context, notLookedAt } = await codeToShow(await openStore());
@@ -406,11 +409,12 @@ function withoutEmail(key: string, value: unknown): unknown {
   return key === 'email' ? undefined : value;
 }
 
-/** A claim as show prints it: why it is in doubt, what else has to be reviewed, and the code and the tests it is tied to. */
-function claimLines({ id, status, kind, audience, text, anchors, tests = [], why }: ShownClaim): string[] {
+/** A claim as show prints it: why it is in doubt or not checked, what else has to be reviewed, and the code and the tests it is tied to. */
+function claimLines(claim: ShownClaim): string[] {
+  const { id, status, kind, audience, text, anchors, tests = [] } = claim;
   return [
     `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
-    ...(why === undefined ? [] : linesOfWhy(why).map((line) => `  - ${line}`)),
+    ...linesOfWhy(claim).map((line) => `  - ${line}`),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
     ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
   ];
