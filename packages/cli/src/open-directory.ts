@@ -16,6 +16,7 @@ export function openDirectory(
   const store = createDirectoryStore(folder, { stop: stop.signal, ...(waitLimit === undefined ? {} : { waitLimit }) });
   return {
     list: (kind) => reportingIo(store.list(kind)),
+    files: (kind) => reportingIo(store.files(kind)),
     read: (kind, id) => reportingIo(store.read(kind, id)),
     write: (kind, id, text) => reportingIo(store.write(kind, id, text)),
     async exclusively(change) {

@@ -1,4 +1,4 @@
-import { assertStoreId, sortIds, type Store, type StoreKind } from './store.js';
+import { assertStoreId, sortIds, storeLayout, type Store, type StoreKind } from './store.js';
 
 // A store that lives in memory: for tests, and for checking a model before it is written.
 export function createMemoryStore(): Store {
@@ -17,6 +17,11 @@ export function createMemoryStore(): Store {
   return {
     list(kind) {
       return Promise.resolve(sortIds(documentsOf(kind).keys()));
+    },
+    files(kind) {
+      const { extension } = storeLayout[kind];
+      const documentsNow = documentsOf(kind);
+      return Promise.resolve(sortIds(documentsNow.keys()).map((id) => ({ name: `${id}${extension}`, ok: true, text: documentsNow.get(id) ?? '' })));
     },
     read(kind, id) {
       return Promise.resolve().then(() => {

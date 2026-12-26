@@ -41,13 +41,14 @@ export {
   sortIds,
   storeKinds,
   type Store,
+  type StoreFile,
   type StoreKind,
 } from './ports/store.js';
 export { renderCapabilityViews, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
 export { holdsEmail } from './use-cases/author.js';
 export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
-export { checkClaims, type CheckContext, type ClaimToReview } from './use-cases/check.js';
+export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';

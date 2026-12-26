@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -10,6 +11,7 @@ import {
   sortIds,
   storeLayout,
   type Store,
+  type StoreFile,
   type StoreKind,
 } from '@contextdoc/core';
 import { withLock, type LockOptions } from './lock.js';
@@ -45,7 +47,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
-        if (neverLeftOut.has(kind)) await refuseLinkToNoFolder(kind, folderOf(kind), codeOf(error));
+        if (neverLeftOut.has(kind)) await refuseLinkToNoFolder(folderOf(kind), layout[kind].folder);
         if (isMissing(error)) {
           return [];
         }
@@ -59,15 +61,45 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       return sortIds(ids);
     },
 
-    async read(kind, id) {
+    async files(kind) {
+      const { folder } = layout[kind];
+      let entries: Dirent[];
       try {
-        return await readFile(pathOf(kind, id), 'utf8');
+        entries = await readdir(folderOf(kind), { withFileTypes: true });
+      } catch (error) {
+        await refuseLinkToNoFolder(folderOf(kind), folder);
+        if (isMissing(error)) return [];
+        throw error;
+      }
+      const files: StoreFile[] = [];
+      for (const entry of entries.filter(({ name }) => looksLikeOne(kind, name))) {
+        const { name } = entry;
+        const why = whyNotAPlainFile(entry);
+        if (why !== undefined) {
+          files.push({ name, ok: false, problem: entry.isSymbolicLink() ? why : `${why}; take it out of ${folder}/` });
+          continue;
+        }
+        const file = await readWhole(join(folderOf(kind), name));
+        // One that went since the folder was listed is not there.
+        if (file !== undefined) files.push({ name, ...file });
+      }
+      // By the name without its ending, as list does.
+      const keyOf = ({ name }: StoreFile): string => `${meantId(name)}\0${name}`;
+      return files.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
+    },
+
+    async read(kind, id) {
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(pathOf(kind, id));
       } catch (error) {
         if (isMissing(error)) {
           return undefined;
         }
         throw error;
       }
+      if (!isUtf8(bytes)) throw new CommandError(`${documentPath(kind, id)} cannot be read`, [whyNotUtf8(bytes)]);
+      return bytes.toString('utf8');
     },
 
     // Written to a temporary file in the same folder, then renamed over the old one: a rename
@@ -92,8 +124,37 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       }
     },
 
-    exclusively: (change) => withLock(root, change, options),
+    exclusively: (change) =>
+      withLock(
+        root,
+        async () => {
+          for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseLinkToNoFolder(join(root, folder), folder);
+          return change();
+        },
+        options,
+      ),
   };
+}
+
+/** The text of a file, or why it cannot be read, or undefined when it is not there. */
+async function readWhole(path: string): Promise<{ ok: true; text: string } | { ok: false; problem: string } | undefined> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch (error) {
+    if (isMissing(error)) return undefined;
+    // Node names the system call only in errors that come from the operating system.
+    if (!(error instanceof Error && 'syscall' in error)) throw error;
+    const denied = codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM';
+    return { ok: false, problem: `cannot be opened: ${denied ? 'there is no permission to read it. Give that permission back' : error.message}` };
+  }
+  return isUtf8(bytes) ? { ok: true, text: bytes.toString('utf8') } : { ok: false, problem: whyNotUtf8(bytes) };
+}
+
+function whyNotUtf8(bytes: Buffer): string {
+  // Latin-1 has one character for each byte, and a line feed is never part of a longer character in UTF-8.
+  const line = bytes.toString('latin1').split('\n').findIndex((one) => !isUtf8(Buffer.from(one, 'latin1'))) + 1;
+  return `line ${String(line)}: the file is not UTF-8; put it back from git, or save it in UTF-8 and correct the characters that are wrong`;
 }
 
 // A capability left out in silence takes its claims with it, and a change record the reason of a claim:
@@ -104,13 +165,19 @@ const neverLeftOut: ReadonlySet<StoreKind> = new Set<StoreKind>(['capability', '
  * Refuses a link that does not lead to a folder, and says what to do. A folder that is not there is
  * a new project: a link that leads nowhere looks the same when it is read, and is not.
  */
-async function refuseLinkToNoFolder(kind: StoreKind, path: string, code: unknown): Promise<void> {
-  const { folder } = layout[kind];
+export async function refuseLinkToNoFolder(path: string, folder: string): Promise<void> {
   try {
     if (!(await lstat(path)).isSymbolicLink()) return;
   } catch (error) {
     if (isMissing(error)) return;
     throw error;
+  }
+  let code: unknown;
+  try {
+    await readdir(path);
+    return;
+  } catch (error) {
+    code = codeOf(error);
   }
   const refuse = (where: string, todo: string): never => {
     throw new CommandError(`the store cannot be read: ${folder}/ is a symbolic link ${where}`, [
@@ -138,6 +205,15 @@ const yamlEnding = /\.ya?ml$/i;
 // In capabilities/ nothing that starts with a dot counts: no id does, and other programs leave such files.
 const madeByOthers = (kind: StoreKind): RegExp => (kind === 'capability' ? /^\./ : /^\.[#_]/);
 
+function looksLikeOne(kind: StoreKind, name: string): boolean {
+  return yamlEnding.test(name) && !madeByOthers(kind).test(name);
+}
+
+function whyNotAPlainFile(entry: Dirent): string | undefined {
+  if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
+  return entry.isFile() ? undefined : 'is not a file';
+}
+
 /** The id that a file is meant to have, whatever its ending in YAML, or its endings. */
 function meantId(name: string): string {
   return name.replace(/(\.ya?ml)+$/i, '');
@@ -147,9 +223,9 @@ function meantId(name: string): string {
 function whyLeftOut(kind: StoreKind, entry: Dirent, entries: readonly Dirent[]): string | undefined {
   const { folder, extension } = layout[kind];
   const { name } = entry;
-  if (!yamlEnding.test(name) || madeByOthers(kind).test(name)) return undefined;
-  if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
-  if (!entry.isFile()) return 'is not a file';
+  if (!looksLikeOne(kind, name)) return undefined;
+  const why = whyNotAPlainFile(entry);
+  if (why !== undefined) return why;
   const wellEnded = name.endsWith(extension);
   const id = wellEnded ? name.slice(0, -extension.length) : meantId(name);
   try {

@@ -24,7 +24,7 @@ export function validateModel<K extends ModelKind>(kind: K, data: unknown): Vali
   if (documentKinds.has(kind)) {
     const newer = newerFormat(data);
     if (newer !== undefined) {
-      return { ok: false, problems: [`contextdoc: written by a newer ContextDoc (format ${String(newer)})`] };
+      return { ok: false, problems: [`contextdoc: written by a newer ContextDoc (format ${String(newer)}): update ContextDoc to read it`] };
     }
   }
   const result = schemaOf[kind].safeParse(data);

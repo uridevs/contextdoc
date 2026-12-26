@@ -1039,12 +1039,16 @@ describe('ctxdoc check', () => {
     });
   });
 
-  it('exits 2 for a store that cannot be read', async () => {
+  it('names what lint names, says which claims it could not check, and exits 1', async () => {
     await writeFile(store('capabilities', 'order-pricing.yaml'), 'contextdoc: 1\n');
-    const result = await run(['check']);
-    expect(result.code).toBe(2);
-    expect(result.stdout).toBe('');
-    expect(result.stderr).toMatch(/^ctxdoc: capabilities\/order-pricing\.yaml cannot be read\n/);
+    const linted = await run(['lint']);
+    expect(linted).toMatchObject({ code: 1, stderr: '' });
+    const { code: exit, stdout, stderr } = await run(['check']);
+    expect({ exit, stderr }).toEqual({ exit: 1, stderr: '' });
+    expect(stdout.startsWith(linted.stdout)).toBe(true);
+    expect(stdout).toContain('The claims of capabilities/order-pricing.yaml were not checked, because it cannot be read.\n');
+    expect(stdout).toMatch(/\d+ problems in the store, named above\.\n$/);
+    expect(stdout).not.toContain('Nothing to review');
   });
 });
 
@@ -1301,7 +1305,7 @@ describe('ctxdoc lint', () => {
         'capabilities/billing.yaml: owners: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
         '',
       ].join('\n'),
       stderr: '',
@@ -1318,7 +1322,7 @@ describe('ctxdoc lint', () => {
       code: 1,
       stdout: [
         'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
         '',
       ].join('\n'),
       stderr: '',
@@ -1341,7 +1345,7 @@ describe('something in capabilities/ that looks like a capability and is not rea
     stdout: '',
     stderr: `ctxdoc: the store cannot be read: part of capabilities/ would be left out\n  ${problem}\n`,
   });
-  const reading = [['check'], ['lint'], ['lint', '--json'], ['show'], ['show', '--json'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'], ['render'], ['render', 'order-pricing']];
+  const reading = [['show'], ['show', '--json'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'], ['render'], ['render', 'order-pricing']];
   const addAgain = ['capability', 'add', 'order-pricing', '--title', 'T', '--summary', 'S.'];
   const writing = [bulkRule, addAgain, ['link', 'clm-00000002', 'src/pricing.ts#priceOrder']];
 
@@ -1352,7 +1356,7 @@ describe('something in capabilities/ that looks like a capability and is not rea
     await writeFile(join(workspace, 'src', 'pricing.ts'), 'export function priceOrder() {}\n');
   });
 
-  it('is named by every command, with exit code 2, and nothing is written', async () => {
+  it('is named by every command, with exit code 2 but for check and lint, which go on, and nothing is written', async () => {
     await rename(store('capabilities', 'order-pricing.yaml'), store('capabilities', 'order-pricing.yml'));
     const before = await everyFile();
 
@@ -1361,6 +1365,9 @@ describe('something in capabilities/ that looks like a capability and is not rea
         refused('capabilities/order-pricing.yml: must end in .yaml, in lower case'),
       );
     }
+    const line = 'capabilities/order-pricing.yml: must be called order-pricing.yaml\n';
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: line, stderr: '' });
+    expect(await run(['check'])).toEqual({ code: 1, stdout: `${line}No claim was checked.\n1 problem in the store, named above.\n`, stderr: '' });
     expect(await everyFile()).toEqual(before);
   });
 
@@ -1375,6 +1382,11 @@ describe('something in capabilities/ that looks like a capability and is not rea
       expect(await run(command), command.join(' ')).toEqual(
         refused('capabilities/order-pricing.yaml: is a symbolic link; put the file itself in its place'),
       );
+    }
+    for (const command of ['lint', 'check']) {
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 1, stderr: '' });
+      expect(result.stdout).toContain('capabilities/order-pricing.yaml: is a symbolic link; put the file itself in its place\n');
     }
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect([await readFile(real, 'utf8'), await everyFile()]).toEqual(before);
@@ -1415,23 +1427,20 @@ describe('a store that cannot be read whole', () => {
     expect(await readdir(workspace)).not.toContain('gone');
   });
 
-  it('is refused by check and lint when a change record ends in .yml, until it has its name back', async () => {
+  it('is named by check and lint, which go on, when a change record ends in .yml, until it has its name back', async () => {
     const record = store('changes', '2026-12-17-chg-00000001.yaml');
     const misnamed = store('changes', '2026-12-17-chg-00000001.yml');
     await rename(record, misnamed);
     const before = await everyFile();
 
-    for (const command of [['check'], ['lint'], ['lint', '--json']]) {
-      expect(await run(command), command.join(' ')).toEqual({
-        code: 2,
-        stdout: '',
-        stderr: [
-          'ctxdoc: the store cannot be read: part of changes/ would be left out',
-          '  changes/2026-12-17-chg-00000001.yml: must be called 2026-12-17-chg-00000001.yaml',
-          '',
-        ].join('\n'),
-      });
-    }
+    const [file, problem] = ['changes/2026-12-17-chg-00000001.yml', 'must be called 2026-12-17-chg-00000001.yaml'];
+    expect(await run(['check'])).toEqual({
+      code: 1,
+      stdout: `${file}: ${problem}\n1 claim checked, and no code or test of it has changed.\n1 problem in the store, named above.\n`,
+      stderr: '',
+    });
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: `${file}: ${problem}\n`, stderr: '' });
+    expect(JSON.parse((await run(['lint', '--json'])).stdout)).toEqual([{ file, problem }]);
     expect(await everyFile()).toEqual(before);
 
     await rename(misnamed, record);

@@ -124,7 +124,7 @@ describe('validateModel', () => {
 
   it.each([2, 17])('refuses a file of format %i, written by a newer ContextDoc', (format) => {
     expect(problemsOf('capability', { ...capability, contextdoc: format, unknownLaterField: true })).toEqual([
-      `contextdoc: written by a newer ContextDoc (format ${String(format)})`,
+      `contextdoc: written by a newer ContextDoc (format ${String(format)}): update ContextDoc to read it`,
     ]);
   });
 

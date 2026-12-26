@@ -209,7 +209,7 @@ describe('parseDocument', () => {
   it('refuses a file a newer ContextDoc wrote', () => {
     expect(parseDocument('settings', 'contextdoc: 3\nproject: sample-app\n')).toEqual({
       ok: false,
-      problems: ['contextdoc: written by a newer ContextDoc (format 3)'],
+      problems: ['contextdoc: written by a newer ContextDoc (format 3): update ContextDoc to read it'],
     });
   });
 

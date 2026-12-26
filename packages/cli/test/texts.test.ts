@@ -359,7 +359,11 @@ describe('a store that already has every kind of character, in every field', () 
       { file: 'capabilities/order-pricing.yaml', problem: `${with_('key')}: unknown key` },
     ]);
     expect((await run(['lint', '--json'])).stdout).not.toMatch(unseen);
-    for (const args of [['show'], ['check'], ['render'], ['show', '--file', 'src/pricing.ts']]) {
+    const checked = await run(['check']);
+    expect(checked).toMatchObject({ code: 1, stderr: '' });
+    expect(checked.stdout.split('\n')[0]).toBe(`capabilities/order-pricing.yaml: ${line}`);
+    expect(checked.stdout).not.toMatch(unseen);
+    for (const args of [['show'], ['render'], ['show', '--file', 'src/pricing.ts']]) {
       expect(await run(args)).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: capabilities/order-pricing.yaml cannot be read\n  ${line}\n` });
     }
   });

@@ -138,6 +138,10 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
+          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do.",
+          "try": "node packages/cli/dist/bin.js lint --help"
+        },
+        {
           "text": "`ctxdoc show --file` answers which claims depend on a file before someone touches it: each one with its capability and the code or the tests of that file it is tied to.",
           "try": "node packages/cli/dist/bin.js show --help"
         },
@@ -459,6 +463,10 @@
         {
           "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Cuando ese código o ese test ya no está donde estaba, lo dice, y no que ha cambiado. Cuando su nombre es ahora algo que no se puede atar, también lo dice. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
           "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer.",
+          "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
           "text": "`ctxdoc show --file` responde qué afirmaciones dependen de un fichero antes de que alguien lo toque: cada una con su capacidad y con el código o los tests de ese fichero a los que está atada.",

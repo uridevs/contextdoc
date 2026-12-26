@@ -46,6 +46,10 @@ function watched(inner: Store): Store {
       note(`list ${kind}`);
       return inner.list(kind);
     },
+    files: (kind) => {
+      note(`files ${kind}`);
+      return inner.files(kind);
+    },
     read: (kind, id) => {
       note(`read ${kind}`);
       return inner.read(kind, id);

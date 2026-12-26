@@ -22,6 +22,9 @@ export function documentPath(kind: StoreKind, id: string): string {
 // The settings kind holds one document, contextdoc.yaml.
 export const SETTINGS_ID = 'contextdoc';
 
+/** A file that is, or looks like, a document of a kind, whatever its name: its text, or why it cannot be read and what to do. */
+export type StoreFile = { name: string } & ({ ok: true; text: string } | { ok: false; problem: string });
+
 export interface Store {
   /**
    * The ids of one kind, sorted. Rejects with a CommandError when capabilities or change records
@@ -29,7 +32,15 @@ export interface Store {
    * never leaves it out in silence. A store with none yet gives an empty list.
    */
   list(kind: StoreKind): Promise<string[]>;
-  /** The text of one document, or undefined when there is none. */
+  /**
+   * The same files that list looks at, sorted, with what list refuses among them: only for check and
+   * lint, which name each one and go on. It rejects only when the folder itself cannot be reached.
+   */
+  files(kind: 'capability' | 'change'): Promise<StoreFile[]>;
+  /**
+   * The text of one document, or undefined when there is none. Rejects with a CommandError when it is
+   * not UTF-8: read with another character in place of a wrong byte, it could be written back so.
+   */
   read(kind: StoreKind, id: string): Promise<string | undefined>;
   /** Writes one document, replacing the one with the same id. */
   write(kind: StoreKind, id: string, text: string): Promise<void>;

@@ -30,6 +30,7 @@ import {
   type CapabilitySummary,
   type Claim,
   type CodeLink,
+  type LintProblem,
   type SourceRef,
   type Store,
   type TestToLink,
@@ -66,6 +67,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   };
   const outJson = (value: unknown): void => {
     environment.stdout(`${jsonOf(value, withoutEmail)}\n`);
+  };
+
+  const printProblem = ({ file, problem }: LintProblem): void => {
+    out(`${file}: ${problem}`);
   };
 
   const program = new Command('ctxdoc')
@@ -219,10 +224,11 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to; exit 1 when some of it changed, is no longer there, or cannot be read or compared. Changes no file and runs no test')
+    .description('compare every claim with the code and the tests it is tied to, and name what lint names; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
-      const { checked, toReview } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
+      const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
+      problems.forEach(printProblem);
       toReview.forEach(({ capability: capabilityId, claim: claimId, text, code, tests }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
         code.forEach(({ target, problem }) => {
@@ -235,10 +241,16 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const claims = `${String(checked)} ${checked === 1 ? 'claim' : 'claims'}`;
       if (toReview.length > 0) {
         out(`${String(toReview.length)} of ${claims} to review.`);
-        exitCode = PROBLEMS_FOUND;
+      } else if (problems.length > 0) {
+        out(checked === 0 ? 'No claim was checked.' : `${claims} checked, and no code or test of ${checked === 1 ? 'it' : 'them'} has changed.`);
       } else {
         out(`Nothing to review: ${checked === 0 ? 'no claim is tied to code or tests yet' : `${claims} checked`}.`);
       }
+      notRead.forEach((file) => {
+        out(`The claims of ${file} were not checked, because it cannot be read.`);
+      });
+      if (problems.length > 0) out(`${String(problems.length)} ${problems.length === 1 ? 'problem' : 'problems'} in the store, named above.`);
+      if (toReview.length > 0 || problems.length > 0) exitCode = PROBLEMS_FOUND;
     });
 
   program
@@ -318,9 +330,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       if (options.json === true) {
         outJson(problems);
       } else {
-        problems.forEach(({ file, problem }) => {
-          out(`${file}: ${problem}`);
-        });
+        problems.forEach(printProblem);
       }
       exitCode = problems.length === 0 ? DONE : PROBLEMS_FOUND;
     });

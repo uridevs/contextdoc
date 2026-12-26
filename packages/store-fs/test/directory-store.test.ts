@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandError } from '@contextdoc/core';
@@ -277,5 +277,76 @@ describe('directory store', () => {
     await symlink(join(root, 'elsewhere'), join(root, 'capabilities'), 'junction');
 
     expect(await createDirectoryStore(root).list('capability')).toEqual(['order-pricing']);
+  });
+
+  it.each(folders)('gives every file that is or looks like one, with why it cannot be read: %s', async (kind, folder, id) => {
+    const store = createDirectoryStore(root);
+    expect(await store.files(kind)).toEqual([]);
+    await store.write(kind, id, 'good\n');
+    const path = (name: string): string => join(root, folder, name);
+    await writeFile(path(`${id}.yml`), 'other\n');
+    await writeFile(path('bad..name.YAML'), '');
+    await writeFile(path('latin.yaml'), Buffer.from('a: b\nc: caf\xe9\n', 'latin1'));
+    await mkdir(path('folder.yaml'));
+    await symlink(path(`${id}.yaml`), path('link.yaml'), 'file');
+    await writeFile(path('notes.txt'), 'x\n');
+    await writeFile(path(`._${id}.yaml`), 'x\n');
+
+    expect(await store.files(kind)).toEqual(
+      [
+        { name: `${id}.yaml`, ok: true, text: 'good\n' },
+        { name: `${id}.yml`, ok: true, text: 'other\n' },
+        { name: 'bad..name.YAML', ok: true, text: '' },
+        { name: 'folder.yaml', ok: false, problem: `is not a file; take it out of ${folder}/` },
+        { name: 'latin.yaml', ok: false, problem: notUtf8(2) },
+        { name: 'link.yaml', ok: false, problem: 'is a symbolic link; put the file itself in its place' },
+      ].sort((a, b) => (a.name < b.name ? -1 : 1)),
+    );
+  });
+
+  const notUtf8 = (line: number): string =>
+    `line ${String(line)}: the file is not UTF-8; put it back from git, or save it in UTF-8 and correct the characters that are wrong`;
+
+  it.each(folders)('refuses to read one that is not UTF-8, so that no command writes it again with another character: %s', async (kind, folder, id) => {
+    const store = createDirectoryStore(root);
+    await store.write(kind, id, 'x\n');
+    await writeFile(join(root, folder, `${id}.yaml`), Buffer.from('caf\xe9\n', 'latin1'));
+
+    const refused = expect(store.read(kind, id)).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({ message: `${folder}/${id}.yaml cannot be read`, problems: [notUtf8(1)] });
+    expect(await store.list(kind)).toEqual([id]);
+  });
+
+  // Windows has no such permission, and root needs none.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says that there is no permission to read a file', async () => {
+    const store = createDirectoryStore(root);
+    await store.write('change', record, 'x\n');
+    await chmod(join(root, 'changes', `${record}.yaml`), 0o000);
+
+    expect(await store.files('change')).toEqual([
+      { name: `${record}.yaml`, ok: false, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
+    ]);
+  });
+
+  it.each(folders)('gives no file when the folder is a link to nowhere, and says so: %s', async (kind, folder) => {
+    await symlink(join(root, 'gone'), join(root, folder), 'junction');
+    await expect(createDirectoryStore(root).files(kind)).rejects.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`,
+    });
+  });
+
+  it.each(['capabilities', 'changes', 'views'])('starts no change while %s/ is a link to nowhere, and lets go of the store', async (folder) => {
+    await symlink(join(root, 'gone'), join(root, folder), 'junction');
+    let started = false;
+    const change = (): Promise<void> => {
+      started = true;
+      return Promise.resolve();
+    };
+    await expect(createDirectoryStore(root).exclusively(change)).rejects.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`,
+    });
+    expect(started).toBe(false);
+    expect(await readdir(root)).toEqual([folder]);
   });
 });

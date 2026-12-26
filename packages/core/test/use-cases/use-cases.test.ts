@@ -350,7 +350,8 @@ describe('lintStore', () => {
       { file: 'capabilities/billing.yaml', problem: 'title: Invalid input: expected string, received undefined' },
       {
         file: 'capabilities/billing.yaml',
-        problem: 'claim clm-00000002 refers to change chg-00000009, which has no change record',
+        problem:
+          'claim clm-00000002 refers to change chg-00000009, which has no change record: put back changes/2026-12-17-chg-00000009.yaml, for example from git',
       },
       {
         file: 'capabilities/order-pricing.yaml',
@@ -365,10 +366,10 @@ describe('lintStore', () => {
     const text = (await store.read('change', file)) ?? '';
     await store.write('change', file, `${text}extra: 1\n`);
 
-    expect(await lintStore(store)).toEqual([{ file: `changes/${file}.yaml`, problem: 'extra: unknown key' }]);
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`]);
 
     await store.write('change', file, 'id: [\n');
-    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`]);
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`]);
   });
 
   it('reads no claims from a capability written by a newer ContextDoc', async () => {
@@ -377,7 +378,7 @@ describe('lintStore', () => {
     await store.write('capability', 'billing', text.replace('contextdoc: 1', 'contextdoc: 2'));
 
     expect(await lintStore(store)).toEqual([
-      { file: 'capabilities/billing.yaml', problem: 'contextdoc: written by a newer ContextDoc (format 2)' },
+      { file: 'capabilities/billing.yaml', problem: 'contextdoc: written by a newer ContextDoc (format 2): update ContextDoc to read it' },
     ]);
   });
 
@@ -393,6 +394,11 @@ describe('lintStore', () => {
 
     expect(await lintStore(store)).toEqual([
       { file: 'capabilities/order-pricing.yaml', problem: 'claim clm-00000002 has no source' },
+      {
+        file: 'capabilities/order-pricing.yaml',
+        problem:
+          'claim clm-00000002 has other sources than changes/2026-12-17-chg-00000001.yaml, which brought it: put back those of that record',
+      },
     ]);
   });
 
@@ -421,7 +427,8 @@ describe('lintStore', () => {
     expect(await lintStore(store)).toEqual([
       {
         file: 'changes/2026-12-18-chg-00000001.yaml',
-        problem: 'change id chg-00000001 is also used in changes/2026-12-17-chg-00000001.yaml',
+        problem:
+          'change id chg-00000001 is also used in changes/2026-12-17-chg-00000001.yaml, which has the right name and counts: compare them and keep one',
       },
     ]);
   });
@@ -433,7 +440,7 @@ describe('lintStore', () => {
     await store.write('capability', 'invoices', text);
 
     expect(await lintStore(store)).toEqual([
-      { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices' },
+      { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices: change one of the two' },
     ]);
   });
 
@@ -446,7 +453,8 @@ describe('lintStore', () => {
     expect(await lintStore(store)).toEqual([
       {
         file: 'capabilities/order-pricing.yaml',
-        problem: 'claim clm-00000002 refers to change chg-00000001, which has no change record',
+        problem:
+          'claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
       },
     ]);
   });
