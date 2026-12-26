@@ -152,7 +152,8 @@ describe('a command that finds the lock of another one', () => {
         'ctxdoc: the store is in use by another command, which did not end in 0.03 s. Nothing was saved, and this can be run again',
         `  ${lock()}: made by the process 4321 on 2026-01-05 at 08:55:34 UTC`,
         '  if that command is still running, wait until it ends and run this again',
-        '  if it was cut short, make sure that no other ctxdoc is running and delete that folder. Then see with ctxdoc show whether its change is there, and run ctxdoc check',
+        '  if it was cut short, make sure that no other ctxdoc is running and delete that folder',
+        '  then run ctxdoc check, which names a claim that was saved by half, and see with ctxdoc show whether the change is there. check does not name the ties that a link saved by half: if show does not have them, run that link again',
         '',
       ]);
     }

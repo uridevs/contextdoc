@@ -323,7 +323,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('lint')
-    .description('check every file of the store; exit 1 when there are problems')
+    .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 when there is something. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
       const problems = await lintStore(openFolder(await locateStore(environment, storeOption())));

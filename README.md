@@ -79,7 +79,7 @@ Several people or agents can write in one store at the same time, in the same fo
 | Another command is writing | Waits for it, up to 10 seconds. |
 | The other one does not end in that time | Exits 2, and says that nothing was saved, that you can run it again, and which folder is in the way: `.lock` in the store, with the process that made it and when. |
 | Others write one after another during all that time | Exits 2, and says that the store was in use, that nothing was saved and that you can run it again. |
-| A command was cut short while it wrote, and left `.lock` there | The next one that writes says the same. Make sure that no other `ctxdoc` is running and delete that folder; then see with `show` whether its change is there, and run `check`. ContextDoc never deletes a lock that it did not make. |
+| A command was cut short while it wrote, and left `.lock` there | The next one that writes says the same. Make sure that no other `ctxdoc` is running and delete that folder. Then run `check`, which names a claim that was saved by half, and see with `show` whether the change is there. `check` does not name the ties that a `link` saved by half: if `show` does not have them, run that `link` again. ContextDoc never deletes a lock that it did not make. |
 | Something else is in the place of `.lock`, such as a file or a symbolic link | Exits 2, says what it is, and touches neither it nor what a link leads to. |
 | You press Ctrl-C, another program stops it or its terminal is closed | While it writes, it ends its change and lets go of the store. While it waits for another one, it stops with nothing saved. It exits 130, 143 or 129. |
 
