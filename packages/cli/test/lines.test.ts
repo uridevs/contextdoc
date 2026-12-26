@@ -60,6 +60,18 @@ describe('a line that is longer than the terminal', () => {
     expect(Math.max(...[first, ...others].map(columnsOf))).toBeLessThan(40);
   });
 
+  it('is cut in a time in proportion to its length', () => {
+    // The best of three, so that a moment with the computer busy does not count.
+    const time = (length: number): number =>
+      Math.min(...[1, 2, 3].map(() => {
+        const start = performance.now();
+        linesFor('a'.repeat(length), 80);
+        return performance.now() - start;
+      }));
+    // Ten times as long takes about ten times the time, and a hundred when each part goes over all the rest.
+    expect(time(300_000) / time(30_000)).toBeLessThan(40);
+  });
+
   it('is cut at 80 columns when the terminal says 0', () => {
     const text = 'a'.repeat(200);
     expect(linesFor(text, 0)).toEqual(linesFor(text, 80));

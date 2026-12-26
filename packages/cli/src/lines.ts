@@ -54,7 +54,9 @@ function partsOf(text: string, first: number, others: number): string[] {
 /** Where the part that fits ends: after a word when that does not leave it nearly empty, and if not, wherever it is full. */
 function endOfPart(characters: readonly string[], from: number, room: number): number {
   let [end, width, afterWord, widthAfterWord] = [from, 0, from, 0];
-  for (const character of characters.slice(from)) {
+  // Only as far as it fits: to go over the rest for each part would take the square of the time.
+  while (end < characters.length) {
+    const character = characters[end] ?? '';
     width += mostColumnsOf(character);
     if (width > room && end > from) return widthAfterWord * 2 > room ? afterWord : end;
     end += 1;
