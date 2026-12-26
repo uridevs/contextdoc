@@ -232,6 +232,24 @@ describe('how the code is asked for', () => {
     }
   });
 
+  it('asks at once for all that is in one file, and for the next one when those are answered', async () => {
+    await linkClaim(context, { claim: euros, targets: [quantity], actor: ada });
+    let waiting: string[] = [];
+    const together: string[][] = [];
+    const slow: Anchoring = {
+      ...anchoring,
+      resolve: async (target) => {
+        waiting.push(target.path);
+        for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+        if (waiting.length > 0) together.push(waiting);
+        waiting = [];
+        return anchoring.resolve(target);
+      },
+    };
+    await showCapability({ store, anchoring: slow }, 'order-pricing');
+    expect(together).toEqual([['src/pricing.ts', 'src/pricing.ts', 'src/pricing.ts'], ['src/notice.ts']]);
+  });
+
   it('is only for the claims that show gives', async () => {
     asked = [];
     await claimsOfFile({ store, anchoring, files }, 'src/pricing.ts');

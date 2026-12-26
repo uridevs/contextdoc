@@ -83,7 +83,10 @@ async function lookAt(claims: readonly Claim[], anchoring: Anchoring): Promise<M
     else its.push(one);
   }
   const found = new Map<Anchor | TestRef, Found>();
-  for (const { tie, ask } of [...byFile.values()].flat()) found.set(tie, await ask());
+  for (const its of byFile.values()) {
+    // Those of one file at once: they wait for the same file, and one after another the waits add up.
+    await Promise.all(its.map(async ({ tie, ask }) => found.set(tie, await ask())));
+  }
   return found;
 }
 
