@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type * as SampleApp from '../fixtures/sample-app/src/index.js';
 import { applyCase, cases } from '../scripts/check-accuracy-cases.js';
+import { measure, runMeasure } from '../scripts/check-accuracy.js';
 
 const repository = join(import.meta.dirname, '..');
 const source = join(repository, 'fixtures', 'sample-app', 'src');
@@ -132,5 +133,91 @@ describe('the changes that measure check', () => {
     const one = { name: 'Seven copies', why: '', edits: [{ file: 'src/pricing.ts', from: 'BULK_QUANTITY = 7', to: '' }] };
     expect(() => applyCase(one, files)).toThrow('"Seven copies" cannot be applied to src/pricing.ts: this text has to be there once, and is not in it: "BULK_QUANTITY = 7"');
     expect(() => applyCase({ ...one, edits: [{ file: 'src/pricing.ts', from: 'BULK_QUANTITY', to: '' }] }, files)).toThrow('"Seven copies" cannot be applied to src/pricing.ts: this text has to be there once, and is in it 3 times');
+  });
+});
+
+describe('measuring check', () => {
+  const named = (...names: string[]): typeof cases => names.map((name) => {
+    const one = cases.find((other) => other.name === name);
+    if (one === undefined) throw new Error(`no case is called ${name}`);
+    return one;
+  });
+  const [five, unseen, comment, hard] = named(
+    'The bulk discount starts at six copies, not five',
+    'The division behind the helper of percentages gives half',
+    'A comment is written again',
+    'Hard: += is written in full',
+  );
+  const some = [five, unseen, comment, hard].filter((one) => one !== undefined);
+  const nothing = (): Promise<string[]> => Promise.resolve([]);
+
+  async function run(options: Omit<Parameters<typeof runMeasure>[0], 'stdout'>): Promise<{ code: number; stdout: string }> {
+    let stdout = '';
+    const code = await runMeasure({ ...options, stdout: (text) => (stdout += text) });
+    return { code, stdout };
+  }
+
+  it('runs the real check on each change, and gives the same in any order', async () => {
+    const results = await measure(some);
+    expect(results.map(({ one, claims, isRight }) => [one.name, claims.length, isRight])).toEqual([
+      [five?.name, 1, true],
+      // Only the claim on rounding, which is not the one that has to be looked at.
+      [unseen?.name, 1, false],
+      [comment?.name, 0, true],
+      [hard?.name, 3, false],
+    ]);
+    expect((await measure([...some].reverse())).reverse()).toEqual(results);
+  });
+
+  it('shows two figures with their counts, and each change with what was expected and what happened', async () => {
+    const { code, stdout } = await run({ cases: some });
+    expect(code).toBe(0);
+    expect(stdout).toContain('Changes of behaviour that check detects: 1 of 2, 50.0% (the target is at least 95%)\n');
+    expect(stdout).toContain('Other changes that check warns of all the same: 1 of 2, 50.0% (the target is at most 5%)\n');
+    expect(stdout).toMatch(/warning +warning +The bulk discount starts at six copies, not five\n/);
+    expect(stdout).toMatch(/warning +other claim +The division behind the helper of percentages gives half\n.*\n +Known: The claim is tied to percentOf/);
+    expect(stdout).toMatch(/nothing +nothing +A comment is written again\n/);
+    expect(stdout).toMatch(/nothing +warning +Hard: \+= is written in full\n/);
+  });
+
+  it('fails when a change of behaviour that was detected is not any more, and not for one known to be missed', async () => {
+    const { code, stdout } = await run({ cases: some, check: nothing });
+    expect(code).toBe(1);
+    expect(stdout).toContain('0 of 2, 0.0%');
+    expect(stdout.split('No longer detected, so this fails:\n')[1]).toBe('  The bulk discount starts at six copies, not five\n');
+  });
+
+  it('does not fail for a warning too many, which counts in the figure', async () => {
+    // Clean the first time, when nothing is changed yet, and then every claim each time.
+    let times = 0;
+    const everything = (): Promise<string[]> => {
+      times += 1;
+      return Promise.resolve(times === 1 ? [] : some.flatMap(({ claim }) => claim ?? []));
+    };
+    const { code, stdout } = await run({ cases: some, check: everything });
+    expect(code).toBe(0);
+    expect(stdout).toContain('all the same: 2 of 2, 100.0%');
+    expect(stdout).toContain('Detected now, and the list says that it is not: take its "missed" out');
+  });
+
+  it('measures nothing when check already warns of the code as it is', async () => {
+    await expect(measure(some, () => Promise.resolve(['A claim.']))).rejects.toThrow('with nothing changed, check already names: A claim.');
+  });
+
+  it('names the change whose text is not there', async () => {
+    const lost = { name: 'Seven copies', why: '', edits: [{ file: 'src/pricing.ts', from: 'BULK_QUANTITY = 7', to: '' }] };
+    await expect(measure([lost])).rejects.toThrow('"Seven copies" cannot be applied to src/pricing.ts');
+  });
+
+  it('adds the same to the summary of the run, as tables', async () => {
+    const summaryFile = join(scratch, 'summary.md');
+    await writeFile(summaryFile, 'What another step wrote\n');
+    await run({ cases: some, summaryFile });
+    const summary = await readFile(summaryFile, 'utf8');
+    expect(summary).toMatch(/^What another step wrote\n/);
+    expect(summary).toContain('| Changes of behaviour that `check` detects | **1 of 2, 50.0%** | at least 95% |');
+    expect(summary).toContain('| Other changes that `check` warns of all the same | **1 of 2, 50.0%** | at most 5% |');
+    expect(summary).toContain('| ✅ | The bulk discount starts at six copies, not five | warning | warning |');
+    expect(summary).toContain('| ❌ | Hard: += is written in full | nothing | warning |');
   });
 });

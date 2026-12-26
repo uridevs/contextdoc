@@ -41,6 +41,10 @@ jobs:
       - run: pnpm build
       - run: node packages/cli/dist/bin.js lint --store fixtures/sample-store
       - run: node packages/cli/dist/bin.js check --store fixtures/sample-store
+      # Shows its figures here and in the summary of the run. In one job, so that the list is not there six times.
+      - name: How often check is right
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: pnpm check-accuracy
       - name: Demo
         shell: bash
         run: bash scripts/demo.sh "$RUNNER_TEMP/ctxdoc-demo"

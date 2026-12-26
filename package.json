@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test": "vitest run",
     "build": "pnpm -r build",
-    "sample-store": "node scripts/sample-store.js"
+    "sample-store": "node scripts/sample-store.js",
+    "check-accuracy": "node scripts/check-accuracy.js"
   },
   "devDependencies": {
     "@contextdoc/core": "workspace:*",
