@@ -42,11 +42,11 @@ export function openDirectory(
 }
 
 /** Tells a failure of the file system, as a CommandError, apart from a bug. */
-export async function reportingIo<T>(operation: Promise<T>): Promise<T> {
+export async function reportingIo<T>(operation: Promise<T>, words?: (path: string) => string): Promise<T> {
   try {
     return await operation;
   } catch (error) {
-    throw reported(error);
+    throw reported(error, words);
   }
 }
 

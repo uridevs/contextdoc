@@ -48,7 +48,7 @@ import { linesFor } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported } from './open-directory.js';
 import { confirmPrompt, modeNames, printQuestion } from './question.js';
-import { isInside, openRepository } from './repository-files.js';
+import { openRepository, placeIn } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h). A command that the person stops while it
@@ -529,16 +529,6 @@ function openCode(root: string): Anchoring & CodeText {
     textOf: (path, symbol) => fromRoot(anchoring.textOf(path, symbol)),
     textOfTest: (path, title) => fromRoot(anchoring.textOfTest(path, title)),
   };
-}
-
-/**
- * A path of the system as it is said from the root of the repository, and nothing of one that is not in it: what is
- * said of a claim is also written in the views, which others read.
- */
-function placeIn(root: string, path: string): string {
-  if (!isInside(root, path)) return 'a path outside the repository';
-  const place = shownPath(root, path);
-  return place === '.' ? 'the root of the repository' : `'${place}'`;
 }
 
 function collect(value: string, previous: string[]): string[] {

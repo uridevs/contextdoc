@@ -1261,7 +1261,7 @@ describe('ctxdoc show --file', () => {
   it('says that the repository cannot be read, and not that ContextDoc has a bug', async () => {
     const result = await run(['show', '--file', 'src/pricing.ts'], { git: { root: join(workspace, 'gone') } });
     expect(result.code).toBe(2);
-    expect(result.stderr).toMatch(/^ctxdoc: ENOENT: [^\n]*gone'\n$/);
+    expect(result.stderr).toBe('ctxdoc: ENOENT: no such file or directory, realpath the root of the repository\n');
   });
 
   it('takes a capability or a file, and not both', async () => {

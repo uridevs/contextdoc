@@ -358,6 +358,52 @@ it('render works without a git repository, and it and the views say that the cod
   expect(await view()).toContain(`_(in-doubt, ${bulk})_`);
 });
 
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('what the system does not let read is named with no path of this computer', () => {
+  it('in show --file, a folder on the way', async () => {
+    await chmod(at(`${app}/src`), 0o600);
+    try {
+      const { code, stdout, stderr } = await run('show', '--file', pricing);
+      expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
+      expect(stderr).toBe(`ctxdoc: EACCES: permission denied, realpath '${pricing}'\n`);
+    } finally {
+      await chmod(at(`${app}/src`), 0o700);
+    }
+  });
+
+  it('the folder of the capabilities', async () => {
+    await chmod(at('.contextdoc/capabilities'), 0o000);
+    try {
+      for (const args of [['check'], ['lint'], ['show'], ['show', 'order-pricing'], ['show', '--file', pricing], ['render']]) {
+        const { code, stdout, stderr } = await run(...args);
+        expect({ code, stdout }, args.join(' ')).toEqual({ code: 2, stdout: '' });
+        expect(stderr).toBe('ctxdoc: the store cannot be read: there is no permission to read capabilities/\n  capabilities: give that permission back\n');
+      }
+    } finally {
+      await chmod(at('.contextdoc/capabilities'), 0o700);
+    }
+  });
+
+  it('a file whose name has what a replacement gives a meaning to', async () => {
+    const odd = "a$&$'b.ts";
+    await writeFile(at(odd), 'export const a = 1;\n');
+    await chmod(at(odd), 0o000);
+    const { code, stderr } = await run('link', bulk, odd);
+    expect(code).toBe(2);
+    expect(stderr).toBe(`ctxdoc: EACCES: permission denied, open '${odd}'\n`);
+  });
+
+  it('a file of a repository whose root git gives by a link', async () => {
+    await symlink(workspace, at('by-a-link'), 'dir');
+    await chmod(at(pricing), 0o000);
+    const real = systemEnvironment(workspace, { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() });
+    let stdout = '';
+    const root = (): Promise<string> => Promise.resolve(at('by-a-link'));
+    await runCli(['show', 'order-pricing'], { ...real, git: { ...real.git, root }, stdout: (text) => { stdout += text; } });
+    expect(stdout).toContain(`  - Not checked: ${pricing}#priceOrder: EACCES: permission denied, open a path outside the repository\n`);
+    expect(stdout).not.toContain(workspace);
+  });
+});
+
 it('show and render are refused when changes/ is a link that leads nowhere, as check is, and no view is written', async () => {
   await rename(at('.contextdoc/changes'), at('moved'));
   await symlink(at('gone'), at('.contextdoc/changes'), 'junction');
