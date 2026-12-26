@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
@@ -1390,6 +1390,76 @@ describe('something in capabilities/ that looks like a capability and is not rea
     }
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect([await readFile(real, 'utf8'), await everyFile()]).toEqual(before);
+  });
+});
+
+describe('a .contextdoc that cannot be used, in a folder whose parent has a store', () => {
+  const inner = (): string => join(workspace, 'inner');
+  const here = (): string => join(inner(), '.contextdoc');
+  const noPermissions = process.platform === 'win32' || process.getuid?.() === 0;
+
+  beforeEach(async () => {
+    await initWithCapability();
+    expect((await run(bulkRule)).code).toBe(0);
+    await mkdir(inner());
+  });
+
+  const commands = [
+    ['init'], ['check'], ['lint'], ['lint', '--json'], ['show'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'],
+    ['render'], bulkRule, ['capability', 'add', 'billing', '--title', 'T', '--summary', 'S.'], ['link', 'clm-00000002', 'src/pricing.ts'],
+  ];
+
+  async function expectRefused(message: string, todo: string): Promise<void> {
+    const before = await everyFile();
+    const refusal = (shown: string): Run => ({
+      code: 2,
+      stdout: '',
+      stderr: `ctxdoc: the store cannot be read: ${message.replace('<it>', shown)}\n  ${shown}: ${todo}\n`,
+    });
+    for (const command of commands) {
+      expect(await run(command, { cwd: inner() }), command.join(' ')).toEqual(refusal('.contextdoc'));
+      expect(await run([...command, '--store', 'inner/.contextdoc']), `${command.join(' ')} --store`).toEqual(refusal('inner/.contextdoc'));
+      if (command[0] === 'init') continue;
+      expect(await run(command, { env: { CONTEXTDOC_STORE: here() } }), `${command.join(' ')} by the variable`).toEqual(refusal('inner/.contextdoc'));
+    }
+    expect(await everyFile()).toEqual(before);
+    expect(await readdir(inner())).toEqual(['.contextdoc']);
+    expect((await readdir(workspace)).sort()).toEqual(['.contextdoc', 'inner']);
+  }
+
+  it('is refused by every command when it is a link that leads nowhere', async () => {
+    await symlink(join(workspace, 'gone'), here(), 'junction');
+    await expectRefused('<it>/ is a symbolic link that leads nowhere', 'put back the folder it leads to, or put the folder itself in its place');
+  });
+
+  it('is refused by every command when it is a link in a loop', async () => {
+    await symlink(here(), here(), 'junction');
+    await expectRefused('<it>/ is a symbolic link in a loop, so it leads nowhere', 'make it lead to the folder, or put the folder itself in its place');
+  });
+
+  it('is refused by every command when it is a file', async () => {
+    await writeFile(here(), 'x\n');
+    await expectRefused('<it> is not a folder', 'take it out of there, or put the folder of the store in its place');
+  });
+
+  it.skipIf(noPermissions).each([
+    ['read', 'none at all', 0o000],
+    ['read', 'only to enter', 0o300],
+    ['enter', 'only to read', 0o600],
+  ])('is refused by every command when there is no permission to %s it: %s', async (what, _given, mode) => {
+    await mkdir(here());
+    await chmod(here(), mode);
+    try {
+      await expectRefused(`there is no permission to ${what} <it>/`, 'give that permission back');
+    } finally {
+      await chmod(here(), 0o700);
+    }
+  });
+
+  it('is used when it is a link to a store', async () => {
+    await run(['init', '--store', 'other']);
+    await symlink(join(workspace, 'other'), here(), 'junction');
+    expect(await run(['show'], { cwd: inner() })).toEqual({ code: 0, stdout: 'No capabilities yet.\n', stderr: '' });
   });
 });
 

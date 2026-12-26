@@ -49,7 +49,7 @@ export async function reportingIo<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-function reported(error: unknown): unknown {
+export function reported(error: unknown): unknown {
   // Node names the system call only in errors that come from the operating system.
   return error instanceof Error && 'syscall' in error ? new CommandError(error.message) : error;
 }

@@ -1,4 +1,4 @@
-import { basename, resolve } from 'node:path';
+import { basename } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
@@ -37,7 +37,7 @@ import {
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
-import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, shownPath } from './locate-store.js';
+import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reportingIo } from './open-directory.js';
 import { openRepository } from './repository-files.js';
 
@@ -102,7 +102,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .command('init')
     .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
     .action(async () => {
-      const folder = resolve(environment.cwd, storeOption() ?? DEFAULT_STORE_FOLDER);
+      const folder = await placeForStore(environment, storeOption());
       await initStore(openFolder(folder), { project: basename(environment.cwd) || 'project' });
       out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
     });

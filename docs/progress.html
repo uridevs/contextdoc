@@ -138,7 +138,7 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
-          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do.",
+          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
@@ -465,7 +465,7 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
-          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer.",
+          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
