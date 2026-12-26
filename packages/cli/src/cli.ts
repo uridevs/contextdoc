@@ -24,7 +24,6 @@ import {
   renderStoreViews,
   showCapability,
   testStrengths,
-  visible,
   whyNotOneLine,
   type Actor,
   type AnchorMode,
@@ -43,6 +42,7 @@ import {
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
+import { linesFor } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported } from './open-directory.js';
 import { isInside, openRepository } from './repository-files.js';
@@ -69,10 +69,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     });
   // Everything printed goes through one of these two, which mark or escape what is not seen in a text.
   const out = (line: string): void => {
-    environment.stdout(`${visible(line)}\n`);
+    environment.stdout(textOfLines(linesFor(line, environment.terminal?.columns('stdout'))));
   };
   const outJson = (value: unknown): void => {
     environment.stdout(`${jsonOf(value, withoutEmail)}\n`);
+  };
+
+  // And what goes wrong, through this one, each line with its own indent.
+  const outError = (...lines: string[]): void => {
+    environment.stderr(textOfLines(lines.flatMap((line) => linesFor(line, environment.terminal?.columns('stderr')))));
   };
 
   const printProblem = ({ file, problem }: LintProblem): void => {
@@ -86,8 +91,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .configureOutput({
       writeOut: environment.stdout,
       writeErr: environment.stderr,
-      outputError: (message, write) => {
-        write(usageError(message));
+      outputError: (message) => {
+        outError(...usageError(message));
       },
     })
     .showHelpAfterError(false);
@@ -307,7 +312,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         if (notLookedAt === undefined || claims === 0) return;
         const line = `${codeNotLookedAt}: ${notLookedAt}`;
         // Beside the JSON, which stays whole for who reads it.
-        if (options.json === true) environment.stderr(`ctxdoc: ${visible(line)}\n`);
+        if (options.json === true) outError(`ctxdoc: ${line}`);
         else out(line);
       };
       if (capabilityId !== undefined) {
@@ -377,32 +382,34 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       return error.exitCode === 0 ? DONE : BAD_USAGE;
     }
     if (error instanceof CommandError) {
-      environment.stderr(`ctxdoc: ${visible(error.message)}\n${error.problems.map((problem) => `  ${visible(problem)}\n`).join('')}`);
+      outError(`ctxdoc: ${error.message}`, ...error.problems.map((problem) => `  ${problem}`));
       return stopCode ?? BAD_USAGE;
     }
     if (error instanceof InvalidStoreIdError) {
-      environment.stderr(`ctxdoc: ${visible(error.message)}\n`);
+      outError(`ctxdoc: ${error.message}`);
       return BAD_USAGE;
     }
-    environment.stderr(
-      `ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.\n${detailsOf(error)}\n`,
-    );
+    outError('ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.', ...detailsOf(error));
     return BUG;
   }
 }
 
-/** An error of commander, which repeats what was typed. Its suggestion is the only line break that is its own. */
-function usageError(message: string): string {
-  const [suggestion = '\n'] = /\n\(Did you mean [^\n]*\)\n$/.exec(message) ?? [];
-  return `${visible(message.slice(0, -suggestion.length))}${suggestion}`;
+function textOfLines(lines: readonly string[]): string {
+  return lines.map((line) => `${line}\n`).join('');
 }
 
-/** An unexpected error and where it happened. The line breaks of its message are marked, and those of its stack are kept. */
-function detailsOf(error: unknown): string {
-  if (!(error instanceof Error)) return visible(String(error));
+/** An error of commander, which repeats what was typed. Its suggestion is the only line break that is its own. */
+function usageError(message: string): string[] {
+  const [suggestion = '\n'] = /\n\(Did you mean [^\n]*\)\n$/.exec(message) ?? [];
+  return [message.slice(0, -suggestion.length), suggestion.trim()].filter((line) => line !== '');
+}
+
+/** An unexpected error and where it happened. The line breaks of its message are marked later, and those of its stack are kept. */
+function detailsOf(error: unknown): string[] {
+  if (!(error instanceof Error)) return [String(error)];
   const { name, message, stack = '' } = error;
   const calls = stack.slice(stack.indexOf(message) + message.length).split('\n').slice(1);
-  return [`${name}: ${message}`, ...calls].map(visible).join('\n');
+  return [`${name}: ${message}`, ...calls];
 }
 
 /** For jsonOf: an author in a file of an earlier version may have an e-mail, which is not printed. */

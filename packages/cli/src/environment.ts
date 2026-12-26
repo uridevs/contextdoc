@@ -12,6 +12,12 @@ export interface GitReader {
   root(): Promise<string>;
 }
 
+/** The terminal that the command was opened in, or as much of it as there is. */
+export interface Terminal {
+  /** How wide it is: 0 when it does not say, and undefined when that output is a file or a pipe. */
+  columns(output: 'stdout' | 'stderr'): number | undefined;
+}
+
 /**
  * Everything the command line takes from the outside world. The real one comes from
  * systemEnvironment(); tests and the sample-store script pass a fixed clock and fixed ids.
@@ -24,6 +30,8 @@ export interface CliEnvironment {
   clock: Clock;
   ids: IdSource;
   git: GitReader;
+  /** Without one, everything is printed as for a pipe. */
+  terminal?: Terminal;
   /**
    * Asks to be told, in place of ending the process, when the person stops the command, and gives what
    * takes that back. It is told the exit code of a command stopped that way, such as 130 for Ctrl-C.

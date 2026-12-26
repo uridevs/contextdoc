@@ -18,6 +18,9 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
     git: gitIn(cwd, env),
+    terminal: {
+      columns: (output) => (process[output].isTTY ? process[output].columns : undefined),
+    },
     onStop,
   };
 }
