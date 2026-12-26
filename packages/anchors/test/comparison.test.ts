@@ -94,6 +94,21 @@ describe('the names of published files', () => {
     expect(names).toBeGreaterThan(500);
   });
 
+  // Few files have a name like these, and which ones are compared depends on what is installed.
+  it.each([
+    ["['a b']", "['a b']"],
+    ["[ /* c */ 'a  b' ]", "['a  b']"],
+    ["[k( 'a // b', \"/* c */\" )]", "[k('a // b',\"/* c */\")]"],
+    ['[`a ${ b } c`]', '[`a ${b} c`]'],
+    ['[/a b/ . source]', '[/a b/.source]'],
+    ['[ Symbol . iterator ]', '[Symbol.iterator]'],
+  ])('are the same for both parsers in %s', (written, name) => {
+    const code = `class C { ${written}() {} }`;
+    const tree = otherTree('x.ts', code);
+    expect(tree && otherDeclarations(tree, code).map((one) => one.name)).toEqual(['C', `C.${name}`]);
+    expect(namesIn('x.ts', code)?.map((one) => one.name)).toEqual(['C', `C.${name}`]);
+  });
+
   it.each(spoilt.map(([what], index): [string, number] => [what, index]))('are different for a reader that %s', { timeout }, (_, index) => {
     expect(compare().ofSpoilt[index]).toBeGreaterThan(0);
   });
