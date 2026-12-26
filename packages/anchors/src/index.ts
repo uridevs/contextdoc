@@ -2,7 +2,7 @@ import { basename, extname } from 'node:path';
 import type { AnchorResolution, Anchoring, CodeText, FileResolution, SignatureResolution, TestResolution, TextResolution, Unresolved, UnresolvedReason } from '@contextdoc/core';
 import { readSource } from './files.js';
 import { linesIn, linesWithout, stretchesOf } from './passages.js';
-import type { Language, NameSearch, Reading } from './reader.js';
+import type { Language, NameSearch, Reader, Reading, Unreadable } from './reader.js';
 import { typescript } from './typescript/index.js';
 import { lostText, piecesOf, valueOfDeclarations, valueOfFile } from './value.js';
 
@@ -75,7 +75,17 @@ type Ask = <T>(path: string, rules: string | undefined, asked: string, answer: (
 
 function askIn(repository: string): Ask {
   // Only the last file, so that a big repository is not kept whole. Who asks for many goes file by file.
-  let last: { path: string; text: string; reading: Reading } | undefined;
+  let last: { path: string; text: string; reading: Reading | Unreadable } | undefined;
+  // Those that ask while a file is being read wait for the same text: however many they are, it is opened once and
+  // there is one copy of it. Whoever asks later has it read again.
+  const beingRead = new Map<string, ReturnType<typeof readSource>>();
+  const read = (path: string): ReturnType<typeof readSource> => {
+    const started = beingRead.get(path);
+    if (started !== undefined) return started;
+    const reading = readSource(repository, path).finally(() => beingRead.delete(path));
+    beingRead.set(path, reading);
+    return reading;
+  };
 
   return async (path, rules, asked, answer) => {
     // Before looking for the file: only the version that has those rules knows what the target may be.
@@ -87,7 +97,7 @@ function askIn(repository: string): Ask {
       return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}`);
     }
 
-    const source = await readSource(repository, path);
+    const source = await read(path);
     if (source === 'outside') return unresolved('cannot-be-read', `${path} leads outside the repository through a symbolic link`);
     if (source === 'nowhere') return unresolved('cannot-be-read', `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
     if (source === 'missing') {
@@ -103,19 +113,25 @@ function askIn(repository: string): Ask {
     try {
       if (last?.path !== path || last.text !== text) {
         last = undefined;
-        const reading = reader.read(basename(path), text);
-        if ('error' in reading) return unreadable(reading.error.line, reading.error.words);
-        const lost = lostText(text, reading);
-        if (lost !== undefined) return unreadable(text.slice(0, lost).split('\n').length, 'this version does not know how to read what is written there');
-        last = { path, text, reading };
+        last = { path, text, reading: readWhole(reader, path, text) };
       }
-      return answer(last.reading, language, written);
+      const { reading } = last;
+      return 'error' in reading ? unreadable(reading.error.line, reading.error.words) : answer(reading, language, written);
     } catch (error) {
       // Wherever the stack ends, nothing is said of the file: part of it was not looked at.
       if (error instanceof RangeError) return unreadable(1, 'the code of the file is nested too deep');
       throw error;
     }
   };
+}
+
+/** A file is read whole or not at all: with a part that the reader loses, nothing of it is good. */
+function readWhole(reader: Reader, path: string, text: string): Reading | Unreadable {
+  const reading = reader.read(basename(path), text);
+  if ('error' in reading) return reading;
+  const lost = lostText(text, reading);
+  if (lost === undefined) return reading;
+  return { error: { line: text.slice(0, lost).split('\n').length, words: 'this version does not know how to read what is written there' } };
 }
 
 function notFound({ isThere, because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Unresolved {

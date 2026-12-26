@@ -303,6 +303,24 @@ describe('a claim that is not checked', () => {
     expect(await view('technical')).toContain('EACCES: permission denied');
     expect(await view('technical')).not.toContain(workspace);
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is each one when the system does not let the root of the repository be read, and no view has a path of this computer', async () => {
+    const paths = [['.', 'the root of the repository'], [app, `'${app}'`]] as const;
+    for (const [folder, said] of paths) {
+      await chmod(at(folder), 0o300);
+      try {
+        expect((await run('render')).code).toBe(0);
+        const { stdout } = await run('show', 'order-pricing');
+        expect(stdout).toContain(`  - Not checked: ${pricing}#priceOrder: EACCES: permission denied, scandir ${said}\n`);
+        for (const text of [stdout, await view(), await view('technical')]) {
+          expect(text.match(/not-checked/g)).toHaveLength(3);
+          expect(text).not.toContain(workspace);
+        }
+      } finally {
+        await chmod(at(folder), 0o700);
+      }
+    }
+  });
 });
 
 it('without a git repository, show says that every claim tied to code is not checked, and why', async () => {

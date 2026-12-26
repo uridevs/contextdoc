@@ -49,7 +49,11 @@ export async function reportingIo<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-export function reported(error: unknown): unknown {
+/** The path that the system names is told as it is, or in the words that are given for it. */
+export function reported(error: unknown, words?: (path: string) => string): unknown {
   // Node names the system call only in errors that come from the operating system.
-  return error instanceof Error && 'syscall' in error ? new CommandError(error.message) : error;
+  if (!(error instanceof Error && 'syscall' in error)) return error;
+  if (words === undefined || !('path' in error) || typeof error.path !== 'string') return new CommandError(error.message);
+  const { path } = error;
+  return new CommandError(error.message.replaceAll(`'${path}'`, () => words(path)));
 }

@@ -570,7 +570,7 @@ describe('ctxdoc link', () => {
   it('says that the code cannot be read, and not that ContextDoc has a bug', async () => {
     const result = await run(['link', 'clm-00000002', priceTarget], { git: { root: join(workspace, 'gone') } });
     expect(result.code).toBe(2);
-    expect(result.stderr).toMatch(/^ctxdoc: ENOENT: [^\n]*gone'\n$/);
+    expect(result.stderr).toBe('ctxdoc: ENOENT: no such file or directory, realpath the root of the repository\n');
   });
 });
 

@@ -1,4 +1,4 @@
-import { basename, join, sep } from 'node:path';
+import { basename } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
@@ -44,8 +44,8 @@ import {
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment } from './environment.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
-import { openDirectory, reportingIo } from './open-directory.js';
-import { openRepository } from './repository-files.js';
+import { openDirectory, reported } from './open-directory.js';
+import { isInside, openRepository } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h). A command that the person stops while it
@@ -448,12 +448,11 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
 function openCode(root: string): Anchoring {
   const anchoring = createAnchoring(root);
-  // By its path from the root: what is said of a claim is also written in the views, which others read.
   const fromRoot = async <T>(asked: Promise<T>): Promise<T> => {
     try {
-      return await reportingIo(asked);
+      return await asked;
     } catch (error) {
-      throw error instanceof CommandError ? new CommandError(error.message.replaceAll(join(root, sep), ''), error.problems) : error;
+      throw reported(error, (path) => placeIn(root, path));
     }
   };
   return {
@@ -462,6 +461,16 @@ function openCode(root: string): Anchoring {
     resolveFile: (path, rules) => fromRoot(anchoring.resolveFile(path, rules)),
     resolveTest: (target, rules) => fromRoot(anchoring.resolveTest(target, rules)),
   };
+}
+
+/**
+ * A path of the system as it is said from the root of the repository, and nothing of one that is not in it: what is
+ * said of a claim is also written in the views, which others read.
+ */
+function placeIn(root: string, path: string): string {
+  if (!isInside(root, path)) return 'a path outside the repository';
+  const place = shownPath(root, path);
+  return place === '.' ? 'the root of the repository' : `'${place}'`;
 }
 
 function collect(value: string, previous: string[]): string[] {
