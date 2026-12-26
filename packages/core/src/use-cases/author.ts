@@ -1,14 +1,7 @@
+import { asOneName, holdsEmail } from '../model/person-names.js';
 import type { Actor } from '../model/schemas.js';
 import { problemsOfNewTexts, whyNotOneLine } from '../model/texts.js';
 import { CommandError } from './command-error.js';
-
-/**
- * Whether a name holds an e-mail: an @ with something right before it and right after it. A handle
- * such as @acme/payments is not one. NFKC turns the wide and the small @ into the plain one.
- */
-export function holdsEmail(name: string): boolean {
-  return /[^\s([{<]@\S/u.test(name.normalize('NFKC'));
-}
 
 /**
  * The name of the person who answers, as it is stored and shown: the one that git has at that moment, and no other
@@ -16,8 +9,7 @@ export function holdsEmail(name: string): boolean {
  */
 export function nameToAnswer(inGit: string | undefined): string {
   const setting = 'git config user.name';
-  // Only the spaces around it: trim() would also take away an invisible character.
-  const name = (inGit ?? '').replace(/^\p{Zs}+|\p{Zs}+$/gu, '');
+  const name = asOneName(inGit ?? '');
   if (name === '') throw new CommandError(`git has no name for you, and the answer is kept with it: set ${setting}. Nothing was saved`);
   const why = whyNotOneLine(name);
   if (why !== undefined) throw new CommandError(`${setting} ${why}. Nothing was saved`);

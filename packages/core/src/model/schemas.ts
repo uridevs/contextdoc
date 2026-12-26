@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { hasNameIn, intentOfPeople, personNames } from './person-names.js';
 
 // The model of docs/architecture.md, as it stands in milestone 1. Behaviors and derived sections
 // arrive in milestone 5 as optional fields. Object keys are listed in the order files are written.
@@ -182,8 +183,21 @@ const confirmOp = z.strictObject({
   tests: z.array(testRef).exactOptional(),
 });
 
+const someOrNone = 'must have at least one, or not be there';
+
+// A change of the list of who can answer, with the whole list as it leaves it (ADR-0024, "The list").
+const peopleOp = z.strictObject({
+  op: z.literal('people'),
+  recordedAt: timestamp,
+  /** The last records of the list that it comes after. None in the first one. */
+  after: z.array(changeId).min(1, someOrNone).exactOptional(),
+  list: personNames.min(1, 'must have at least one name'),
+  add: personNames.min(1, someOrNone).exactOptional(),
+  remove: personNames.min(1, someOrNone).exactOptional(),
+});
+
 // The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp], { error: 'must be add, link or confirm' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, peopleOp], { error: 'must be add, link, confirm or people' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -204,12 +218,26 @@ const changeRecordFields = z.strictObject({
   status: z.enum(['open', 'applied', 'discarded']),
 });
 
-const isAnswer = ({ delta }: z.infer<typeof changeRecordFields>): boolean => delta.some(({ op }) => op === 'confirm');
+type RecordFields = z.infer<typeof changeRecordFields>;
+const isAnswer = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'confirm');
+const isOfPeople = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'people');
+
+/** The sentence of the tool is always good: somebody can be called as one of its words. */
+function namesNobody({ actor: { name }, intent, delta }: RecordFields): boolean {
+  if (intent === intentOfPeople) return true;
+  return !hasNameIn(intent, [name, ...delta.flatMap((one) => (one.op === 'people' ? [...one.list, ...(one.add ?? []), ...(one.remove ?? [])] : []))]);
+}
 
 export const changeRecord = changeRecordFields
   .refine((record) => !isAnswer(record) || record.actor.type === 'human', { error: 'only a person answers for a claim', path: ['actor', 'type'] })
   .refine((record) => !isAnswer(record) || record.origin === 'manual', { error: 'must be manual in the record of an answer', path: ['origin'] })
-  .refine((record) => !isAnswer(record) || record.delta.length === 1, { error: 'must have only the answer', path: ['delta'] });
+  .refine((record) => !isAnswer(record) || record.delta.length === 1, { error: 'must have only the answer', path: ['delta'] })
+  .refine((record) => !isOfPeople(record) || record.actor.type === 'human', { error: 'only a person changes the list of who can answer', path: ['actor', 'type'] })
+  .refine((record) => !isOfPeople(record) || record.origin === 'manual', { error: 'must be manual in a record of the list of who can answer', path: ['origin'] })
+  .refine((record) => !isOfPeople(record) || record.delta.length === 1, { error: 'must have only the change of the list', path: ['delta'] })
+  // One that was discarded by hand would bring back the list before it, and nobody would be told.
+  .refine((record) => !isOfPeople(record) || record.status === 'applied', { error: 'must be applied in a record of the list of who can answer', path: ['status'] })
+  .refine((record) => !isOfPeople(record) || namesNobody(record), { error: 'must not have a name in it', path: ['intent'] });
 
 export type Settings = z.infer<typeof settings>;
 export type Capability = z.infer<typeof capability>;

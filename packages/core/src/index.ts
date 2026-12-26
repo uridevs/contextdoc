@@ -13,6 +13,7 @@ export type {
   TestStrength,
 } from './model/schemas.js';
 export { testStrengths } from './model/schemas.js';
+export { holdsEmail, intentOfPeople } from './model/person-names.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
 export { jsonOf, problemsOfNewTexts, visible, visibleCode, whyNotOneLine } from './model/texts.js';
@@ -49,7 +50,6 @@ export {
 } from './ports/store.js';
 export { codeNotLookedAt, renderCapabilityViews, type RenderOptions, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
-export { holdsEmail } from './use-cases/author.js';
 export { addCapability, assertCapabilityId, initStore, readCapability, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';

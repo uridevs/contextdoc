@@ -254,7 +254,8 @@ function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded
       cannotBeRead(path, `is empty: ${putBack}`);
     } else {
       parsed?.problems.forEach((problem) => { cannotBeRead(path, problem); });
-      if (!isNewer(file.text)) cannotBeRead(path, `cannot be read as a change record: ${putBack}`);
+      if (parsed?.onlyUnknown === true) cannotBeRead(path, 'has a field or an operation that this version does not know: update ContextDoc to read it');
+      else if (!isNewer(file.text)) cannotBeRead(path, `cannot be read as a change record: ${putBack}`);
     }
     const idInName = changeId.safeParse(/chg-[0-9a-z]{8}/.exec(file.name)?.[0]);
     if (idInName.success) changeFiles.set(idInName.data, path);
@@ -288,18 +289,21 @@ function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded
 
 /** What a record says that another one of the same change does not: of a claim that both speak of, the ties to other targets. */
 function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecord {
-  type Operation = ChangeRecord['delta'][number];
+  type Operation = Exclude<ChangeRecord['delta'][number], { op: 'people' }>;
+  // The list is whole in one record, so nothing of the other one counts.
+  const isOfClaim = (operation: ChangeRecord['delta'][number]): operation is Operation => operation.op !== 'people';
+  const before = other.delta.filter(isOfClaim);
   const claimOf = (operation: Operation): string => (operation.op === 'add' ? operation.claim.id : operation.claim);
   const tiesOf = (operation: Operation): Pick<Claim, 'anchors' | 'tests'> => (operation.op === 'add' ? operation.claim : { ...operation, anchors: operation.anchors ?? [] });
   const keyOf = (operation: Operation): string => `${operation.op} ${claimOf(operation)}`;
-  const said = new Set(other.delta.map(keyOf));
+  const said = new Set(before.map(keyOf));
   const tied = new Set(
-    other.delta.flatMap((operation) => {
+    before.flatMap((operation) => {
       const { anchors, tests = [] } = tiesOf(operation);
       return [...anchors, ...tests].map(({ target }) => `${claimOf(operation)} ${target}`);
     }),
   );
-  const delta = record.delta.flatMap((operation): Operation[] => {
+  const delta = record.delta.filter(isOfClaim).flatMap((operation): Operation[] => {
     if (!said.has(keyOf(operation))) return [operation];
     // An answer is whole, with every tie of the claim, so nothing of the other one counts.
     if (operation.op === 'confirm') return [];

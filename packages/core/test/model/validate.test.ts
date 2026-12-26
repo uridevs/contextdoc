@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateModel, type ModelKind } from '../../src/index.js';
+import { intentOfPeople, validateModel, type ModelKind } from '../../src/index.js';
 
 const human = { type: 'human', name: 'Ada Lovelace', email: 'ada@example.com' };
 const agent = { type: 'agent', name: 'drafter', model: 'claude-opus-5-5' };
@@ -238,10 +238,27 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has three delta operations: add, link and confirm', () => {
+  it('has four delta operations: add, link, confirm and people', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link or confirm',
+      'delta[0].op: must be add, link, confirm or people',
     ]);
+  });
+
+  it('tells apart what is only unknown to this version from what is wrong', () => {
+    const unknown = (change: object): boolean | undefined => {
+      const read = validateModel('changeRecord', { ...changeRecord, ...change });
+      return read.ok ? undefined : read.onlyUnknown === true;
+    };
+    const link = { op: 'link', claim: rule.id, anchors: [anchor], recordedAt: '2026-12-17T10:00:00Z' };
+    expect(unknown({ delta: [link] })).toBeUndefined();
+    expect(unknown({ lost: [] })).toBe(true);
+    expect(unknown({ delta: [{ ...link, lost: [] }] })).toBe(true);
+    expect(unknown({ delta: [{ op: 'retire', claim: rule.id }] })).toBe(true);
+    expect(unknown({ lost: [], delta: [{ op: 'retire' }, { ...link, lost: [] }] })).toBe(true);
+    expect(unknown({ lost: [], intent: '' })).toBe(false);
+    expect(unknown({ delta: [{ claim: rule.id }] })).toBe(false);
+    expect(unknown({ delta: [{ op: 3 }] })).toBe(false);
+    expect(unknown({ delta: [{ ...link, claim: 'R1', lost: [] }] })).toBe(false);
   });
 
   describe('a link operation', () => {
@@ -294,6 +311,64 @@ describe('validateModel', () => {
       const wrong = 'must be chg- and 8 characters of lowercase Crockford base32';
       expect(problemsOf('claim', { ...rule, answeredIn: 'Pedro' })).toEqual([`answeredIn: ${wrong}`]);
       expect(problemsOf('testRef', { ...testRef, acceptedIn: 'Pedro' })).toEqual([`acceptedIn: ${wrong}`]);
+    });
+  });
+
+  describe('the record of the list of who can answer', () => {
+    const people = { op: 'people', recordedAt: '2026-12-27T09:30:00Z', list: ['Ada Example', 'Pedro Example'], add: ['Pedro Example'], after: ['chg-00000001'] };
+    const record = { ...changeRecord, origin: 'manual', actor: human, intent: 'Add one more to the list.', delta: [people], status: 'applied' };
+    const problems = (change: object, operation: object = {}): string[] => problemsOf('changeRecord', { ...record, delta: [{ ...people, ...operation }], ...change });
+    const listOf = (...list: unknown[]): string[] => problems({}, { list });
+
+    it('is of a person, manual, applied, and has nothing else', () => {
+      expect(problems({})).toEqual([]);
+      expect(problems({ actor: agent })).toEqual(['actor.type: only a person changes the list of who can answer']);
+      expect(problems({ origin: 'session' })).toEqual(['origin: must be manual in a record of the list of who can answer']);
+      expect(problems({ status: 'discarded' })).toEqual(['status: must be applied in a record of the list of who can answer']);
+      expect(problems({ delta: [people, people] })).toEqual(['delta: must have only the change of the list']);
+    });
+
+    it('has what it adds, takes out and comes after only when there is something, and not yet the one that turns roles on', () => {
+      expect(problems({ delta: [{ op: 'people', recordedAt: people.recordedAt, list: ['Pedro Example'] }] })).toEqual([]);
+      expect(problems({}, { remove: ['Marta Example'] })).toEqual([]);
+      for (const field of ['after', 'add', 'remove']) expect(problems({}, { [field]: [] })).toEqual([`delta[0].${field}: must have at least one, or not be there`]);
+      expect(problems({}, { after: ['Pedro'] })).toEqual(['delta[0].after[0]: must be chg- and 8 characters of lowercase Crockford base32']);
+      expect(problems({}, { anonymize: true })).toEqual(['delta[0].anonymize: unknown key']);
+    });
+
+    it('has at least one name in the list, in order and none twice, however its letters are written', () => {
+      expect(listOf()).toEqual(['delta[0].list: must have at least one name']);
+      expect(listOf('Pedro Example', 'Ada Example')).toEqual(['delta[0].list[1]: is not in its place: the names go in the order of the codes of their characters']);
+      expect(listOf('Ada', 'Ada')).toEqual(['delta[0].list[1]: is there twice']);
+      expect(listOf('Bob', 'Zo\u00EB', 'ana', '\u00C1ngel')).toEqual([]);
+      expect(problems({}, { add: ['b', 'a'] })).toEqual(['delta[0].add[1]: is not in its place: the names go in the order of the codes of their characters']);
+      // The one with its accent apart comes first by its codes, and is the same name.
+      expect(listOf('Zoe\u0308', 'Zo\u00EB')).toEqual([
+        'delta[0].list[0]: must be written with its accents joined to their letters (Unicode NFC) and with single spaces',
+        'delta[0].list[1]: is there twice',
+      ]);
+    });
+
+    it.each([['two  spaces'], [' before'], ['after '], ['of another\u00A0kind']])('has single spaces in each name: %j', (name) => {
+      expect(listOf(name)).toEqual(['delta[0].list[0]: must be written with its accents joined to their letters (Unicode NFC) and with single spaces']);
+    });
+
+    it('has one line in each name, and no e-mail, which it does not repeat', () => {
+      expect(listOf('Pedro\nExample')).toEqual(['delta[0].list[0]: has a line break (U+000A) at character 6, and must be one line with no control characters']);
+      expect(listOf('')).toEqual(['delta[0].list[0]: must be a name']);
+      expect(listOf('pedro@example.com')).toEqual(['delta[0].list[0]: holds an e-mail, and only names are stored']);
+      expect(problems({}, { remove: ['Pedro <pedro@example.com>'] })).toEqual(['delta[0].remove[0]: holds an e-mail, and only names are stored']);
+      // Not seen, and good: every command shows them marked.
+      expect(listOf('Pe\u200Bdro', 'Pe\u202Edro')).toEqual([]);
+    });
+
+    it('has no name in its intent, and the sentence of the tool is always good', () => {
+      const why = ['intent: must not have a name in it'];
+      expect(problems({ intent: 'Add pedro example.' })).toEqual(why);
+      expect(problems({ intent: 'For Marta Example.' }, { remove: ['Marta Example'] })).toEqual(why);
+      expect(problems({ intent: `By ${human.name}` })).toEqual(why);
+      expect(problems({ intent: 'Adapted.' }, { list: ['Ada'], add: ['Ada'] })).toEqual([]);
+      expect(problems({ intent: intentOfPeople }, { list: ['Change', 'claims', 'who'], add: ['who'] })).toEqual([]);
     });
   });
 

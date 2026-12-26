@@ -16,7 +16,14 @@ export type ModelKind = keyof typeof schemaOf;
 export type ModelOf<K extends ModelKind> = z.infer<(typeof schemaOf)[K]>;
 
 // A problem reads "<path>: <what is wrong>", for example "claims[2].sources[0].type: ...".
-export type Validation<T> = { ok: true; value: T } | { ok: false; problems: string[] };
+export type Validation<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      problems: string[];
+      /** Only when each problem is a field or an operation that this version does not know: a newer one may have written it. */
+      onlyUnknown?: true;
+    };
 
 const documentKinds: ReadonlySet<ModelKind> = new Set(['settings', 'capability', 'changeRecord']);
 
@@ -31,7 +38,15 @@ export function validateModel<K extends ModelKind>(kind: K, data: unknown): Vali
   if (result.success) {
     return { ok: true, value: result.data as ModelOf<K> };
   }
-  return { ok: false, problems: result.error.issues.flatMap(describeIssue) };
+  const { issues } = result.error;
+  return { ok: false, problems: issues.flatMap(describeIssue), ...(issues.every((issue) => isUnknown(issue, data)) && { onlyUnknown: true }) };
+}
+
+function isUnknown(issue: z.core.$ZodIssue, data: unknown): boolean {
+  if (issue.code === 'unrecognized_keys') return true;
+  if (issue.code !== 'invalid_union' || issue.path.at(-1) !== 'op') return false;
+  const operation = issue.path.reduce<unknown>((value, key) => (value as Record<PropertyKey, unknown>)[key], data);
+  return typeof operation === 'string';
 }
 
 // A file from a newer ContextDoc is refused before its fields are read: they may mean other things.

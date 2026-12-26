@@ -57,6 +57,9 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
         case 'confirm':
           of(operation.claim).answers.push({ file, change: record.id, actor: record.actor, answer: operation });
           break;
+        case 'people':
+          // It is about no claim: see people.ts.
+          break;
       }
     }
   }

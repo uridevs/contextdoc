@@ -1,9 +1,9 @@
+import { holdsEmail } from '../model/person-names.js';
 import { capabilityId, type Capability } from '../model/schemas.js';
 import { parseDocument, serializeDocument } from '../model/serialize.js';
 import { problemsOfNewTexts } from '../model/texts.js';
 import { validateModel } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, type Store } from '../ports/store.js';
-import { holdsEmail } from './author.js';
 import { CommandError } from './command-error.js';
 
 export async function initStore(store: Store, input: { project: string }): Promise<void> {

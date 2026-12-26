@@ -184,7 +184,7 @@ describe('a change record that is not there or cannot be read', () => {
     [
       'has a key that is not known',
       (all) => ({ name: `${added}.yaml`, ok: true, text: `${all}extra: 1\n` }),
-      ['extra: unknown key', `cannot be read as a change record: ${putBack}`],
+      ['extra: unknown key', 'has a field or an operation that this version does not know: update ContextDoc to read it'],
     ],
     [
       'is of a newer version, and is never to be deleted',
