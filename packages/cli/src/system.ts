@@ -12,14 +12,42 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
   return {
     cwd,
     env,
-    stdout: (text) => process.stdout.write(text),
-    stderr: (text) => process.stderr.write(text),
+    stdout: writeOut,
+    stderr: writeErr,
     clock: { now: () => new Date() },
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
     git: gitIn(cwd, env),
     onStop,
   };
+}
+
+const writeOut = writerTo(() => process.stdout);
+const writeErr = writerTo(() => process.stderr);
+
+/**
+ * Writes until who reads closes the pipe, as head does when it has enough. From then on it says nothing,
+ * also not that: the command finishes its work and ends with its own code. Any other error still ends it.
+ */
+function writerTo(output: () => NodeJS.WriteStream): (text: string) => void {
+  let state: 'new' | 'open' | 'closed' = 'new';
+  return (text) => {
+    if (state === 'closed') return;
+    if (state === 'new') {
+      state = 'open';
+      // Node tells it after the write, and once for each write that was under way.
+      output().on('error', (error: NodeJS.ErrnoException) => {
+        if (!isClosedPipe(error)) throw error;
+        state = 'closed';
+      });
+    }
+    output().write(text);
+  };
+}
+
+// On Windows, a write to a closed pipe can also be told as the end of the file.
+function isClosedPipe({ code }: NodeJS.ErrnoException): boolean {
+  return code === 'EPIPE' || (process.platform === 'win32' && code === 'EOF');
 }
 
 // Ctrl-C, and what an agent or a CI job sends to a command that takes too long. The exit codes are those of a shell.
