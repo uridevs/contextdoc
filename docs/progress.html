@@ -138,6 +138,10 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
+          "text": "A claim is shown as in doubt when its code changed or is no longer there, or when it is not what its change records say. `ctxdoc check`, `ctxdoc show` and the views that `ctxdoc render` writes all say it, with the reason. The doubt is worked out each time and never stored: when the code is again as it was, the claim is no longer in doubt. A test that changed is told, and by that alone puts no claim in doubt.",
+          "try": "docs/adr/0025-a-doubt-is-worked-out.md"
+        },
+        {
           "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
@@ -161,7 +165,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
-        "`ctxdoc check` only informs: a claim whose code or tests changed is not marked as in doubt yet, and there is no command to review it."
+        "`ctxdoc` says which claims are in doubt and why, but there is no command yet to confirm, correct or retire one."
       ]
     },
     "explain": {
@@ -480,6 +484,10 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
+          "text": "Una afirmación se muestra en duda cuando su código ha cambiado o ya no está, o cuando no es lo que dicen sus registros de cambio. Lo dicen `ctxdoc check`, `ctxdoc show` y las vistas que escribe `ctxdoc render`, con el motivo. La duda se calcula cada vez y nunca se guarda: cuando el código vuelve a estar como antes, la afirmación deja de estar en duda. Si cambia un test se avisa, pero solo por eso ninguna afirmación queda en duda.",
+          "try": "docs/adr/0025-a-doubt-is-worked-out.md"
+        },
+        {
           "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
@@ -503,7 +511,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
-        "`ctxdoc check` solo informa: una afirmación cuyo código o cuyos tests han cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
+        "`ctxdoc` dice qué afirmaciones están en duda y por qué, pero todavía no hay un comando para confirmar, corregir o retirar una."
       ]
     },
     "explain": {

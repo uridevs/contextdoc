@@ -341,12 +341,18 @@ describe('a store that already has every kind of character, in every field', () 
     const view = await readFile(join(workspace, '.contextdoc', 'views', 'order-pricing.technical.md'), 'utf8');
     expect(view).not.toMatch(unseen);
     const written = (name: string): string => shown(name).replaceAll('[', '\\[');
+    // The code that these claims were tied to is not there, so each one says why it is in doubt.
+    const whyCode = [
+      '  - In doubt: src/pricing.ts\\#BULK\\_QUANTITY: has changed since it was linked (the whole piece counts)',
+      `  - In doubt: src/pricing.ts\\#${written('Code')}: the code is no longer there`,
+    ];
+    const whyTest = `  - To review: src/pricing.test.ts\\#${written('Title')}: the test is no longer there`;
     expect(view.split('\n').slice(2)).toEqual([
       ...[`# ${written('Title')}`, '', written('Summary'), '', `Owners: ${written('Owner')}`, ''],
-      ...['## Rules', '', `- ${written('Text')} _(inferred, clm-00000001)_`],
-      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ''],
-      ...['## Decisions', '', `- ${written('Text')} _(inferred, clm-00000002)_`, `  - Alternative: ${written('Alternative')}`],
-      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ''],
+      ...['## Rules', '', `- ${written('Text')} _(in-doubt, clm-00000001)_`],
+      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ...whyCode, whyTest, ''],
+      ...['## Decisions', '', `- ${written('Text')} _(in-doubt, clm-00000002)_`, `  - Alternative: ${written('Alternative')}`],
+      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ...whyCode, ''],
     ]);
     const after = await stored();
     for (const [file, bytes] of before) expect(after.get(file)).toBe(bytes);

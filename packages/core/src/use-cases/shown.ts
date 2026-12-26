@@ -30,6 +30,15 @@ export interface ShownClaim extends Claim {
   why?: Why;
 }
 
+/** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
+export function linesOfWhy({ records, code, tests }: Why): string[] {
+  return [
+    ...records.map((reason) => `In doubt: it ${reason}`),
+    ...code.map(({ target, problem, inDoubt }) => `${inDoubt ? 'In doubt' : 'To review'}: ${target}: ${problem}`),
+    ...tests.map(({ target, problem }) => `To review: ${target}: ${problem}`),
+  ];
+}
+
 /**
  * What is shown of each claim, and why (ADR-0025, "What is shown"). It is worked out each time and never
  * stored, and this is the only place that does it: every command that prints a status asks here.

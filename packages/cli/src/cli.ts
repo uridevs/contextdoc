@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
@@ -10,10 +10,12 @@ import {
   assertClaimId,
   checkClaims,
   claimsOfFile,
+  codeNotLookedAt,
   documentPath,
   holdsEmail,
   initStore,
   jsonOf,
+  linesOfWhy,
   linkClaim,
   lintStore,
   listCapabilities,
@@ -299,7 +301,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const { context, notLookedAt } = await codeToShow(store);
       const sayNotLookedAt = (claims: number): void => {
         if (notLookedAt === undefined || claims === 0) return;
-        const line = `The code was not looked at, so a claim can be in doubt and not be shown so: ${notLookedAt}`;
+        const line = `${codeNotLookedAt}: ${notLookedAt}`;
         // Beside the JSON, which stays whole for who reads it.
         if (options.json === true) environment.stderr(`ctxdoc: ${visible(line)}\n`);
         else out(line);
@@ -339,12 +341,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('render')
-    .description('write the product and technical views of one capability, or of all')
+    .description('write the product and technical views of one capability, or of all, with the claims that are in doubt now, and why')
     .argument('[capability]', 'the capability id')
     .action(async (capabilityId: string | undefined) => {
-      for (const view of await renderStoreViews(await openStore(), capabilityId)) {
-        out(`Wrote ${documentPath('view', view)}`);
-      }
+      const { context, notLookedAt } = await codeToShow(await openStore());
+      const { views, claims } = await renderStoreViews(context, capabilityId);
+      for (const view of views) out(`Wrote ${documentPath('view', view)}`);
+      if (notLookedAt !== undefined && claims > 0) out(`${codeNotLookedAt}: ${notLookedAt}`);
     });
 
   program
@@ -404,12 +407,10 @@ function withoutEmail(key: string, value: unknown): unknown {
 }
 
 /** A claim as show prints it: why it is in doubt, what else has to be reviewed, and the code and the tests it is tied to. */
-function claimLines({ id, status, kind, audience, text, anchors, tests = [], why = { records: [], code: [], tests: [] } }: ShownClaim): string[] {
+function claimLines({ id, status, kind, audience, text, anchors, tests = [], why }: ShownClaim): string[] {
   return [
     `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
-    ...why.records.map((reason) => `  - In doubt: it ${reason}`),
-    ...why.code.map(({ target, problem, inDoubt }) => `  - ${inDoubt ? 'In doubt' : 'To review'}: ${target}: ${problem}`),
-    ...why.tests.map(({ target, problem }) => `  - To review: ${target}: ${problem}`),
+    ...(why === undefined ? [] : linesOfWhy(why).map((line) => `  - ${line}`)),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
     ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
   ];
@@ -439,11 +440,19 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
 function openCode(root: string): Anchoring {
   const anchoring = createAnchoring(root);
+  // By its path from the root: what is said of a claim is also written in the views, which others read.
+  const fromRoot = async <T>(asked: Promise<T>): Promise<T> => {
+    try {
+      return await reportingIo(asked);
+    } catch (error) {
+      throw error instanceof CommandError ? new CommandError(error.message.replaceAll(join(root, sep), ''), error.problems) : error;
+    }
+  };
   return {
-    resolve: (target, rules) => reportingIo(anchoring.resolve(target, rules)),
-    resolveSignature: (target, rules) => reportingIo(anchoring.resolveSignature(target, rules)),
-    resolveFile: (path, rules) => reportingIo(anchoring.resolveFile(path, rules)),
-    resolveTest: (target, rules) => reportingIo(anchoring.resolveTest(target, rules)),
+    resolve: (target, rules) => fromRoot(anchoring.resolve(target, rules)),
+    resolveSignature: (target, rules) => fromRoot(anchoring.resolveSignature(target, rules)),
+    resolveFile: (path, rules) => fromRoot(anchoring.resolveFile(path, rules)),
+    resolveTest: (target, rules) => fromRoot(anchoring.resolveTest(target, rules)),
   };
 }
 

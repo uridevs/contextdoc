@@ -101,8 +101,8 @@ describe('a change of the store', () => {
     await initStore(watching, { project: 'sample-app' });
     await addCapability(watching, pricing);
     await addClaim({ ...context, store: watching }, rule);
-    await renderStoreViews(watching);
-    await renderStoreViews(watching, 'order-pricing');
+    await renderStoreViews({ store: watching });
+    await renderStoreViews({ store: watching }, 'order-pricing');
 
     expect(asked.filter((what) => what.includes('write'))).toHaveLength(8);
     expect(asked.filter((what) => !what.startsWith('alone: '))).toEqual([]);

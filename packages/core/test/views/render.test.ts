@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderCapabilityViews, type RenderedView } from '../../src/views/render.js';
 import type { Capability, Claim } from '../../src/model/schemas.js';
+import type { ShownCapability } from '../../src/use-cases/show.js';
+import type { ShownClaim } from '../../src/use-cases/shown.js';
 
 const provenance = {
   recordedBy: { type: 'human', name: 'Ada' },
@@ -13,7 +15,7 @@ function claim(overrides: Partial<Claim> & Pick<Claim, 'id' | 'kind' | 'text'>):
   return { audience: 'both', status: 'confirmed', anchors: [], sources: [], provenance, ...overrides };
 }
 
-function capability(claims: Claim[], overrides: Partial<Capability> = {}): Capability {
+function capability(claims: ShownClaim[], overrides: Partial<Capability> = {}): ShownCapability {
   return {
     contextdoc: 1,
     id: 'order-pricing',
@@ -26,7 +28,7 @@ function capability(claims: Claim[], overrides: Partial<Capability> = {}): Capab
   };
 }
 
-function views(cap: Capability): { product: RenderedView; technical: RenderedView } {
+function views(cap: ShownCapability): { product: RenderedView; technical: RenderedView } {
   const [product, technical] = renderCapabilityViews(cap);
   if (product === undefined || technical === undefined) throw new Error('expected two views');
   return { product, technical };
@@ -172,6 +174,35 @@ describe('renderCapabilityViews', () => {
         expect(view.text).toContain(`_(${item.status}, ${item.id})_`);
       }
     }
+  });
+
+  it('says why under a claim, in both views, as text and after its alternatives and sources', () => {
+    const why = {
+      records: ['has another text: put back "*Five*"'],
+      code: [
+        { target: 'src/a.ts#A_B', problem: 'has changed', inDoubt: true },
+        { target: 'src/b.ts', problem: 'cannot be read', inDoubt: false },
+      ],
+      tests: [{ target: 'test/a.test.ts#one', problem: 'the test is no longer there' }],
+    };
+    const { product, technical } = views(capability([{ ...ruleBoth, status: 'in-doubt', why }]));
+    const lines = [
+      '  - In doubt: it has another text: put back "\\*Five\\*"',
+      '  - In doubt: src/a.ts\\#A\\_B: has changed',
+      '  - To review: src/b.ts: cannot be read',
+      '  - To review: test/a.test.ts\\#one: the test is no longer there',
+      '',
+    ];
+    expect(product.text.split('\n').slice(10)).toEqual(['- Five or more copies get 10% off. _(in-doubt, clm-00000002)_', ...lines]);
+    expect(technical.text.split('\n').slice(11)).toEqual(['  - Source: ticket: SHOP-12 — Agreed with sales', '  - Source: commit: abc1234', ...lines]);
+  });
+
+  it('says that the code was not looked at only when it was not, and in a view that has claims', () => {
+    const line = 'The code was not looked at, so a claim can be in doubt and not be shown so.';
+    const [product, technical] = renderCapabilityViews(capability([ruleTech]), { codeLookedAt: false });
+    expect(technical?.text).toContain(`Owners: Ada, Grace\n\n${line}\n\n## Rules\n`);
+    expect(product?.text).not.toContain(line);
+    expect(views(capability([ruleTech])).technical.text).not.toContain(line);
   });
 
   it('keeps the order of the claims inside a group', () => {
