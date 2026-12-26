@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { linesFor, linesOfCodeFor } from '../src/lines.js';
 
-// Security-07, T5: in a terminal, no line of a text starts where those of the tool do.
+// In a terminal, no line of a text starts where those of the tool do.
 
 /** The columns that a line takes, for whoever counts the least: an ordinary letter one, and a Chinese one two. */
 const columnsOf = (line: string): number => Array.from(line).reduce((sum, character) => sum + (/[\u1100-\uffff]/.test(character) ? 2 : 1), 0);
@@ -34,6 +34,30 @@ describe('a line that is longer than the terminal', () => {
 
   it('keeps words whole when it can', () => {
     expect(linesFor('- one two three four five six seven', 20)).toEqual(['- one two three ', '      four five ', '      six seven']);
+  });
+
+  it.each([
+    ['a letter and its accent', 'e\u0301'],
+    ['a flag', '🇪🇸'],
+    ['an emoji and its colour', '👍🏽'],
+    ['the parts of a Korean letter', '\u1112\u1161\u11ab'],
+  ])('is not cut inside what is read as one character: %s', (_, one) => {
+    for (const columns of [16, 20, 21, 22, 23, 40, 80]) {
+      for (let before = 0; before < 8; before += 1) {
+        const text = 'a'.repeat(before) + one.repeat(60);
+        const lines = linesFor(text, columns).map((line, index) => (index === 0 ? line : line.slice(6)));
+        expect(lines.join('')).toBe(text);
+        expect(lines.filter((line) => line.replace(/^a*/, '').replaceAll(one, '') !== '')).toEqual([]);
+        expect(linesOfCodeFor([{ line: 1, text }], columns + 10).filter((line) => line.slice(9).replace(/^a*/, '').replaceAll(one, '') !== '')).toEqual([]);
+      }
+    }
+  });
+
+  it('is cut also inside one character when it is longer than a line, so that no line is longer than the terminal', () => {
+    const text = `a${'\u1100'.repeat(200)}`;
+    const [first = '', ...others] = linesFor(text, 40);
+    expect(first + others.map((line) => line.slice(6)).join('')).toBe(text);
+    expect(Math.max(...[first, ...others].map(columnsOf))).toBeLessThan(40);
   });
 
   it('is cut at 80 columns when the terminal says 0', () => {

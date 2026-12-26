@@ -33,33 +33,38 @@ function roomIn(columns: number, taken: number): number {
   return Math.max(leastRoom, (columns > 0 ? columns : usualColumns) - 1 - taken);
 }
 
+/** What is read as one character, such as a letter with its accent or a flag, can be several in the text. The language does not matter. */
+const readAsOne = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
 /** A text in parts that fit, one after another. Nothing is left out: the spaces where it is cut stay at the end of a part. */
 function partsOf(text: string, first: number, others: number): string[] {
+  const room = Math.min(first, others);
+  // One that is longer than a whole line is cut too: if not, the terminal would do it.
+  const characters = Array.from(readAsOne.segment(text), ({ segment }) => segment).flatMap((one) => (mostColumnsOf(one) > room ? Array.from(one) : one));
   const parts: string[] = [];
   let from = 0;
   do {
-    const to = endOfPart(text, from, parts.length === 0 ? first : others);
-    parts.push(text.slice(from, to));
+    const to = endOfPart(characters, from, parts.length === 0 ? first : others);
+    parts.push(characters.slice(from, to).join(''));
     from = to;
-  } while (from < text.length);
+  } while (from < characters.length);
   return parts;
 }
 
 /** Where the part that fits ends: after a word when that does not leave it nearly empty, and if not, wherever it is full. */
-function endOfPart(text: string, from: number, room: number): number {
+function endOfPart(characters: readonly string[], from: number, room: number): number {
   let [end, width, afterWord, widthAfterWord] = [from, 0, from, 0];
-  while (end < text.length) {
-    const character = String.fromCodePoint(text.codePointAt(end) ?? 0);
+  for (const character of characters.slice(from)) {
     width += mostColumnsOf(character);
     if (width > room && end > from) return widthAfterWord * 2 > room ? afterWord : end;
-    end += character.length;
+    end += 1;
     if (character === ' ') [afterWord, widthAfterWord] = [end, width];
   }
   return end;
 }
 
 /** No system says how wide a character is. This never says less than it is, so a line is cut early at worst, and never late. */
-function mostColumnsOf(character: string): number {
-  if (character === '\t') return 8;
-  return character < '\u0300' ? 1 : 2;
+function mostColumnsOf(text: string): number {
+  if (text === '\t') return 8;
+  return Array.from(text).reduce((sum, character) => sum + (character < '\u0300' ? 1 : 2), 0);
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Terminal } from '../src/index.js';
 
-// In a terminal no line of a text starts where those of the tool do, in all that it prints (security-07, T5). A pipe is as it was.
+// In a terminal no line of a text starts where those of the tool do, in all that it prints. A pipe is as it was.
 
 const shape = '- clm-00000009 [confirmed] rule, both: Books are free.';
 /** At 80 columns, a terminal that cut it by itself would put the shape at the left edge. */
