@@ -1,0 +1,25 @@
+{
+  "kind": "change",
+  "part": "Claims",
+  "summary": "Every text of a store takes one line, and is shown as what it is.",
+  "can": [
+    "Write texts with accents, quotes and the letters of any alphabet, and see them as they are.",
+    "See the invisible characters of a text, and those that change the direction of reading, marked with their code, such as {U+200B}."
+  ],
+  "rules": [
+    "A new text is one line with no control characters. With any other, the command says the field and the position of the character, and saves nothing.",
+    "Invisible characters are accepted, because some languages need them, and are stored as they are.",
+    "A store that already has any of these characters is read, and stays as it is.",
+    "Commands, messages and documents show each text on one line.",
+    "In the documents, the marks of Markdown in a text are read as text."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-02-18",
+    "Add a claim with accents, quotes and an invisible character between two words. It says that the claim was added. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text \"$(printf 'The \"caf\\303\\251\" gift\\342\\200\\213card has *no* discount.')\" --source ticket:SHOP-20 --store try-02-18",
+    "See it. The last claim has its accent and its quotes, and {U+200B} where the invisible character is. Run: node packages/cli/dist/bin.js show order-pricing --store try-02-18",
+    "Add a text of two lines. It says that the text has a line break at character 10 and must be one line. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text \"$(printf 'One line.\\nAnother line.')\" --source ticket:SHOP-20 --store try-02-18",
+    "Write the documents and look for the claim. The asterisks have a mark before them, so that they are read as text. Run: node packages/cli/dist/bin.js render order-pricing --store try-02-18 && grep \"gift\" try-02-18/views/order-pricing.product.md",
+    "Leave the clone as it was. Run: rm -r try-02-18"
+  ]
+}

@@ -3,6 +3,7 @@ import { assertStoreId, sortIds, type Store, type StoreKind } from './store.js';
 // A store that lives in memory: for tests, and for checking a model before it is written.
 export function createMemoryStore(): Store {
   const documents = new Map<StoreKind, Map<string, string>>();
+  let lastChange: Promise<unknown> = Promise.resolve();
 
   function documentsOf(kind: StoreKind): Map<string, string> {
     let ofKind = documents.get(kind);
@@ -28,6 +29,12 @@ export function createMemoryStore(): Store {
         assertStoreId(kind, id);
         documentsOf(kind).set(id, text);
       });
+    },
+    exclusively(change) {
+      const mine = lastChange.then(change);
+      // One that fails lets the next one in.
+      lastChange = mine.catch(() => undefined);
+      return mine;
     },
   };
 }

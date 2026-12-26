@@ -1,13 +1,41 @@
 import { CommandError, type Store } from '@contextdoc/core';
 import { createDirectoryStore } from '@contextdoc/store-fs';
+import type { CliEnvironment } from './environment.js';
 
-/** The directory store. A file that cannot be read or written is reported as such, not as a bug. */
-export function openDirectory(folder: string): Store {
-  const store = createDirectoryStore(folder);
+/**
+ * The directory store. A file that cannot be read or written is reported as such, not as a bug.
+ * A person who stops the command while it waits for the store, or writes in it, is attended when it has let
+ * go of the store: half way, it would leave the lock behind, or a change record without its claim.
+ */
+export function openDirectory(
+  folder: string,
+  { onStop, waitLimit }: Pick<CliEnvironment, 'onStop' | 'waitLimit'>,
+  stopped: (exitCode: number) => void,
+): Store {
+  const stop = new AbortController();
+  const store = createDirectoryStore(folder, { stop: stop.signal, ...(waitLimit === undefined ? {} : { waitLimit }) });
   return {
     list: (kind) => reportingIo(store.list(kind)),
     read: (kind, id) => reportingIo(store.read(kind, id)),
     write: (kind, id, text) => reportingIo(store.write(kind, id, text)),
+    async exclusively(change) {
+      const forget = onStop?.((exitCode) => {
+        stopped(exitCode);
+        stop.abort();
+      });
+      const its = { started: false };
+      try {
+        return await store.exclusively(() => {
+          its.started = true;
+          return change();
+        });
+      } catch (error) {
+        // What the change asks of the store is reported above. Any other error of the system in it is a bug.
+        throw its.started ? error : reported(error);
+      } finally {
+        forget?.();
+      }
+    },
   };
 }
 
@@ -16,10 +44,11 @@ export async function reportingIo<T>(operation: Promise<T>): Promise<T> {
   try {
     return await operation;
   } catch (error) {
-    // Node names the system call only in errors that come from the operating system.
-    if (error instanceof Error && 'syscall' in error) {
-      throw new CommandError(error.message);
-    }
-    throw error;
+    throw reported(error);
   }
+}
+
+function reported(error: unknown): unknown {
+  // Node names the system call only in errors that come from the operating system.
+  return error instanceof Error && 'syscall' in error ? new CommandError(error.message) : error;
 }

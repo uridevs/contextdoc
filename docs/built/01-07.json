@@ -1,0 +1,21 @@
+{
+  "kind": "new",
+  "part": "Example",
+  "summary": "There is a complete example: every rule of the sample app, tied to its code and its tests.",
+  "can": [
+    "See a complete example with three capabilities, order price, order placement and customer notice, with three rules each."
+  ],
+  "rules": [
+    "The nine rules are tied to their code, and eight of them also to their tests.",
+    "The rule \"A failed notice is retried twice.\" has no test on purpose, and is shown without one.",
+    "The check of the example finds nothing to review.",
+    "The example is written with the commands of the product: a change made by hand fails the tests of the project."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "See the three capabilities, with three claims each. Run: node packages/cli/dist/bin.js show --store fixtures/sample-store",
+    "See the rules of the price, each with its code and its tests. Run: node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store",
+    "See the ones of the notice. The one of the two retries has code and no test. Run: node packages/cli/dist/bin.js show customer-notice --store fixtures/sample-store",
+    "Check the example. It says that there is nothing to review, with 9 claims checked. Run: node packages/cli/dist/bin.js check --store fixtures/sample-store"
+  ]
+}

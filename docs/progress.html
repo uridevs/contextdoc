@@ -90,7 +90,7 @@
   "updated": "2026-12-26",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, and read them back as documents.",
+    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -106,7 +106,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "The design is written down as 23 decision records, each with the options that were rejected and why.",
+          "text": "The design is written down as 27 decision records, each with the options that were rejected and why.",
           "try": "docs/adr/README.md"
         },
         {
@@ -142,6 +142,10 @@
           "try": "node packages/cli/dist/bin.js show --help"
         },
         {
+          "text": "Several agents can write in the same store at once: twenty commands at the same time keep their twenty claims. One that cannot save because another does not end says that nothing was saved and that it can be run again. If a command was cut short, the next one that writes says so and what to do, and deletes nothing.",
+          "try": "docs/adr/0024-who-resolves-a-claim.md"
+        },
+        {
           "text": "A sample store for the whole sample app: three capabilities with three rules each, all tied to their code and eight of them to their tests. It is written by the commands, and every pull request compares it byte for byte and checks that it has nothing to review.",
           "try": "node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store"
         },
@@ -152,7 +156,7 @@
       ],
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
-        "Nothing is published on npm.",
+        "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
         "`ctxdoc check` only informs: a claim whose code or tests changed is not marked as in doubt yet, and there is no command to review it."
       ]
     },
@@ -425,7 +429,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "El diseño está escrito en 23 registros de decisión, cada uno con las opciones descartadas y el motivo.",
+          "text": "El diseño está escrito en 27 registros de decisión, cada uno con las opciones descartadas y el motivo.",
           "try": "docs/adr/README.md"
         },
         {
@@ -461,6 +465,10 @@
           "try": "node packages/cli/dist/bin.js show --help"
         },
         {
+          "text": "Varios agentes pueden escribir a la vez en el mismo almacén: veinte comandos al mismo tiempo guardan sus veinte afirmaciones. El que no puede guardar porque otro no acaba dice que no ha guardado nada y que se puede repetir. Si un comando se cortó a medias, el siguiente que escribe lo dice, explica qué hacer y no borra nada.",
+          "try": "docs/adr/0024-who-resolves-a-claim.md"
+        },
+        {
           "text": "Un almacén de ejemplo para toda la aplicación de ejemplo: tres capacidades con tres reglas cada una, todas atadas a su código y ocho de ellas a sus tests. Lo escriben los comandos, y en cada pull request se compara byte a byte y se comprueba que no tiene nada que revisar.",
           "try": "node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store"
         },
@@ -471,7 +479,7 @@
       ],
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
-        "No hay nada publicado en npm.",
+        "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
         "`ctxdoc check` solo informa: una afirmación cuyo código o cuyos tests han cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
       ]
     },

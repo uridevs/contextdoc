@@ -12,12 +12,70 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
   return {
     cwd,
     env,
-    stdout: (text) => process.stdout.write(text),
-    stderr: (text) => process.stderr.write(text),
+    stdout: writeOut,
+    stderr: writeErr,
     clock: { now: () => new Date() },
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
     git: gitIn(cwd, env),
+    onStop,
+  };
+}
+
+const writeOut = writerTo(() => process.stdout);
+const writeErr = writerTo(() => process.stderr);
+
+/**
+ * Writes until who reads closes the pipe, as head does when it has enough, or the terminal. From then on it says nothing,
+ * also not that: the command finishes its work and ends with its own code. Any other error still ends it.
+ */
+function writerTo(output: () => NodeJS.WriteStream): (text: string) => void {
+  let state: 'new' | 'open' | 'closed' = 'new';
+  return (text) => {
+    if (state === 'closed') return;
+    if (state === 'new') {
+      state = 'open';
+      // Node tells it after the write, and once for each write that was under way.
+      output().on('error', (error: NodeJS.ErrnoException) => {
+        if (!isClosedPipe(error) && !isClosedTerminal(error)) throw error;
+        state = 'closed';
+      });
+    }
+    output().write(text);
+  };
+}
+
+// On Windows, a write to a closed pipe can also be told as the end of the file.
+function isClosedPipe({ code }: NodeJS.ErrnoException): boolean {
+  return code === 'EPIPE' || (process.platform === 'win32' && code === 'EOF');
+}
+
+let terminalClosed = false;
+
+// Writing to a terminal that was closed gives the error of a broken disk. Only the signal tells one from the other.
+function isClosedTerminal({ code }: NodeJS.ErrnoException): boolean {
+  return terminalClosed && code === 'EIO';
+}
+
+// Ctrl-C, what an agent or a CI job sends to a command that takes too long, and a terminal that is closed.
+// The exit codes are those of a shell.
+const stops = [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+] as const;
+
+function onStop(told: (exitCode: number) => void): () => void {
+  const listeners = stops.map(([signal, exitCode]) => {
+    const listener = (): void => {
+      if (signal === 'SIGHUP') terminalClosed = true;
+      told(exitCode);
+    };
+    process.on(signal, listener);
+    return () => process.off(signal, listener);
+  });
+  return () => {
+    listeners.forEach((forget) => forget());
   };
 }
 

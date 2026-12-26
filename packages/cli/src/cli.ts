@@ -41,7 +41,8 @@ import { openDirectory, reportingIo } from './open-directory.js';
 import { openRepository } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
-// written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h).
+// written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h). A command that the person stops while it
+// has the store ends its change first, and then with the code that its environment gives: 130 for Ctrl-C.
 const DONE = 0;
 const PROBLEMS_FOUND = 1;
 const BAD_USAGE = 2;
@@ -54,6 +55,11 @@ const statusOrder: readonly Claim['status'][] = ['proposed', 'inferred', 'confir
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
+  let stopCode: number | undefined;
+  const openFolder = (folder: string): Store =>
+    openDirectory(folder, environment, (code) => {
+      stopCode = code;
+    });
   // Everything printed goes through one of these two, which mark or escape what is not seen in a text.
   const out = (line: string): void => {
     environment.stdout(`${visible(line)}\n`);
@@ -79,7 +85,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   // Every command but init and lint needs a store whose settings can be read.
   async function openStore(): Promise<Store> {
-    const store = openDirectory(await locateStore(environment, storeOption()));
+    const store = openFolder(await locateStore(environment, storeOption()));
     const read = parseDocument('settings', (await store.read('settings', SETTINGS_ID)) ?? '');
     if (!read.ok) {
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
@@ -92,7 +98,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
     .action(async () => {
       const folder = resolve(environment.cwd, storeOption() ?? DEFAULT_STORE_FOLDER);
-      await initStore(openDirectory(folder), { project: basename(environment.cwd) || 'project' });
+      await initStore(openFolder(folder), { project: basename(environment.cwd) || 'project' });
       out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
     });
 
@@ -308,7 +314,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('check every file of the store; exit 1 when there are problems')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
-      const problems = await lintStore(openDirectory(await locateStore(environment, storeOption())));
+      const problems = await lintStore(openFolder(await locateStore(environment, storeOption())));
       if (options.json === true) {
         outJson(problems);
       } else {
@@ -321,7 +327,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   try {
     await program.parseAsync([...argv], { from: 'user' });
-    return exitCode;
+    return stopCode ?? exitCode;
   } catch (error) {
     if (error instanceof CommanderError) {
       // Commander has already printed its message or the help.
@@ -329,7 +335,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     }
     if (error instanceof CommandError) {
       environment.stderr(`ctxdoc: ${visible(error.message)}\n${error.problems.map((problem) => `  ${visible(problem)}\n`).join('')}`);
-      return BAD_USAGE;
+      return stopCode ?? BAD_USAGE;
     }
     if (error instanceof InvalidStoreIdError) {
       environment.stderr(`ctxdoc: ${visible(error.message)}\n`);

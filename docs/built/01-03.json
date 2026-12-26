@@ -1,0 +1,26 @@
+{
+  "kind": "new",
+  "part": "Code and tests",
+  "summary": "A rule can be tied to the tests that are about it, with how much each one proves.",
+  "can": [
+    "Tie a rule or an edge case to a test by its title.",
+    "Say how much the test proves: nothing, that the code only runs, results with fake pieces, or real results.",
+    "See in the check whether what changed is the code or a test."
+  ],
+  "rules": [
+    "Only rules and edge cases can be tied to tests.",
+    "A test is read and never run.",
+    "A test that is written not to run can only be tied as one that proves nothing.",
+    "When no test has that title, nothing is saved and the message gives the title.",
+    "A change in a helper, a constant or the setup of the file of a test counts as a change of the test."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-01-03",
+    "Tie the rule of the two retries, which has no test, to one that only runs the code. It says that it was linked to the test. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-0000000p --test \"runs-only:fixtures/sample-app/test/notification.test.ts#sends the confirmation email\" --store try-01-03",
+    "Tie it to a test that does not exist. It gives the title that it did not find. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-0000000p --test \"runs-only:fixtures/sample-app/test/notification.test.ts#sends another email\" --store try-01-03",
+    "Change that test. It prints nothing. Run: perl -pi -e 's/order-1 confirmed/order-2 confirmed/' fixtures/sample-app/test/notification.test.ts",
+    "Check. It names two rules, the one of the retries among them, and says that what changed is the test. Run: node packages/cli/dist/bin.js check --store try-01-03",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-01-03"
+  ]
+}

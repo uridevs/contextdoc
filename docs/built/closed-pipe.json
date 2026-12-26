@@ -1,0 +1,18 @@
+{
+  "kind": "fix",
+  "part": "Command line",
+  "summary": "A command ends in silence when the program that reads its output stops reading.",
+  "can": [
+    "Take only the first lines of what a command prints, and get nothing else."
+  ],
+  "rules": [
+    "The command ends with the exit code that it has when all its output is read.",
+    "What the command had to save is saved all the same.",
+    "Any other error of the output, such as a full disk, is still said."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Take the first two lines of a capability. It prints its title and its summary, and nothing else. Run: node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store | head -2",
+    "Take the first line of the help. It prints one line and nothing else. Run: node packages/cli/dist/bin.js --help | head -1"
+  ]
+}

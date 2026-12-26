@@ -58,6 +58,8 @@ A test declared in a helper, a function that several groups call, needs no rule 
 
 The groups around the tied test always stay, without the other tests in them.
 
+Parentheses follow the list of ADR-0023, also around the call of a test, its arguments or its function. Those of a test or a group that goes out whole go out with it.
+
 A syntax error anywhere in the file means that the test cannot be read (ADR-0020): the value depends on the whole file.
 
 ### What runs while the file loads

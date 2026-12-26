@@ -1,0 +1,25 @@
+{
+  "kind": "new",
+  "part": "Code and tests",
+  "summary": "Whoever ties a claim chooses which part of the code counts for it.",
+  "can": [
+    "Tie a claim to a whole piece of code, to its signature only, or to a whole file.",
+    "See for each claim which of the three counts."
+  ],
+  "rules": [
+    "When nothing is chosen, the whole piece counts.",
+    "The signature is what is seen from outside: the name, what it receives and what it returns.",
+    "Of a whole file everything counts but its layout and its comments.",
+    "When a function does not write the type that it returns, its signature is accepted, and the command says that a change in what it returns will not be noticed.",
+    "A claim has each target once, with one of the three."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-01-04",
+    "Tie the rule on the tax to the signature of the rounding. It says \"signature\". Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-00000004 fixtures/sample-app/src/money.ts#divideRoundingHalfUp --signature --store try-01-04",
+    "Tie the rule of the five copies to the whole file. It says \"whole file\". Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-00000002 fixtures/sample-app/src/money.ts --store try-01-04",
+    "Write the rounding in another way, without touching its signature. It prints nothing. Run: perl -pi -e 's/2 \\* numerator/numerator * 2/' fixtures/sample-app/src/money.ts",
+    "Check. It names the rule of the five copies, for the file, and the one on rounding, for the whole piece. It does not name the one on the tax. Run: node packages/cli/dist/bin.js check --store try-01-04",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-01-04"
+  ]
+}

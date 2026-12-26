@@ -1,0 +1,21 @@
+{
+  "kind": "change",
+  "part": "Code and tests",
+  "summary": "A file of TypeScript, TSX or JavaScript is read whole or not at all, and when it cannot be read the message has the line and the reason.",
+  "can": [
+    "Know the line and the reason when a file of code cannot be read."
+  ],
+  "rules": [
+    "With a syntax error anywhere in a file, no claim can be tied to its code.",
+    "The check names the claims of a file that cannot be read, and goes on with the others.",
+    "A file that is not UTF-8 cannot be read.",
+    "A claim tied by a version that read the code with other rules is named as one that cannot be compared, which does not mean that its code changed."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Put a syntax error at the end of a file of the sample app. It prints nothing. Run: echo \"function (\" >> fixtures/sample-app/src/money.ts",
+    "Check. It names the two rules tied to that file, and says that it cannot be read, with the line, 20, and the reason. Run: node packages/cli/dist/bin.js check --store fixtures/sample-store",
+    "Tie a claim to that file. It says the same line and that the claim was not linked. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-00000004 fixtures/sample-app/src/money.ts#percentOf --store fixtures/sample-store",
+    "Leave the clone as it was. Run: git restore fixtures"
+  ]
+}

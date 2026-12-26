@@ -1,0 +1,23 @@
+{
+  "kind": "new",
+  "part": "Check",
+  "summary": "One command names the claims whose code has changed since they were tied.",
+  "can": [
+    "Check all the claims at once, and see which ones describe code that is not the same any more.",
+    "See for each claim which piece of its code changed."
+  ],
+  "rules": [
+    "A change of layout or comments does not count.",
+    "The check only informs: it changes no file.",
+    "It ends with 0 when there is nothing to review, and with 1 when there is something.",
+    "What cannot be read is named too, and never counts as nothing to review.",
+    "Tying a claim again to the same piece of code is refused, so it does not take the warning away."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Check the sample store. It says that there is nothing to review, with 9 claims checked. Run: node packages/cli/dist/bin.js check --store fixtures/sample-store",
+    "Make the discount of the sample app start at six copies, and not at five. It prints nothing. Run: perl -pi -e 's/BULK_QUANTITY = 5/BULK_QUANTITY = 6/' fixtures/sample-app/src/pricing.ts",
+    "Check again. It names the rule of the five copies and the piece that changed, BULK_QUANTITY, and no other rule. Run: node packages/cli/dist/bin.js check --store fixtures/sample-store",
+    "Leave the clone as it was. Run: git restore fixtures"
+  ]
+}

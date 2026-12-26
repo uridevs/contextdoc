@@ -12,9 +12,11 @@ import {
   type Store,
   type StoreKind,
 } from '@contextdoc/core';
+import { withLock, type LockOptions } from './lock.js';
 
 // The layout of docs/architecture.md, kept in the core:
 //   <store>/contextdoc.yaml, capabilities/<id>.yaml, changes/<id>.yaml, views/<id>.md
+// and, while a command writes, its lock: <store>/.lock/
 const layout = storeLayout;
 
 /** The file operations a test can replace, to interrupt a write. */
@@ -23,9 +25,9 @@ export interface FileOperations {
   remove(path: string): Promise<void>;
 }
 
-export function createDirectoryStore(root: string, files: Partial<FileOperations> = {}): Store {
-  const renameFile = files.rename ?? rename;
-  const removeFile = files.remove ?? ((path: string) => rm(path, { force: true }));
+export function createDirectoryStore(root: string, options: Partial<FileOperations> & LockOptions = {}): Store {
+  const renameFile = options.rename ?? rename;
+  const removeFile = options.remove ?? ((path: string) => rm(path, { force: true }));
 
   function folderOf(kind: StoreKind): string {
     return join(root, layout[kind].folder);
@@ -89,6 +91,8 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
         throw error;
       }
     },
+
+    exclusively: (change) => withLock(root, change, options),
   };
 }
 

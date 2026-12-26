@@ -4,7 +4,7 @@ ContextDoc is a local tool that keeps a verifiable record of what a product does
 
 ## Status
 
-Under construction. The command line runs from a clone: it records capabilities and claims with their sources, ties each claim to the code that fulfils it and to its tests, shows them, and writes them as documents. `ctxdoc check` names the claims whose code or tests changed since they were tied, or are no longer there. It only informs: no claim is marked as in doubt yet, and there is no command to review one. Nothing is published yet: version 0.1 will be on npm as `contextdoc`, with the command `ctxdoc`.
+Under construction. The command line runs from a clone: it records capabilities and claims with their sources, ties each claim to the code that fulfils it and to its tests, shows them, and writes them as documents. `ctxdoc check` names the claims whose code or tests changed since they were tied, or are no longer there. It only informs: no claim is marked as in doubt yet, and there is no command to review one. It cannot be installed yet: on npm the name `contextdoc` is only reserved, with a version that does nothing. Version 0.1 will be there, with the command `ctxdoc`.
 
 What works today, what each milestone built and the nine epics of version 0.1, in English and Spanish: [progress page](docs/progress.html) (open the file in a browser).
 
@@ -26,7 +26,7 @@ pnpm test
 
 ## Use the command line
 
-Nothing is published yet, so build it and run it from a clone, inside a git repository that has at least one commit:
+On npm only the name is reserved, with a version that does nothing, so build it and run it from a clone, inside a git repository that has at least one commit:
 
 ```sh
 pnpm build
@@ -56,7 +56,7 @@ To see a complete example first, run `node packages/cli/dist/bin.js show order-p
 | `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |
 | `ctxdoc lint [--json]` | Checks every file of the store. Prints `<file>: <problem>` lines; a YAML syntax error also names its line. A file with problems does not stop the checks across the other files. Something in `capabilities/` or `changes/` that would be left out does: `lint` then names only that, on the error output and never as JSON, and exits 2. |
 
-Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim or a link is `git config user.name`, or `CONTEXTDOC_ACTOR_NAME` when it is set. Of the author, only that name is stored; when it holds an e-mail, both commands exit 2, write nothing and ask for a name and surname. A store written by an earlier version may also have the e-mail of an author in the field `email`: it is still read and stays as it is, and `show --json` leaves that field out. When git cannot be read, `claim add`, `link`, `check` and `show --file` exit 2 and say why and what to do next: not a git repository, git not found or not working, or git's own words. Only `claim add` needs a commit: it exits 2 too when the repository has none yet. Something in `capabilities/` that looks like a capability and is not a plain file called `<id>.yaml`, such as a symbolic link, a folder or a file ending in `.yml`, is never left out in silence: every command that reads or writes capabilities names it, exits 2 and writes nothing. They do the same when `capabilities/` is a symbolic link that leads nowhere or to something that is not a folder; a project with no `capabilities/` yet is a new one, and `check` exits 0. `check` and `lint` refuse in the same way what looks like a change record in `changes/` and is not read, such as a file ending in `.yml`, and say the name it must have, or that the file with that name is there too, so that you compare them and keep one; and also when `changes/` itself is such a link. What Emacs and macOS put beside a file, called `.#<name>` and `._<name>`, is left aside, and in `capabilities/` so is anything else that starts with a dot: no id does. Nothing is repaired or renamed for you. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
+Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim or a link is `git config user.name`, or `CONTEXTDOC_ACTOR_NAME` when it is set. Of the author, only that name is stored; when it holds an e-mail, both commands exit 2, write nothing and ask for a name and surname. A store written by an earlier version may also have the e-mail of an author in the field `email`: it is still read and stays as it is, and `show --json` leaves that field out. When git cannot be read, `claim add`, `link`, `check` and `show --file` exit 2 and say why and what to do next: not a git repository, git not found or not working, or git's own words. Only `claim add` needs a commit: it exits 2 too when the repository has none yet. Something in `capabilities/` that looks like a capability and is not a plain file called `<id>.yaml`, such as a symbolic link, a folder or a file ending in `.yml`, is never left out in silence: every command that reads or writes capabilities names it, exits 2 and writes nothing. They do the same when `capabilities/` is a symbolic link that leads nowhere or to something that is not a folder; a project with no `capabilities/` yet is a new one, and `check` exits 0. `check` and `lint` refuse in the same way what looks like a change record in `changes/` and is not read, such as a file ending in `.yml`, and say the name it must have, or that the file with that name is there too, so that you compare them and keep one; and also when `changes/` itself is such a link. What Emacs and macOS put beside a file, called `.#<name>` and `._<name>`, is left aside, and in `capabilities/` so is anything else that starts with a dot: no id does. Nothing is repaired or renamed for you. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one, 130 when you press Ctrl-C while the command writes or waits for another one to end, 143 when another program stops it then (SIGTERM), and 129 when its terminal is closed then (SIGHUP). `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
 
 ### Texts
 
@@ -69,6 +69,21 @@ A text is one line, and it is shown as what it is.
 | Line breaks and control characters, a tab included | Accepted in no new text: a claim, its sources and its alternatives, a title, a summary, an owner, a path, the name of an author or the target of a tie. The command exits 2, says the field and the character where the first one is, and writes nothing. |
 
 A store that already has any of them is read, and stays as it is. Every command, every message and every view shows each text on one line with those characters marked, and `--json` gives the same data with them written as `\uXXXX`. In the views, which are read as Markdown, the marks of Markdown in a text are written so that they are read as text.
+
+### Several commands at once
+
+Several people or agents can write in one store at the same time, in the same folder. `init`, `capability add`, `claim add`, `link` and `render` make their whole change with no other command in between, so none loses what another one saved. Commands that only read never wait.
+
+| What happens | What the command does |
+|---|---|
+| Another command is writing | Waits for it, up to 10 seconds. |
+| The other one does not end in that time | Exits 2, and says that nothing was saved, that you can run it again, and which folder is in the way: `.lock` in the store, with the process that made it and when. |
+| Others write one after another during all that time | Exits 2, and says that the store was in use, that nothing was saved and that you can run it again. |
+| A command was cut short while it wrote, and left `.lock` there | The next one that writes says the same. Make sure that no other `ctxdoc` is running and delete that folder; then see with `show` whether its change is there, and run `check`. ContextDoc never deletes a lock that it did not make. |
+| Something else is in the place of `.lock`, such as a file or a symbolic link | Exits 2, says what it is, and touches neither it nor what a link leads to. |
+| You press Ctrl-C, another program stops it or its terminal is closed | While it writes, it ends its change and lets go of the store. While it waits for another one, it stops with nothing saved. It exits 130, 143 or 129. |
+
+`.lock` holds only empty folders, so git does not see it and nothing has to be ignored. Changes made in two branches are joined by git, and not by this.
 
 ### How often `check` is right
 
