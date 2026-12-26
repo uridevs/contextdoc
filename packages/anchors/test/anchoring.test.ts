@@ -280,6 +280,7 @@ describe('why a name gives no value, as data', () => {
     ['the class of the method is not', 'export class Basket { gone() {} }', 'Cart.gone'],
     ['the class is there without the method, in a constant', 'export const Cart = class { add() {} };', 'Cart.gone'],
     ['the interface is there without the method', 'export interface Cart { add(): void }', 'Cart.gone'],
+    ['only a field with a space more inside its string is there', "export class Cart { ['a b'] = 5; }", "Cart.['ab']"],
   ])('it is not there when %s', async (_, code, symbol) => {
     expect(await reasonOf(code, symbol)).toBe('not-there');
   });
@@ -299,6 +300,7 @@ describe('why a name gives no value, as data', () => {
     ['a namespace', 'export namespace limit { export const a = 1; }', 'limit'],
     ['another name for something', 'import limit = Limits.limit;', 'limit'],
     ['a field', 'export class Cart { limit = 5; }', 'Cart.limit'],
+    ['a field with a space inside its string', "export class Cart { ['a b'] = 5; }", "Cart.[ 'a b' ]"],
     ['a member of a class inside a call', 'export const Cart = observer(class Cart { limit() {} });', 'Cart.limit'],
     ['a member of an object', 'export const Cart = { limit() {} };', 'Cart.limit'],
     ['a member of a type that is not an interface', 'export type Cart = { limit(): void };', 'Cart.limit'],
