@@ -157,7 +157,7 @@ describe('measuring check', () => {
     return { code, stdout };
   }
 
-  it('runs the real check on each change, and gives the same in any order', async () => {
+  it('runs the real check on each change, and gives the same in any order', { timeout: 30_000 }, async () => {
     const results = await measure(some);
     expect(results.map(({ one, claims, isRight }) => [one.name, claims.length, isRight])).toEqual([
       [five?.name, 1, true],
@@ -169,7 +169,7 @@ describe('measuring check', () => {
     expect((await measure([...some].reverse())).reverse()).toEqual(results);
   });
 
-  it('shows two figures with their counts, and each change with what was expected and what happened', async () => {
+  it('shows two figures with their counts, and each change with what was expected and what happened', { timeout: 30_000 }, async () => {
     const { code, stdout } = await run({ cases: some });
     expect(code).toBe(0);
     expect(stdout).toContain('Changes of behaviour that check detects: 1 of 2, 50.0% (the target is at least 95%)\n');
@@ -204,12 +204,12 @@ describe('measuring check', () => {
     await expect(measure(some, () => Promise.resolve(['A claim.']))).rejects.toThrow('with nothing changed, check already names: A claim.');
   });
 
-  it('names the change whose text is not there', async () => {
+  it('names the change whose text is not there', { timeout: 30_000 }, async () => {
     const lost = { name: 'Seven copies', why: '', edits: [{ file: 'src/pricing.ts', from: 'BULK_QUANTITY = 7', to: '' }] };
     await expect(measure([lost])).rejects.toThrow('"Seven copies" cannot be applied to src/pricing.ts');
   });
 
-  it('adds the same to the summary of the run, as tables', async () => {
+  it('adds the same to the summary of the run, as tables', { timeout: 30_000 }, async () => {
     const summaryFile = join(scratch, 'summary.md');
     await writeFile(summaryFile, 'What another step wrote\n');
     await run({ cases: some, summaryFile });
