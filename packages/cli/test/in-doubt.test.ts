@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import { askToConfirm, confirmClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { peopleRecord } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
@@ -23,6 +24,8 @@ beforeEach(async () => {
   await mkdir(at(app), { recursive: true });
   for (const folder of ['src', 'test']) await cp(join(fixtures, 'sample-app', folder), at(`${app}/${folder}`), { recursive: true });
   await cp(join(fixtures, 'sample-store'), at('.contextdoc'), { recursive: true });
+  const people = peopleRecord({ id: 'a1', list: ['Marta Example', 'Pedro Example'] });
+  await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
 });
 
 afterEach(async () => {
@@ -210,6 +213,33 @@ describe('a claim that a person confirmed', () => {
     await edit(pricing, ' // cents', '');
     await edit(pricing, '/** The bulk discount, as a percentage', '/** The discount, as a percentage');
     await confirmClaim(context(), question);
+    expect((await run('check')).code).toBe(0);
+  });
+});
+
+describe('a claim that was answered by somebody who was never on the list', () => {
+  it('is in doubt in every command, with the name, and is good again when the record of the list is back', async () => {
+    const context: ConfirmContext = {
+      store: createDirectoryStore(at('.contextdoc')),
+      anchoring: createAnchoring(workspace),
+      clock: { now: () => new Date('2026-12-20T09:00:00Z') },
+      ids: systemEnvironment(workspace).ids,
+      nameInGit: () => Promise.resolve('Marta Example'),
+    };
+    await confirmClaim(context, await askToConfirm(context, bulk));
+    expect(await statuses()).toEqual([[bulk, 'confirmed'], [tax, 'inferred'], [rounding, 'inferred']]);
+    const { name } = peopleRecord({ id: 'a1', list: ['Marta Example'] });
+    const record = at(`.contextdoc/changes/${name}.yaml`);
+    const list = await readFile(record, 'utf8');
+    await rm(record);
+    expect(await inDoubt()).toEqual([bulk]);
+    const why = 'was answered by Marta Example, whom no change record ever added to the list of who can answer. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+    const [check, lint, show, json, ofFile] = [await run('check'), await run('lint'), await run('show', 'order-pricing'), await run('show', 'order-pricing', '--json'), await run('show', '--file', pricing)];
+    expect([check.code, lint.code]).toEqual([1, 1]);
+    for (const { stdout } of [check, lint, show, json, ofFile]) expect(stdout).toContain(why);
+    for (const text of [await view(), await view('technical')]) expect(text).toContain(why);
+    await writeFile(record, list);
+    expect(await inDoubt()).toEqual([]);
     expect((await run('check')).code).toBe(0);
   });
 });

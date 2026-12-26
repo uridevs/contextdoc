@@ -5,6 +5,7 @@ import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { lastAnswersOf, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError } from './command-error.js';
+import { peopleOf, wasEverAdded, whoCanChange, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
 export interface LintProblem {
@@ -33,6 +34,8 @@ export interface Recorded {
   /** What is wrong in each one that cannot be read. What it says nobody knows, so nobody can answer (ADR-0024). */
   notRead: LintProblem[];
   names: Names;
+  /** Who can answer. */
+  people: People;
 }
 
 export async function lintStore(store: Store): Promise<LintProblem[]> {
@@ -133,7 +136,31 @@ async function readOnce(store: Store): Promise<StoreReading> {
  */
 export async function readRecorded(store: Store, report: Report = () => undefined): Promise<Recorded> {
   const { records, ...others } = readRecords(await store.files('change'), report);
-  return { records, byClaim: recordsByClaim(records), ...others };
+  const people = peopleOf(records);
+  people.wrong.forEach(({ file, problem }) => { report(file, problem); });
+  for (const { file, change } of people.missing) {
+    // Of one that is there and cannot be read, its own file says what is wrong.
+    if (!others.changeFiles.has(change)) report(file, `comes after change ${change}, which has no change record${howToPutBack({ changeId: change }, others.names)}`);
+  }
+  const recorded: Recorded = { records, byClaim: recordsByClaim(records), ...others, people };
+  // While something else is wrong nobody can answer, whatever the last ones say.
+  if (people.differ !== undefined && toMendFirst(recorded).length === 0) report(people.differ.file, people.differ.problem);
+  return recorded;
+}
+
+/** What stops every command that stores a name, an owner or an answer: any of these can be what says who is on the list (ADR-0024). */
+function toMendFirst({ notRead, people }: Recorded): LintProblem[] {
+  return [...notRead, ...people.wrong];
+}
+
+/** To be asked with the store taken, before the first write, by every command that stores a name, an owner or an answer. */
+export function assertNamesCanBeStored(recorded: Recorded): void {
+  const problems = toMendFirst(recorded);
+  if (problems.length === 0) return;
+  throw new CommandError(
+    'no name, owner or answer can be stored until this is mended. Nothing was saved',
+    problems.map(({ file, problem }) => `${file}: ${problem}`),
+  );
 }
 
 /**
@@ -148,6 +175,7 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
   return [
     ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim.provenance, changeFiles, names), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
     ...whyNoAnswer(claim, recorded),
+    ...whyNotFromTheList(claim, recorded),
     ...whyNotBroughtBy(claim, named, its?.added[0]?.claim.provenance.changeId),
     ...whyNotAsRecorded(claim, its),
   ];
@@ -177,6 +205,20 @@ function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
   return recorded.records.some(({ record }) => record.id === answeredIn)
     ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
     : [`has its last answer in ${file}, which cannot be read: mend that file first`];
+}
+
+/** Why its last answer does not count: nobody ever added its author to the list, also if it is from before there was one. */
+function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
+  const { byClaim, people } = recorded;
+  const [last, ...others] = lastAnswersOf(claim, byClaim.get(claim.id));
+  if (last === undefined || [last, ...others].some(({ actor }) => wasEverAdded(people, actor.name))) return [];
+  const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
+  const change = whoCanChange(people);
+  const what =
+    files.length > 0
+      ? `Nobody can tell until this is mended: ${files.join(' and ')}`
+      : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${change.charAt(0).toUpperCase()}${change.slice(1)}`;
+  return [`was answered by ${last.actor.name}, whom no change record ever added to the list of who can answer. ${what}`];
 }
 
 function whyNoRecord(provenance: CheckedClaim['provenance'], changeFiles: Recorded['changeFiles'], names: Names): string[] {
@@ -227,7 +269,7 @@ async function checkSettings(store: Store, report: Report): Promise<void> {
  * One with another name counts too. When the one with the right name is there, only what that one does not
  * have counts of the others, and when it is not, all of them do: nobody knows which one is good (ADR-0024).
  */
-function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded, 'byClaim'> {
+function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded, 'byClaim' | 'people'> {
   const pathOf = (name: string): string => `${storeLayout.change.folder}/${name}`;
   const putBack = `put it back from git as it was, or take it out of ${storeLayout.change.folder}/ if it never was one`;
   const read: { name: string; record: ChangeRecord }[] = [];

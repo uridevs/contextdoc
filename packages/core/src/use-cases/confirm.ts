@@ -7,7 +7,8 @@ import { nameToAnswer } from './author.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
 import { afterItsRecord, assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { readRecorded, type Recorded } from './lint.js';
+import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
+import { together, whoCanChange } from './people.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 
 // Confirming a claim, in two steps (ADR-0024, "How a person answers"): one gives the question as data, and the other takes
@@ -30,6 +31,8 @@ export interface ConfirmQuestion {
   tests: TestInQuestion[];
   /** As whom the person answers. */
   name: string;
+  /** Who can answer. If it is another one when the answer comes, nothing is saved. */
+  list: readonly string[];
 }
 
 export interface CodeInQuestion {
@@ -100,19 +103,18 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   assertInferred(shown);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
   const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
-  return { capability, claim, question: { capability: capability.id, claim, code, tests, name } };
+  return { capability, claim, question: { capability: capability.id, claim, code, tests, name, list: recorded.people.list } };
 }
 
-/** As whom the person answers. Whether that name can answer is asked here, and nowhere else: the list goes here (ADR-0024). */
-function whoCanAnswer(inGit: string | undefined, { notRead }: Recorded): string {
+/** As whom the person answers. Whether that name can answer is asked here, and nowhere else: only who is on the list (ADR-0024). */
+function whoCanAnswer(inGit: string | undefined, recorded: Recorded): string {
   const name = nameToAnswer(inGit);
-  if (notRead.length > 0) {
-    throw new CommandError(
-      'nobody can answer while a change record cannot be read. Nothing was saved',
-      notRead.map(({ file, problem }) => `${file}: ${problem}`),
-    );
-  }
-  return name;
+  assertNamesCanBeStored(recorded);
+  const { people } = recorded;
+  if (people.list.includes(name)) return name;
+  throw new CommandError(`${name}, the name in git config user.name, is not on the list of who can answer. Nothing was saved`, [
+    people.list.length > 0 ? `who can answer: ${together(people.list)}` : whoCanChange(people),
+  ]);
 }
 
 function assertInferred(shown: ShownClaim): void {

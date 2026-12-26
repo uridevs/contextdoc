@@ -56,7 +56,7 @@ export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, t
 export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
-export { lintStore, type LintProblem } from './use-cases/lint.js';
+export { lintStore, readRecorded, type LintProblem, type Recorded } from './use-cases/lint.js';
 export { everythingOfThem, nameForText } from './use-cases/names.js';
 export { listCapabilities, showCapability, type CapabilitySummary, type ShowContext, type ShownCapability } from './use-cases/show.js';
 export { isAccepted, linesOfWhy, type CodeReason, type Reason, type ShownClaim, type ShownStatus, type Why } from './use-cases/shown.js';

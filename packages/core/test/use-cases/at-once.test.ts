@@ -121,10 +121,12 @@ describe('a change of the store', () => {
     expect(asked).toEqual([
       'list capability',
       'read capability',
+      'files change',
       'code a',
       'code b',
       'alone: list capability',
       'alone: read capability',
+      'alone: files change',
       'alone: write change',
       'alone: write capability',
     ]);

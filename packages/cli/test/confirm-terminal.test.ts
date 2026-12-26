@@ -1,9 +1,10 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { peopleRecord } from '@contextdoc/core/testing';
 import { build } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -56,6 +57,8 @@ beforeEach(async (context) => {
   await mkdir(join(workspace, app), { recursive: true });
   for (const part of ['src', 'test']) await cp(join(repository, app, part), join(workspace, app, part), { recursive: true });
   await cp(join(repository, 'fixtures', 'sample-store'), join(workspace, '.contextdoc'), { recursive: true });
+  const people = peopleRecord({ id: 'a1', list: ['Pedro Example'] });
+  await writeFile(join(workspace, '.contextdoc', 'changes', `${people.name}.yaml`), people.text);
   execFileSync('git', ['init', '--quiet'], { cwd: workspace, env: env() });
   execFileSync('git', ['config', 'user.name', 'Pedro Example'], { cwd: workspace, env: env() });
 });

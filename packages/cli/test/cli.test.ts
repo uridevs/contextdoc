@@ -1545,12 +1545,19 @@ describe('a store that cannot be read whole', () => {
     expect(await readFile(path)).toEqual(bytes);
   });
 
-  it('has a change record that is not UTF-8 left as it is by the commands that write', async () => {
+  it('has a change record that is not UTF-8 left as it is, and stops only what stores a name, an owner or an answer', async () => {
     const path = store('changes', '2026-12-17-chg-00000001.yaml');
     const bytes = await withLatinByte(path);
-    for (const command of [bulkRule, linkFile, addBilling, ['render']]) {
-      expect(await run(command, { replace: later }), command[0]).toMatchObject({ code: 0, stderr: '' });
+    const before = await everyFile();
+    for (const command of [bulkRule, linkFile, [...addBilling, '--owner', 'Ada Example']]) {
+      const { code, stderr } = await run(command, { replace: later });
+      expect({ code, stderr }, command[0]).toMatchObject({
+        code: 2,
+        stderr: expect.stringMatching(/^ctxdoc: no name, owner or answer can be stored until this is mended\. Nothing was saved\n {2}changes\/2026-12-17-chg-00000001\.yaml: line \d+: the file is not UTF-8; /) as string,
+      });
     }
+    expect(await everyFile()).toEqual(before);
+    for (const command of [addBilling, ['render']]) expect(await run(command, { replace: later }), command[0]).toMatchObject({ code: 0, stderr: '' });
     expect(await readFile(path)).toEqual(bytes);
   });
 

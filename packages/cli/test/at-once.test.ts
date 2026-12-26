@@ -1,7 +1,8 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { peopleRecord } from '@contextdoc/core/testing';
 import { build } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type CliEnvironment } from '../src/index.js';
@@ -269,4 +270,19 @@ describe('a command that the person stops', () => {
     forget?.();
     expect(process.listenerCount('SIGINT')).toBe(before);
   });
+});
+
+// It is here because the language of the system is of the whole process.
+it('a list is in the same order whatever the language of the system', async () => {
+  const list = ['Bob', 'Zo\u00EB', 'ana', '\u00C1ngel'];
+  const people = peopleRecord({ id: 'a1', list });
+  await mkdir(join(workspace, '.contextdoc', 'changes'), { recursive: true });
+  await writeFile(join(workspace, '.contextdoc', 'changes', `${people.name}.yaml`), people.text);
+  for (const language of ['es_ES.UTF-8', 'sv_SE.UTF-8']) {
+    const one = start(['lint'], { LC_ALL: language, LANG: language });
+    await one.said('ready');
+    one.go();
+    expect(await one.ended, language).toMatchObject({ code: 0, stderr: '' });
+  }
+  expect([...list].sort((a, b) => a.localeCompare(b, 'es'))).not.toEqual(list);
 });

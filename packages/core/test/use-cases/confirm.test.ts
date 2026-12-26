@@ -29,6 +29,7 @@ import {
   type TestResolution,
   type Unresolved,
 } from '../../src/index.js';
+import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "How a person answers", "What is kept of an answer" and "Every answer has its record"; ADR-0025, "What an answer does".
 
@@ -105,6 +106,8 @@ beforeEach(async () => {
     nameInGit: () => Promise.resolve(name),
   };
   await initStore(store, { project: 'sample-app' });
+  const people = peopleRecord({ id: 'a1', list: ['Pedro Example'] });
+  await store.write('change', people.name, people.text);
   await addCapability(store, { id: pricing, title: 'Order price', summary: 'The price.', owners: [], paths: [] });
   await add('rule', 'Five or more copies get 10% off.');
   await add('decision', 'Prices are kept in cents.', ['Decimals: they lose cents']);
@@ -180,6 +183,7 @@ describe('the question', () => {
         { target: taxTest, strength: 'runs-only', fingerprint: 'v1:9360', changed: false, passages: [{ line: 3, text: '9360\n// ' }] },
       ],
       name: 'Pedro Example',
+      list: ['Pedro Example'],
     } satisfies ConfirmQuestion);
     expect((await claimNow()).provenance.recordedBy).toEqual(agent);
     expect(await stored()).toBe(before);
@@ -536,7 +540,7 @@ describe('a claim that is not shown as inferred', () => {
   ])('and any claim is refused while a change record %s, with the file', async (_, file, words) => {
     instead.set('change/x.yaml', file);
     const why = await refused(() => askToConfirm(context, bulk));
-    expect(why).toMatch(/^nobody can answer while a change record cannot be read\. Nothing was saved\n/);
+    expect(why).toMatch(/^no name, owner or answer can be stored until this is mended\. Nothing was saved\n/);
     expect(why).toContain(`changes/x.yaml: ${words}`);
   });
 
@@ -571,6 +575,8 @@ describe('the name of who answers', () => {
 
   it('is taken without the spaces around it, and with an invisible character', async () => {
     name = ' Pedro\u200b Example ';
+    const people = peopleRecord({ id: 'a1', list: ['Pedro\u200b Example'] });
+    await store.write('change', people.name, people.text);
     expect((await askToConfirm(context, bulk)).name).toBe('Pedro\u200b Example');
   });
 });

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { peopleRecord } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
 
@@ -36,6 +37,8 @@ beforeEach(async () => {
   await mkdir(at(app), { recursive: true });
   for (const folder of ['src', 'test']) await cp(join(fixtures, 'sample-app', folder), at(`${app}/${folder}`), { recursive: true });
   await cp(join(fixtures, 'sample-store'), at('.contextdoc'), { recursive: true });
+  const people = peopleRecord({ id: 'a1', list: ['Pedro Example'] });
+  await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
 });
 
 afterEach(async () => {
@@ -184,6 +187,10 @@ describe('the question', () => {
     await writeFile(at('odd.ts'), `export function odd() {\n\treturn '\u001B[2K\u202E';\n}\n`);
     expect((await run(['link', id, 'odd.ts'])).code).toBe(0);
     git('config', 'user.name', `Pedro${odd} Example`);
+    // Two that look the same are two people, and the one that is not on the list is shown marked too.
+    expect(joined((await confirm({}, id)).stderr)).toContain('Pedro{U+202E}{U+200B} Example, the name in git config user.name, is not on the list');
+    const people = peopleRecord({ id: 'a1', list: [`Pedro${odd} Example`] });
+    await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
     const result = await confirm({ answer: { is: 'ended' } }, id);
     expect(whole(result)).toContain(': Odd {U+202E}{U+200B}.\n');
     expect(whole(result)).toContain('  Source: ticket:{U+202E}{U+200B}\n');

@@ -8,6 +8,7 @@ import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
+import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 export interface LinkContext extends ClaimContext {
   anchoring: Anchoring;
@@ -169,6 +170,7 @@ async function findClaimToLink(
   if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
     throw new CommandError(`${id} is a ${kind}: only a rule or an edge case can be tied to tests`);
   }
+  assertNamesCanBeStored(await readRecorded(context.store));
   return found;
 }
 

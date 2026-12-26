@@ -1,0 +1,172 @@
+import { asOneName } from '../model/person-names.js';
+import { sortIds } from '../ports/store.js';
+import type { KeptRecord } from './as-recorded.js';
+import type { LintProblem } from './lint.js';
+
+// The list of who can answer (ADR-0024, "The list"). It stops slips and shortcuts: whoever changes the files by hand
+// can get past it, and a name in git proves nothing about who a person is.
+
+/** Who is on the list, worked out from its records and from nothing else. */
+export interface People {
+  /** Who can answer: whoever is in all the last records. In the order that a record keeps. */
+  list: readonly string[];
+  /** The changes that no other comes after, which are those that the next one comes after. */
+  last: readonly string[];
+  /** Whoever is in one of the last records. While the list has nobody, they can start it again. */
+  inSome: readonly string[];
+  /** Whoever a record ever added, also if they are not on the list now. */
+  everAdded: ReadonlySet<string>;
+  /** The records whose list nobody can take as good. While there is one, no name, owner or answer is stored. */
+  wrong: readonly LintProblem[];
+  /** The changes that a record comes after and that no record that can be read has. They stop nobody. */
+  missing: readonly { file: string; change: string }[];
+  /** The last records do not say the same. */
+  differ?: LintProblem;
+}
+
+interface OfPeople {
+  file: string;
+  after: readonly string[];
+  list: readonly string[];
+  add: readonly string[];
+  remove: readonly string[];
+}
+
+/** By change. One has several only when it is in several files with wrong names, and nobody knows which one is good. */
+type ByChange = ReadonlyMap<string, readonly OfPeople[]>;
+
+/** This is the only place that says who is on the list. */
+export function peopleOf(records: readonly KeptRecord[]): People {
+  const byChange = new Map<string, OfPeople[]>();
+  for (const { file, record } of records) {
+    for (const operation of record.delta) {
+      if (operation.op !== 'people') continue;
+      const { after = [], list, add = [], remove = [] } = operation;
+      byChange.set(record.id, [...(byChange.get(record.id) ?? []), { file, after, list, add, remove }]);
+    }
+  }
+  const all = [...byChange.values()].flat();
+  const comesBefore = new Set(all.flatMap(({ after }) => after));
+  // By what each one comes after, and never by its date: a clock can be wrong.
+  const last = sortIds([...byChange.keys()].filter((change) => !comesBefore.has(change)));
+  const lastRecords = last.flatMap((change) => byChange.get(change) ?? []);
+  const others = new Map(records.filter(({ record }) => !byChange.has(record.id)).map(({ file, record }) => [record.id, file]));
+  const list = inAllOf(lastRecords);
+  const inSome = sortIds(new Set(lastRecords.flatMap((one) => one.list)));
+  const differ = whyTheyDiffer(lastRecords, list, inSome);
+  return {
+    list,
+    last,
+    inSome,
+    everAdded: new Set(all.flatMap(({ add }) => add)),
+    wrong: [...whyInRings(byChange), ...lastRecords.flatMap((one) => whyNotWhatItLeft(one, byChange, others))].filter(isFirst),
+    missing: all.flatMap(({ file, after }) => after.filter((change) => !byChange.has(change) && !others.has(change)).map((change) => ({ file, change }))),
+    ...(differ !== undefined && { differ }),
+  };
+}
+
+/** Whether a record ever added that person. An answer of before the list can have a name written in another way. */
+export function wasEverAdded({ everAdded }: People, name: string): boolean {
+  return everAdded.has(asOneName(name));
+}
+
+/** What to do when somebody is not on the list, to be read alone. No name in it is the one of whoever asks. */
+export function whoCanChange({ list, inSome }: People): string {
+  if (list.length > 0) return `who can change the list: ${together(list)}`;
+  if (inSome.length > 0) return `nobody is in all its last records, so nobody can answer: ${together(inSome, 'or')} can start it again with ctxdoc people start`;
+  return 'nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+}
+
+export function together(names: readonly string[], word: 'and' | 'or' = 'and'): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1) ?? ''}`;
+}
+
+function inAllOf([first, ...others]: readonly OfPeople[]): string[] {
+  return (first?.list ?? []).filter((name) => others.every(({ list }) => list.includes(name)));
+}
+
+function isFirst({ file, problem }: LintProblem, index: number, all: readonly LintProblem[]): boolean {
+  return all.findIndex((other) => other.file === file && other.problem === problem) === index;
+}
+
+const ofTheList = 'of the list of who can answer';
+const putBack = 'Put this file back from git as it was';
+
+function whyTheyDiffer(last: readonly OfPeople[], list: readonly string[], inSome: readonly string[]): LintProblem | undefined {
+  const [first, ...others] = last;
+  const notInAll = inSome.filter((name) => !list.includes(name));
+  if (first === undefined || notInAll.length === 0) return undefined;
+  const who =
+    list.length === 0
+      ? 'Nobody can answer until one of them starts the list again with ctxdoc people start'
+      : `Only ${together(list)} can answer, and has to change the list again`;
+  return {
+    file: first.file,
+    problem: `and ${together(others.map(({ file }) => file))} are the last records ${ofTheList}, and they do not say the same: ${together(notInAll)} ${notInAll.length === 1 ? 'is' : 'are'} not in all of them. ${who}`,
+  };
+}
+
+/**
+ * Why a last record does not have the list that its change left. What it takes as good can be what was changed, so
+ * when one right before it is wrong too, that one is named in its place.
+ */
+function whyNotWhatItLeft(record: OfPeople, byChange: ByChange, others: ReadonlyMap<string, string>): LintProblem[] {
+  const its = whyWrong(record, byChange, others);
+  if (its.length === 0) return [];
+  const before = record.after.flatMap((change) => byChange.get(change) ?? []).flatMap((one) => (one === record ? [] : whyWrong(one, byChange, others)));
+  return before.length > 0 ? before : its;
+}
+
+function whyWrong({ file, after, list, add, remove }: OfPeople, byChange: ByChange, others: ReadonlyMap<string, string>): LintProblem[] {
+  const ofAnotherKind = after.flatMap((change) => others.get(change) ?? []);
+  if (ofAnotherKind.length > 0) {
+    return [{ file, problem: `says that it comes after ${together(ofAnotherKind)}, which is not a record ${ofTheList}. ${putBack}` }];
+  }
+  // Without one of them nobody knows what the list was.
+  if (after.some((change) => !byChange.has(change))) return [];
+  const before = after.flatMap((change) => byChange.get(change) ?? []);
+  const left = new Set([...inAllOf(before), ...add].filter((name) => !remove.includes(name)));
+  const tooMany = list.filter((name) => !left.has(name));
+  const lacks = sortIds(left).filter((name) => !list.includes(name));
+  if (tooMany.length + lacks.length === 0) return [];
+  const wrong = [
+    ...(tooMany.length > 0 ? [`${together(tooMany)} should not be on it`] : []),
+    ...(lacks.length > 0 ? [`${together(lacks)} should be on it`] : []),
+  ].join(', and ');
+  const orBefore = before.length === 0 ? '' : `. If it is as it was there, look at ${together(before.map((one) => one.file))}, which it comes after`;
+  return [{ file, problem: `does not have the list that its change left: ${wrong}. ${putBack}${orBefore}` }];
+}
+
+/** The records that come after themselves. None of a ring is a last one, so without this the list would look empty. */
+function whyInRings(byChange: ByChange): LintProblem[] {
+  const beforeOf = (change: string): string[] => (byChange.get(change) ?? []).flatMap(({ after }) => after).filter((one) => byChange.has(one));
+  // First goes all that comes after nothing that is left, which is nearly always all of it, however long the history is.
+  const waitsFor = new Map([...byChange.keys()].map((change) => [change, new Set(beforeOf(change))]));
+  const next = new Map<string, string[]>();
+  for (const [change, before] of waitsFor) for (const one of before) next.set(one, [...(next.get(one) ?? []), change]);
+  const free = [...waitsFor].filter(([, before]) => before.size === 0).map(([change]) => change);
+  for (let change = free.pop(); change !== undefined; change = free.pop()) {
+    waitsFor.delete(change);
+    for (const one of next.get(change) ?? []) {
+      const before = waitsFor.get(one);
+      before?.delete(change);
+      if (before?.size === 0) free.push(one);
+    }
+  }
+  // What is left is in a ring, or after one.
+  const comesAfterItself = (change: string): boolean => {
+    const seen = new Set<string>();
+    const toSee = beforeOf(change);
+    for (let one = toSee.pop(); one !== undefined; one = toSee.pop()) {
+      if (one === change) return true;
+      if (seen.has(one)) continue;
+      seen.add(one);
+      toSee.push(...beforeOf(one));
+    }
+    return false;
+  };
+  return [...waitsFor.keys()]
+    .filter(comesAfterItself)
+    .flatMap((change) => byChange.get(change) ?? [])
+    .map(({ file }) => ({ file, problem: `comes after itself, so nobody can tell which record ${ofTheList} is the last one. ${putBack}` }));
+}
