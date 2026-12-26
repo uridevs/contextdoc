@@ -149,11 +149,12 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 |---|---|---|
 | `proposed` | `inferred` | The delta that carries it is applied: it is written down, and no person stands behind it yet |
 | `inferred` | `confirmed` | A person confirms it |
-| `inferred`, `confirmed` | `in-doubt` | The code under its anchor changes, no delta of the change mentions it and no test of strength `asserts-real` still holds it |
+| `inferred`, `confirmed` | `in-doubt` | Its code is not the one a person last saw, and no accepted test holds it; or its code is not there; or it is not what its change records say. It is worked out each time a claim is shown, and stored only when a tie of a claim in doubt is changed ([ADR-0025](adr/0025-a-doubt-is-worked-out.md)) |
+| `in-doubt` | `inferred`, `confirmed`, as it was | Its code and its change records are again as they were, and `in-doubt` was not stored |
 | `in-doubt` | `confirmed` | A person reaffirms or corrects it |
 | `confirmed`, `in-doubt` | `retired` | It no longer applies |
 
-Only a person confirms a claim or takes it out of doubt.
+Only a person confirms a claim. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
 
 ## Policy profiles
 

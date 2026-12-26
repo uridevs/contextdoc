@@ -15,7 +15,7 @@ Agents write most of the code and can write most of the documentation. What they
 
 ## Decision
 
-A claim starts as `proposed`, inside the delta of a change record. When the delta is applied it enters the capability document as `inferred`: written down, with no person behind it yet. Only a person moves it to `confirmed`. A claim whose anchored code changes without a delta or a strong test becomes `in-doubt`, and a claim that no longer applies is `retired`.
+A claim starts as `proposed`, inside the delta of a change record. When the delta is applied it enters the capability document as `inferred`: written down, with no person behind it yet. Only a person moves it to `confirmed`. A claim is shown as `in-doubt` while its code is not the one a person last saw, unless an accepted test holds it (ADR-0025), and a claim that no longer applies is `retired`.
 
 ## Consequences
 
