@@ -142,6 +142,10 @@
           "try": "node packages/cli/dist/bin.js show --help"
         },
         {
+          "text": "Several agents can write in the same store at once: twenty commands at the same time keep their twenty claims. One that cannot save because another does not end says that nothing was saved and that it can be run again. If a command was cut short, the next one that writes says so and what to do, and deletes nothing.",
+          "try": "docs/adr/0024-who-resolves-a-claim.md"
+        },
+        {
           "text": "A sample store for the whole sample app: three capabilities with three rules each, all tied to their code and eight of them to their tests. It is written by the commands, and every pull request compares it byte for byte and checks that it has nothing to review.",
           "try": "node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store"
         },
@@ -459,6 +463,10 @@
         {
           "text": "`ctxdoc show --file` responde qué afirmaciones dependen de un fichero antes de que alguien lo toque: cada una con su capacidad y con el código o los tests de ese fichero a los que está atada.",
           "try": "node packages/cli/dist/bin.js show --help"
+        },
+        {
+          "text": "Varios agentes pueden escribir a la vez en el mismo almacén: veinte comandos al mismo tiempo guardan sus veinte afirmaciones. El que no puede guardar porque otro no acaba dice que no ha guardado nada y que se puede repetir. Si un comando se cortó a medias, el siguiente que escribe lo dice, explica qué hacer y no borra nada.",
+          "try": "docs/adr/0024-who-resolves-a-claim.md"
         },
         {
           "text": "Un almacén de ejemplo para toda la aplicación de ejemplo: tres capacidades con tres reglas cada una, todas atadas a su código y ocho de ellas a sus tests. Lo escriben los comandos, y en cada pull request se compara byte a byte y se comprueba que no tiene nada que revisar.",

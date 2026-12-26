@@ -1,0 +1,246 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'vite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { runCli, systemEnvironment, type CliEnvironment } from '../src/index.js';
+
+// Several commands at once in one store (ADR-0024), with the real git and, where it says so, in processes
+// of their own. The tests run before the build, so the command is bundled here from its sources.
+
+let folder: string;
+let program: string;
+let workspace: string;
+let count = 0;
+
+beforeAll(async () => {
+  folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-at-once-')));
+  await build({
+    configFile: false,
+    logLevel: 'error',
+    ssr: { noExternal: true, resolve: { conditions: ['@contextdoc/source', 'import', 'default'] } },
+    build: {
+      ssr: join(import.meta.dirname, 'command-process.ts'),
+      outDir: join(folder, 'program'),
+      // Only the commands that read code load the compiler, and none of these does.
+      rolldownOptions: { external: ['typescript'], output: { entryFileNames: 'command.mjs' } },
+    },
+  });
+  program = join(folder, 'program', 'command.mjs');
+}, 60_000);
+
+afterAll(async () => {
+  await rm(folder, { recursive: true, force: true });
+});
+
+// Without the git of whoever runs the tests.
+const env = (): Record<string, string | undefined> => ({
+  ...process.env,
+  GIT_CONFIG_GLOBAL: join(folder, 'no-such-config'),
+  GIT_CONFIG_NOSYSTEM: '1',
+  CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace',
+});
+
+beforeEach(async () => {
+  count += 1;
+  workspace = join(folder, `project-${String(count)}`);
+  await mkdir(workspace);
+  const git = (...args: string[]): unknown => execFileSync('git', args, { cwd: workspace, env: env() });
+  git('init', '--quiet');
+  git('-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'Start');
+  expect(await run(['init'])).toMatchObject({ code: 0 });
+  expect(await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.'])).toMatchObject({ code: 0 });
+}, 30_000);
+
+const lock = (): string => join(workspace, '.contextdoc', '.lock');
+const records = (): Promise<string[]> => readdir(join(workspace, '.contextdoc', 'changes')).catch(() => []);
+const claims = async (): Promise<string[]> =>
+  [...(await readFile(join(workspace, '.contextdoc', 'capabilities', 'billing.yaml'), 'utf8')).matchAll(/text: (.*)/g)].map(([, text]) => text ?? '');
+const addRule = (text: string): string[] => [
+  ...['claim', 'add', 'billing', '--kind', 'rule', '--audience', 'both'],
+  ...['--text', text, '--source', 'ticket:SHOP-1'],
+];
+
+interface Run {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs a command in this process. */
+async function run(args: string[], replace: Partial<CliEnvironment> = {}): Promise<Run> {
+  let stdout = '';
+  let stderr = '';
+  const code = await runCli(args, {
+    ...systemEnvironment(workspace, env()),
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
+    ...replace,
+  });
+  return { code, stdout, stderr };
+}
+
+/** Starts a command in a process of its own, which waits to be told to go. */
+function start(args: string[], extra: Record<string, string> = {}): { child: ChildProcess; said: (what: string) => Promise<void>; go: () => void; ended: Promise<Run> } {
+  const child = spawn(process.execPath, [program, ...args], { cwd: workspace, env: { ...env(), ...extra } });
+  let stdout = '';
+  let stderr = '';
+  child.stderr.on('data', (data: Buffer) => (stderr += data.toString()));
+  child.stdout.on('data', (data: Buffer) => (stdout += data.toString()));
+  const ended = new Promise<Run>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => {
+      resolve({ code, stdout, stderr });
+    });
+  });
+  const said = async (what: string): Promise<void> => {
+    const seen = new Promise<void>((resolve) => {
+      const look = (): void => {
+        if (stdout.split('\n').includes(what)) resolve();
+      };
+      child.stdout.on('data', look);
+      look();
+    });
+    const early = ended.then((result) => {
+      if (!result.stdout.split('\n').includes(what)) throw new Error(`it ended without saying ${what}: ${JSON.stringify(result)}`);
+    });
+    await Promise.race([seen, early]);
+  };
+  return { child, said, go: () => child.stdin.end('go\n'), ended };
+}
+
+describe('twenty commands at once', () => {
+  it('all end well, keep the twenty claims, and none waits for more than 5 s', { timeout: 120_000 }, async () => {
+    const texts = Array.from({ length: 20 }, (_, index) => `Rule number ${String(index + 1)}.`);
+    const commands = texts.map((text) => start(addRule(text)));
+    await Promise.all(commands.map(({ said }) => said('ready')));
+    commands.forEach(({ go }) => {
+      go();
+    });
+    const ended = await Promise.all(commands.map((command) => command.ended));
+
+    expect(ended.map(({ code, stderr }) => ({ code, stderr }))).toEqual(texts.map(() => ({ code: 0, stderr: '' })));
+    expect((await claims()).sort()).toEqual([...texts].sort());
+    expect(await records()).toHaveLength(20);
+    const waits = ended.map(({ stdout }) => Number(/^waited (\d+) ms$/m.exec(stdout)?.[1]));
+    // In the output of the CI, which has the slowest systems.
+    console.log(`the longest wait of twenty commands at once: ${String(Math.max(...waits))} ms`);
+    expect(Math.max(...waits)).toBeLessThan(5000);
+  });
+});
+
+describe('a command that finds the lock of another one', () => {
+  it('ends with 2, writes nothing, and says what is in the way and what to do', async () => {
+    await mkdir(join(lock(), '4321-2026-12-26T08-55-34Z'), { recursive: true });
+    const commands = [
+      ['init'],
+      ['capability', 'add', 'other', '--title', 'Other', '--summary', 'Another.'],
+      addRule('Never saved.'),
+      ['render'],
+    ];
+    for (const command of commands) {
+      const { code, stdout, stderr } = await run(command, { waitLimit: 30 });
+      expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
+      expect(stderr.split('\n')).toEqual([
+        'ctxdoc: the store is in use by another command, which did not end in 0.03 s. Nothing was saved, and this can be run again',
+        `  ${lock()}: made by the process 4321 on 2026-12-26 at 08:55:34 UTC`,
+        '  if that command is still running, wait until it ends and run this again',
+        '  if it was cut short, make sure that no other ctxdoc is running and delete that folder. Then see with ctxdoc show whether its change is there, and run ctxdoc check',
+        '',
+      ]);
+    }
+    expect(await claims()).toEqual([]);
+    expect(await readdir(join(workspace, '.contextdoc'))).toEqual(['.lock', 'capabilities', 'contextdoc.yaml']);
+    expect(await readdir(lock())).toEqual(['4321-2026-12-26T08-55-34Z']);
+  });
+
+  it('works all the same when it only reads', async () => {
+    await run(addRule('An invoice has a number.'));
+    await mkdir(lock());
+    for (const command of [['show'], ['show', 'billing'], ['lint'], ['check']]) {
+      expect(await run(command)).toMatchObject({ code: 0, stderr: '' });
+    }
+  });
+});
+
+describe('a command that the person stops', () => {
+  it('ends its two writes, lets go of the store, says what it did and ends with 130', async () => {
+    let stop = (): void => undefined;
+    const real = systemEnvironment(workspace, env());
+    const result = await run(addRule('An invoice has a number.'), {
+      onStop: (told) => {
+        stop = () => {
+          told(130);
+        };
+        return () => undefined;
+      },
+      ids: {
+        next: (prefix) => {
+          stop();
+          return real.ids.next(prefix);
+        },
+      },
+    });
+
+    expect(result).toMatchObject({ code: 130, stderr: '' });
+    expect(result.stdout).toMatch(/^Added claim clm-/);
+    expect(await claims()).toEqual(['An invoice has a number.']);
+    expect(await records()).toHaveLength(1);
+    await expect(lstat(lock())).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('stops waiting for another one, with nothing saved', async () => {
+    await mkdir(lock());
+    let taken = 0;
+    const result = await run(addRule('Never saved.'), {
+      onStop: (told) => {
+        setTimeout(() => {
+          told(130);
+        }, 20);
+        return () => {
+          taken += 1;
+        };
+      },
+    });
+
+    expect(result).toEqual({
+      code: 130,
+      stdout: '',
+      stderr: 'ctxdoc: stopped while waiting for another command. Nothing was saved, and this can be run again\n',
+    });
+    expect(taken).toBe(1);
+    expect(await claims()).toEqual([]);
+    expect(await readdir(lock())).toEqual([]);
+  });
+
+  // On Windows a signal from another process ends this one at once, whatever it does.
+  it.skipIf(process.platform === 'win32').each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const)('with the real %s, in a process of its own', { timeout: 60_000 }, async (signal, code) => {
+    const command = start(addRule('An invoice has a number.'), { HOLD: 'yes' });
+    await command.said('ready');
+    command.go();
+    await command.said('inside');
+    expect(await readdir(lock())).toHaveLength(1);
+    command.child.kill(signal);
+
+    expect(await command.ended).toMatchObject({ code, stderr: '' });
+    expect(await claims()).toEqual(['An invoice has a number.']);
+    expect(await records()).toHaveLength(1);
+    await expect(lstat(lock())).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('is told only while the command has to do with the store', () => {
+    const before = process.listenerCount('SIGINT');
+    const forget = systemEnvironment().onStop?.(() => undefined);
+    expect(process.listenerCount('SIGINT')).toBe(before + 1);
+    forget?.();
+    expect(process.listenerCount('SIGINT')).toBe(before);
+  });
+});

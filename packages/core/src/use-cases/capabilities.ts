@@ -7,14 +7,17 @@ import { holdsEmail } from './author.js';
 import { CommandError } from './command-error.js';
 
 export async function initStore(store: Store, input: { project: string }): Promise<void> {
-  if ((await store.read('settings', SETTINGS_ID)) !== undefined) {
-    throw new CommandError(`a ContextDoc store already exists here (${documentPath('settings', SETTINGS_ID)})`);
-  }
+  // Before the store is asked for anything: a refused project leaves no new folder.
   const problems = problemsOfNewTexts({ project: input.project });
   if (problems.length > 0) {
     throw new CommandError('the store was not created, because its project takes the name of the folder', problems);
   }
-  await store.write('settings', SETTINGS_ID, serializeDocument('settings', { contextdoc: 1, project: input.project }));
+  await store.exclusively(async () => {
+    if ((await store.read('settings', SETTINGS_ID)) !== undefined) {
+      throw new CommandError(`a ContextDoc store already exists here (${documentPath('settings', SETTINGS_ID)})`);
+    }
+    await store.write('settings', SETTINGS_ID, serializeDocument('settings', { contextdoc: 1, project: input.project }));
+  });
 }
 
 export type NewCapability = Pick<Capability, 'id' | 'title' | 'summary' | 'owners' | 'paths'>;
@@ -35,13 +38,15 @@ export async function addCapability(store: Store, input: NewCapability): Promise
   if (problems.length > 0) {
     throw notValid(problems);
   }
-  await assertNoneLeftOut(store);
-  if ((await store.read('capability', capability.id)) !== undefined) {
-    throw new CommandError(
-      `capability ${capability.id} already exists (${documentPath('capability', capability.id)})`,
-    );
-  }
-  await store.write('capability', capability.id, serializeDocument('capability', capability));
+  await store.exclusively(async () => {
+    await assertNoneLeftOut(store);
+    if ((await store.read('capability', capability.id)) !== undefined) {
+      throw new CommandError(
+        `capability ${capability.id} already exists (${documentPath('capability', capability.id)})`,
+      );
+    }
+    await store.write('capability', capability.id, serializeDocument('capability', capability));
+  });
   return capability;
 }
 

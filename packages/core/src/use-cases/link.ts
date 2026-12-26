@@ -60,19 +60,29 @@ export async function linkClaim(
     throw new CommandError('a signature needs at least one target in the code');
   }
   const author = authorToStore(input.actor);
-  const { capability, claim } = await findClaim(context, input.claim);
-  // A test cannot say why (ADR-0012).
-  if (testsToLink.length > 0 && claim.kind !== 'rule' && claim.kind !== 'edge-case') {
-    throw new CommandError(`${claim.id} is a ${claim.kind}: only a rule or an edge case can be tied to tests`);
-  }
+  // The code is read before the store is taken, because it takes much longer than the rest, and the claim
+  // before the code, to say first what is wrong with it.
+  const { claim } = await findClaimToLink(context, input.claim, testsToLink);
   const code = await anchorsFor(context.anchoring, claim, input.targets, input.signature === true);
   const tests = await testRefsFor(context.anchoring, claim, testsToLink);
-  const problems = [...code.problems, ...tests.problems];
-  if (problems.length > 0) {
-    throw new CommandError(`${claim.id} was not linked`, problems);
-  }
-  const { made: anchors } = code;
-  const { made: testRefs } = tests;
+  assertCanLink(claim, [...code.problems, ...tests.problems]);
+  const written = await context.store.exclusively(() => tie(author, context, input, code.made, tests.made));
+  return { ...written, links: code.links, tests: tests.links };
+}
+
+/** Ties a claim to what was found in the code. The claim is read again: another command may have changed it since. */
+async function tie(
+  author: Actor,
+  context: LinkContext,
+  input: LinkClaimInput,
+  anchors: Anchor[],
+  testRefs: TestRef[],
+): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string }> {
+  const { capability, claim } = await findClaimToLink(context, input.claim, input.tests ?? []);
+  assertCanLink(claim, [
+    ...anchors.flatMap(({ target }) => problemOfLinkedCode(claim, target) ?? []),
+    ...testRefs.flatMap(({ target }) => problemOfLinkedTest(claim, target) ?? []),
+  ]);
 
   const changeId = context.ids.next('chg');
   const recordedAt = timestampOf(context.clock);
@@ -114,8 +124,13 @@ export async function linkClaim(
   const changeName = `${recordedAt.slice(0, 10)}-${changeId}`;
   await context.store.write('change', changeName, changeText);
   await context.store.write('capability', capability.id, capabilityText);
-  const changeFile = documentPath('change', changeName);
-  return { capability: capability.id, changeRecord, changeFile, links: code.links, tests: tests.links };
+  return { capability: capability.id, changeRecord, changeFile: documentPath('change', changeName) };
+}
+
+function assertCanLink(claim: Claim, problems: readonly string[]): void {
+  if (problems.length > 0) {
+    throw new CommandError(`${claim.id} was not linked`, problems);
+  }
 }
 
 function whatIsLinked(anchors: readonly Anchor[], tests: readonly TestRef[]): string {
@@ -127,6 +142,20 @@ export function assertClaimId(id: string): void {
   if (!checked.success) {
     throw new CommandError(`${id} is not a claim id`, checked.error.issues.map((issue) => issue.message));
   }
+}
+
+async function findClaimToLink(
+  context: LinkContext,
+  id: string,
+  tests: readonly TestToLink[],
+): Promise<{ capability: Capability; claim: Claim }> {
+  const found = await findClaim(context, id);
+  const { kind } = found.claim;
+  // A test cannot say why (ADR-0012).
+  if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
+    throw new CommandError(`${id} is a ${kind}: only a rule or an edge case can be tied to tests`);
+  }
+  return found;
 }
 
 async function findClaim({ store }: LinkContext, id: string): Promise<{ capability: Capability; claim: Claim }> {
@@ -166,10 +195,8 @@ async function anchorsFor(
   for (const [index, target] of targets.entries()) {
     const isFile = target !== '' && !target.includes('#');
     const form = `<path>#<symbol>, for example ${example}, or only the <path> of a whole file`;
-    const linked = claim.anchors.find((anchor) => anchor.target === target);
     let problem = problemOfNewTarget(target) ?? problemOfTarget(target, isFile || hasPathAndName(target) ? undefined : form, targets.slice(0, index));
-    // One mode for each target: whatever changes a signature also changes the whole piece.
-    if (linked !== undefined) problem ??= `${alreadyLinked(target)}, and what counts is ${linkedTo[linked.mode]}`;
+    problem ??= problemOfLinkedCode(claim, target);
     if (isFile && signature) problem ??= `${target}: a whole file has no signature: name something in it, for example ${example}`;
     if (problem !== undefined) {
       found.problems.push(problem);
@@ -215,13 +242,12 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
   const targets = tests.map(({ target }) => target);
   for (const [index, { target, strength }] of tests.entries()) {
     const form = '<path>#<title of the test>, for example test/pricing.test.ts#rounds half a cent up';
-    const isLinked = claim.tests?.some((test) => test.target === target) === true;
     const unseen = problemOfNewTarget(target);
     const inTitle = whyNotOneLine(splitTarget(target)[1]) !== undefined;
     const problem =
       (unseen !== undefined && inTitle ? `${unseen}: a test with such a title cannot be tied by its title` : unseen) ??
       problemOfTarget(target, hasPathAndName(target) ? undefined : form, targets.slice(0, index)) ??
-      (isLinked ? alreadyLinked(target) : undefined);
+      problemOfLinkedTest(claim, target);
     if (problem !== undefined) {
       found.problems.push(problem);
       continue;
@@ -256,6 +282,16 @@ export function problemOfTarget(target: string, form: string | undefined, before
   const checked = repositoryTarget.safeParse(target);
   if (!checked.success) return `${target}: ${checked.error.issues.map((issue) => issue.message).join('; ')}`;
   return before.includes(target) ? `${target}: is given twice` : undefined;
+}
+
+/** One mode for each target: whatever changes a signature also changes the whole piece. */
+function problemOfLinkedCode(claim: Claim, target: string): string | undefined {
+  const linked = claim.anchors.find((anchor) => anchor.target === target);
+  return linked === undefined ? undefined : `${alreadyLinked(target)}, and what counts is ${linkedTo[linked.mode]}`;
+}
+
+function problemOfLinkedTest(claim: Claim, target: string): string | undefined {
+  return claim.tests?.some((test) => test.target === target) === true ? alreadyLinked(target) : undefined;
 }
 
 /** Linking again would take a new fingerprint, and hide that the code changed under the claim. */

@@ -40,6 +40,14 @@ export async function addClaim(
     throw new CommandError('alternatives are accepted only for a decision');
   }
   const author = authorToStore(input.actor);
+  return context.store.exclusively(() => addClaimBy(author, context, input));
+}
+
+async function addClaimBy(
+  author: Actor,
+  context: ClaimContext,
+  input: AddClaimInput,
+): Promise<{ claim: Claim; changeRecord: ChangeRecord }> {
   const capability = await readCapability(context.store, input.capability);
 
   const changeId = context.ids.next('chg');
