@@ -79,6 +79,7 @@ interface Claim {
   text: string;
   alternatives?: string[];    // decisions only: what was rejected and why
   status: ClaimStatus;
+  answeredIn?: string;        // the change record of the last answer of a person about it (ADR-0024)
   anchors: Anchor[];
   tests?: TestRef[];          // rules and edge cases only
   sources: SourceRef[];       // change, commit, PR, ticket, page, interview
@@ -103,6 +104,7 @@ interface TestRef {
   fingerprint: string;
   strength?: TestStrength;
   strengthSource?: 'person' | 'import' | 'probe';  // read in files that have it; new ties do not store it (ADR-0025)
+  acceptedIn?: string;        // the change record of the answer in which a person accepted it as it is here (ADR-0025)
 }
 
 interface Behavior {
@@ -122,7 +124,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // add | update | retire | reaffirm | link, one per claim
+  delta: DeltaOp[];           // add | link | confirm | reaffirm | correct | retire, one per claim; the first three are built (ADR-0024)
   status: 'open' | 'applied' | 'discarded';
 }
 ```
@@ -135,8 +137,7 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 <store>/
   contextdoc.yaml           # policy profile and settings
   capabilities/<id>.yaml    # canonical model: capability, claims, anchors
-  changes/<date>-<id>.yaml  # change records with their deltas
-  provenance.jsonl          # append-only audit log
+  changes/<date>-<id>.yaml  # change records with their deltas, also those of the answers: they are the log, and nothing edits one
   views/                    # generated Markdown, never edited by hand
   .lock/                    # only while a command writes: empty folders, which git does not see (ADR-0024)
 ```
