@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -357,6 +357,14 @@ describe('a claim that cannot be confirmed', () => {
     expect(await stored()).toEqual(before);
   });
 
+  it.each(['capabilities', 'changes', 'views'])('is refused before the question with a file in the place of a folder: %s', async (folder) => {
+    await rm(at(`.contextdoc/${folder}`), { recursive: true, force: true });
+    await writeFile(at(`.contextdoc/${folder}`), 'x\n');
+    const result = await confirm();
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(joined(result.stderr)).toContain(`${folder} is not a folder`);
+  });
+
   it('is told that its id is not one, before git is asked', async () => {
     await rm(at('.git'), { recursive: true });
     expect((await confirm({}, 'R1')).stderr).toContain('R1');
@@ -381,5 +389,74 @@ describe('a long question in a terminal', () => {
       expect(lines.filter((line) => line.includes('clm-00000009') && !/^( {6}| {2}[ \d]{4} \| )/.test(line))).toEqual([]);
       expect(lines.at(-2)).toBe('You answer as Pedro Example, the name in git config user.name.');
     }
+  });
+});
+
+// Windows has no such permission, and root needs none.
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a store with no permission to write', () => {
+  const closed = async (folder: string, args: string[]): Promise<Run> => {
+    await mkdir(at(`.contextdoc/${folder}`), { recursive: true });
+    await chmod(at(`.contextdoc/${folder}`), 0o500);
+    try {
+      return await run(args);
+    } finally {
+      await chmod(at(`.contextdoc/${folder}`), 0o700);
+    }
+  };
+  const add = ['claim', 'add', 'order-pricing', '--kind', 'rule', '--audience', 'both', '--text', 'Books are sold.', '--source', 'pr:7'];
+  const link = ['link', rounding, `${app}/src/notification.ts#confirmationEmail`];
+  const addCapability = ['capability', 'add', 'gifts', '--title', 'Gifts', '--summary', 'What is given.'];
+
+  it.each([
+    ['confirm', '', ['confirm', bulk]],
+    ['confirm', 'changes', ['confirm', bulk]],
+    ['confirm', 'capabilities', ['confirm', bulk]],
+    ['link', '', link],
+    ['link', 'changes', link],
+    ['link', 'capabilities', link],
+    ['claim add', '', add],
+    ['claim add', 'changes', add],
+    ['claim add', 'capabilities', add],
+    ['capability add', '', addCapability],
+    ['capability add', 'capabilities', addCapability],
+    ['render', '', ['render']],
+    ['render', 'views', ['render']],
+  ])('is refused by %s with the folder as it is called in the store, and no path of the computer: %s', async (_, folder, args) => {
+    const { code, stderr } = await closed(folder, args);
+    expect(code).toBe(2);
+    const where = folder === '' ? 'the folder of the store' : `${folder}/`;
+    expect(joined(stderr)).toContain(`ctxdoc: the store cannot be written: there is no permission to write in ${where}`);
+    expect(joined(stderr)).toContain('give that permission back');
+    expect(joined(stderr)).not.toContain(workspace);
+  });
+
+  it('is told by init as well, when the store cannot be made', async () => {
+    await mkdir(at('closed'));
+    await chmod(at('closed'), 0o500);
+    const { code, stderr } = await run(['init', '--store', 'closed/store']);
+    await chmod(at('closed'), 0o700);
+    expect(code).toBe(2);
+    expect(joined(stderr)).toBe('ctxdoc: the store cannot be written: there is no permission to make its folder\n  the folder that it goes in: give that permission back\n');
+  });
+
+  it.each([
+    ['confirm', bulk, 'answer', ['confirm', bulk]],
+    ['link', rounding, 'link', link],
+  ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args) => {
+    const before = await readFile(at(capability), 'utf8');
+    const { code, stderr } = await closed('capabilities', args);
+    expect(code).toBe(2);
+    expect(joined(stderr)).toMatch(
+      new RegExp(
+        `^ctxdoc: the store cannot be written: there is no permission to write in capabilities/\\. Claim ${id} did not change, and only the record of the ${what} was saved, in changes/\\S+\\.yaml\\n` +
+          '  capabilities: give that permission back\\n' +
+          `  then run this again: the ${what} is saved with a new record, and the one of now does no harm\\n$`,
+      ),
+    );
+    expect(await readFile(at(capability), 'utf8')).toBe(before);
+    expect((await run(args)).code).toBe(0);
+    expect(await readFile(at(capability), 'utf8')).not.toBe(before);
+    expect((await run(['lint'])).stdout).toBe('');
+    expect((await run(['check'])).code).toBe(0);
   });
 });

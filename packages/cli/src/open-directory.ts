@@ -19,6 +19,7 @@ export function openDirectory(
     files: (kind) => reportingIo(store.files(kind)),
     read: (kind, id) => reportingIo(store.read(kind, id)),
     write: (kind, id, text) => reportingIo(store.write(kind, id, text)),
+    assertFolders: () => reportingIo(store.assertFolders()),
     async exclusively(change) {
       const forget = onStop?.((exitCode) => {
         stopped(exitCode);

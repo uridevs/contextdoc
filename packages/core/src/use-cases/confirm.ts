@@ -6,7 +6,7 @@ import { documentPath, type Store } from '../ports/store.js';
 import { nameToAnswer } from './author.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
-import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
+import { afterItsRecord, assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
 import { readRecorded, type Recorded } from './lint.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 
@@ -55,7 +55,9 @@ export interface TestInQuestion {
 
 /** The first step. It takes nothing and changes nothing: the store is free while the question is open. */
 export async function askToConfirm(context: ConfirmContext, id: string): Promise<ConfirmQuestion> {
-  return (await prepare(context, id)).question;
+  const { question } = await prepare(context, id);
+  await context.store.assertFolders();
+  return question;
 }
 
 /**
@@ -198,6 +200,7 @@ async function write(
   // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
   const changeName = `${(claim.provenance.confirmedAt ?? '').slice(0, 10)}-${changeRecord.id}`;
   await store.write('change', changeName, changeText);
-  await store.write('capability', capability.id, capabilityText);
-  return { claim, changeRecord, changeFile: documentPath('change', changeName) };
+  const changeFile = documentPath('change', changeName);
+  await afterItsRecord(store.write('capability', capability.id, capabilityText), { claim: before.id, what: 'answer', changeFile });
+  return { claim, changeRecord, changeFile };
 }

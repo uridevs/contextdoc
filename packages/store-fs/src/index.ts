@@ -17,6 +17,7 @@ import {
   type StoreKind,
 } from '@contextdoc/core';
 import { withLock, type LockOptions } from './lock.js';
+import { isDenied, orNoPermissionToWrite } from './permission.js';
 
 // The layout of docs/architecture.md, kept in the core:
 //   <store>/contextdoc.yaml, capabilities/<id>.yaml, changes/<id>.yaml, views/<id>.md
@@ -109,7 +110,11 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
     // within one folder replaces the file whole, so an interrupted write leaves the old file.
     async write(kind, id, text) {
       const target = pathOf(kind, id);
-      await mkdir(folderOf(kind), { recursive: true });
+      try {
+        await mkdir(folderOf(kind), { recursive: true });
+      } catch (error) {
+        throw orNoPermissionToWrite(error, layout[kind].folder, options.platform);
+      }
       const temporary = join(
         folderOf(kind),
         `.${id}${layout[kind].extension}.${String(process.pid)}.${randomBytes(4).toString('hex')}.tmp`,
@@ -123,20 +128,26 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
         } catch {
           // The first error is the one that says what went wrong. The file left behind is never listed.
         }
-        throw error;
+        throw orNoPermissionToWrite(error, layout[kind].folder, options.platform);
       }
     },
+
+    assertFolders,
 
     exclusively: (change) =>
       withLock(
         root,
         async () => {
-          for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseFileInItsPlace(join(root, folder), folder);
+          await assertFolders();
           return change();
         },
         options,
       ),
   };
+
+  async function assertFolders(): Promise<void> {
+    for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseFileInItsPlace(join(root, folder), folder);
+  }
 }
 
 /** The text of a file, or why it cannot be read, or undefined when it is not there. */
@@ -154,10 +165,6 @@ async function readWhole(path: string): Promise<{ ok: true; text: string } | { o
 }
 
 const noPermission = 'cannot be opened: there is no permission to read it. Give that permission back';
-
-function isDenied(error: unknown): boolean {
-  return codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM';
-}
 
 function whyNotUtf8(bytes: Buffer): string {
   // Latin-1 has one character for each byte, and a line feed is never part of a longer character in UTF-8.

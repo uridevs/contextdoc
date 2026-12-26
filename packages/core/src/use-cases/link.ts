@@ -123,8 +123,22 @@ async function tie(
   // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
   const changeName = `${recordedAt.slice(0, 10)}-${changeId}`;
   await context.store.write('change', changeName, changeText);
-  await context.store.write('capability', capability.id, capabilityText);
-  return { capability: capability.id, changeRecord, changeFile: documentPath('change', changeName) };
+  const changeFile = documentPath('change', changeName);
+  await afterItsRecord(context.store.write('capability', capability.id, capabilityText), { claim: claim.id, what: 'link', changeFile });
+  return { capability: capability.id, changeRecord, changeFile };
+}
+
+/** The write of a claim whose record is already saved. When it fails, that is said too, with what to do. */
+export async function afterItsRecord(write: Promise<void>, { claim, what, changeFile }: { claim: string; what: 'link' | 'answer'; changeFile: string }): Promise<void> {
+  try {
+    await write;
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    throw new CommandError(`${error.message}. Claim ${claim} did not change, and only the record of the ${what} was saved, in ${changeFile}`, [
+      ...error.problems,
+      `then run this again: the ${what} is saved with a new record, and the one of now does no harm`,
+    ]);
+  }
 }
 
 function assertCanLink(claim: Claim, problems: readonly string[]): void {

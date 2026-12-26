@@ -35,6 +35,7 @@ export function createMemoryStore(): Store {
         documentsOf(kind).set(id, text);
       });
     },
+    assertFolders: () => Promise.resolve(),
     exclusively(change) {
       const mine = lastChange.then(change);
       // One that fails lets the next one in.

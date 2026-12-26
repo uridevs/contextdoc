@@ -45,6 +45,11 @@ export interface Store {
   /** Writes one document, replacing the one with the same id. */
   write(kind: StoreKind, id: string, text: string): Promise<void>;
   /**
+   * Rejects with a CommandError when something else is in the place of a folder, as exclusively does before a change. It is
+   * for whoever asks a person first, so that nobody answers for nothing. It changes nothing and waits for nobody.
+   */
+  assertFolders(): Promise<void>;
+  /**
    * Makes one change with nobody else in between, from its first read to its last write (ADR-0024),
    * and gives what it gives. Every use case that writes does it inside, and never one inside another:
    * it would wait for itself. When the store cannot be had, it rejects with a CommandError and the

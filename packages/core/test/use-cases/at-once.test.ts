@@ -58,6 +58,7 @@ function watched(inner: Store): Store {
       note(`write ${kind}`);
       return inner.write(kind, id, text);
     },
+    assertFolders: () => inner.assertFolders(),
     exclusively: (change) =>
       inner.exclusively(() => {
         alone = true;

@@ -343,6 +343,31 @@ describe('directory store', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['capability', 'order-pricing', 'capabilities', 'in capabilities/', 'capabilities'],
+    ['change', '2026-12-17-chg-00000001', 'changes', 'in changes/', 'changes'],
+    ['view', 'order-pricing.product', 'views', 'in views/', 'views'],
+    ['settings', 'contextdoc', '', 'in the folder of the store', 'the folder that contextdoc.yaml goes in'],
+  ] as const)('says that there is no permission to write in a folder, and no path of the computer: %s', async (kind, id, folder, where, what) => {
+    await mkdir(join(root, folder), { recursive: true });
+    await chmod(join(root, folder), 0o500);
+    try {
+      const refused = expect(createDirectoryStore(root).write(kind, id, 'x\n')).rejects;
+      await refused.toBeInstanceOf(CommandError);
+      await refused.toMatchObject({ message: `the store cannot be written: there is no permission to write ${where}`, problems: [`${what}: give that permission back`] });
+    } finally {
+      await chmod(join(root, folder), 0o700);
+    }
+  });
+
+  it('says that another program may have the file open when Windows does not let write', async () => {
+    const store = createDirectoryStore(root, { platform: 'win32', rename: () => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM', syscall: 'rename' })) });
+    await expect(store.write('view', 'order-pricing.product', 'x\n')).rejects.toMatchObject({
+      message: 'the store cannot be written: there is no permission to write in views/',
+      problems: ['views: give that permission back, or close the program that has one of its files open'],
+    });
+  });
+
   it('lists a folder that is a link to another folder', async () => {
     await mkdir(join(root, 'elsewhere'));
     await writeFile(join(root, 'elsewhere', 'order-pricing.yaml'), 'x\n');

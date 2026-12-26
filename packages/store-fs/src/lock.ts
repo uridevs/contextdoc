@@ -2,6 +2,7 @@ import { lstat, mkdir, readdir, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { CommandError } from '@contextdoc/core';
+import { isDenied, orNoPermissionToWrite } from './permission.js';
 
 // The lock of a store (ADR-0024, "Two people at once") is an empty folder, because making one fails when
 // anything is there, also a link to nothing, and because git does not see empty folders. Inside goes one
@@ -26,7 +27,11 @@ export async function withLock<T>(root: string, change: () => Promise<T>, option
   const { platform = process.platform, makeFolder = (path: string) => mkdir(path) } = options;
   const lock = join(root, LOCK);
   // The first command of a store has no folder yet.
-  await mkdir(root, { recursive: true });
+  await mkdir(root, { recursive: true }).catch((error: unknown) => {
+    throw isDenied(error)
+      ? new CommandError('the store cannot be written: there is no permission to make its folder', ['the folder that it goes in: give that permission back'])
+      : error;
+  });
   await take(lock, { ...options, platform, makeFolder });
   const mine = join(lock, nameOfMine());
   try {
@@ -68,7 +73,7 @@ async function take(lock: string, options: LockOptions & Required<Pick<LockOptio
       await makeFolder(lock);
       return;
     } catch (error) {
-      if (codeOf(error) !== 'EEXIST' && !mayBeGoing(error, platform)) throw error;
+      if (codeOf(error) !== 'EEXIST' && !mayBeGoing(error, platform)) throw orNoPermissionToWrite(error, '', platform);
       if (performance.now() >= end) throw await whyNotTaken(lock, error, waitLimit, began);
     }
     // At random, so that those that wait do not try all at the same time.
@@ -131,7 +136,7 @@ async function whyNotTaken(lock: string, error: unknown, waitLimit: number, bega
     names = await readdir(lock);
   } catch (unseen) {
     // It went in the last moment, or it was never there and Windows does not let write.
-    if (codeOf(error) !== 'EEXIST') return error;
+    if (codeOf(error) !== 'EEXIST') return orNoPermissionToWrite(error, '', 'win32');
     if (codeOf(unseen) !== 'ENOENT') return unseen;
     return inUse;
   }
