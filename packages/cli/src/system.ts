@@ -18,6 +18,26 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
     git: gitIn(cwd, env),
+    onStop,
+  };
+}
+
+// Ctrl-C, and what an agent or a CI job sends to a command that takes too long. The exit codes are those of a shell.
+const stops = [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const;
+
+function onStop(told: (exitCode: number) => void): () => void {
+  const listeners = stops.map(([signal, exitCode]) => {
+    const listener = (): void => {
+      told(exitCode);
+    };
+    process.on(signal, listener);
+    return () => process.off(signal, listener);
+  });
+  return () => {
+    listeners.forEach((forget) => forget());
   };
 }
 

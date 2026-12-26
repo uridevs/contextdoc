@@ -24,4 +24,11 @@ export interface CliEnvironment {
   clock: Clock;
   ids: IdSource;
   git: GitReader;
+  /**
+   * Asks to be told, in place of ending the process, when the person stops the command, and gives what
+   * takes that back. It is told the exit code of a command stopped that way: 130 for Ctrl-C.
+   */
+  onStop?: (told: (exitCode: number) => void) => () => void;
+  /** How long a command that writes waits for another one, in milliseconds. The store has its own. */
+  waitLimit?: number;
 }

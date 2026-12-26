@@ -159,4 +159,36 @@ export const storeContract: readonly StoreContractCase[] = [
       await refuses(() => store.write('settings', 'other', 'x\n'), 'write(settings, "other")');
     },
   },
+  {
+    name: 'gives back what a change gives, and what it wrote stays',
+    async run(store) {
+      const given = await store.exclusively(async () => {
+        await store.write('view', 'order-pricing', 'x\n');
+        return store.read('view', 'order-pricing');
+      });
+      same(given, 'x\n', 'what the change gave');
+      same(await store.read('view', 'order-pricing'), 'x\n', 'read(view) after the change');
+    },
+  },
+  {
+    name: 'makes the changes asked for at once one after another, so none is lost',
+    async run(store) {
+      await store.write('view', 'count', '0');
+      const addOne = async (): Promise<void> => {
+        const count = Number(await store.read('view', 'count'));
+        await store.write('view', 'count', String(count + 1));
+      };
+      await Promise.all(Array.from({ length: 20 }, () => store.exclusively(addOne)));
+      same(await store.read('view', 'count'), '20', 'the count after twenty changes at once');
+    },
+  },
+  {
+    name: 'gives the error of a change that fails, and lets the next one in',
+    async run(store) {
+      const failure = new Error('it failed');
+      const given: unknown = await store.exclusively(() => Promise.reject(failure)).catch((error: unknown) => error);
+      if (given !== failure) throw new ContractFailure(`a change that fails: expected its error, got ${String(given)}`);
+      same(await store.exclusively(() => Promise.resolve('in')), 'in', 'the change after one that failed');
+    },
+  },
 ];

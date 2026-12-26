@@ -33,6 +33,13 @@ export interface Store {
   read(kind: StoreKind, id: string): Promise<string | undefined>;
   /** Writes one document, replacing the one with the same id. */
   write(kind: StoreKind, id: string, text: string): Promise<void>;
+  /**
+   * Makes one change with nobody else in between, from its first read to its last write (ADR-0024),
+   * and gives what it gives. Every use case that writes does it inside, and never one inside another:
+   * it would wait for itself. When the store cannot be had, it rejects with a CommandError and the
+   * change is not started.
+   */
+  exclusively<T>(change: () => Promise<T>): Promise<T>;
 }
 
 // An id names a file, so it can never leave the store: no separators, no "..",

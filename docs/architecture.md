@@ -138,6 +138,7 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
   changes/<date>-<id>.yaml  # change records with their deltas
   provenance.jsonl          # append-only audit log
   views/                    # generated Markdown, never edited by hand
+  .lock/                    # only while a command writes: empty folders, which git does not see (ADR-0024)
 ```
 
 `<store>` can be `.contextdoc/` inside the repository and versioned; `.contextdoc/` inside the repository but excluded through `.git/info/exclude`; the root of a separate documentation repository; or a folder under the user's home. In Confluence each capability is a page: the body is the generated view and the canonical model travels with it.
