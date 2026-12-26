@@ -1,16 +1,17 @@
-import type { Capability } from '../model/schemas.js';
+import type { Capability, Claim } from '../model/schemas.js';
 import type { RepositoryFiles } from '../ports/repository-files.js';
-import type { Store } from '../ports/store.js';
 import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
 import { problemOfTarget, splitTarget } from './link.js';
+import { shownIn, type ShowContext, type ShownCapability } from './show.js';
 
 /**
  * The capabilities with a claim that depends on a file, each with only those claims, and each claim
- * with only its code and its tests in that file. It reads what was linked and not the code, so it
- * does not know whether the code changed. Every capability is read, or there is no answer.
+ * with only its code and its tests in that file. What is shown of a claim and why counts everything that it is
+ * tied to, also in other files. Every capability is read, or there is no answer.
  */
-export async function claimsOfFile({ store, files }: { store: Store; files: RepositoryFiles }, path: string): Promise<Capability[]> {
+export async function claimsOfFile({ files, ...context }: ShowContext & { files: RepositoryFiles }, path: string): Promise<ShownCapability[]> {
+  const { store } = context;
   const form = path === '' || path.includes('#') ? 'the <path> of a file, without #, for example src/pricing.ts' : undefined;
   const problem = problemOfTarget(path, form, []);
   if (problem !== undefined) throw new CommandError(problem);
@@ -32,13 +33,14 @@ export async function claimsOfFile({ store, files }: { store: Store; files: Repo
   }
   const isInFile = ({ target }: { target: string }): boolean => same.get(splitTarget(target)[0]) === true;
 
-  return capabilities.flatMap((capability) => {
-    const claims = capability.claims.flatMap(({ anchors, tests = [], ...claim }) => {
-      const code = anchors.filter(isInFile);
+  const depends = ({ anchors, tests = [] }: Claim): boolean => [...anchors, ...tests].some(isInFile);
+  const depending = capabilities.map((capability) => ({ ...capability, claims: capability.claims.filter(depends) })).filter(({ claims }) => claims.length > 0);
+  // With all the ties of each claim, and only then without those to other files.
+  return (await shownIn(context, depending)).map((capability) => ({
+    ...capability,
+    claims: capability.claims.map(({ anchors, tests = [], ...claim }) => {
       const itsTests = tests.filter(isInFile);
-      if (code.length === 0 && itsTests.length === 0) return [];
-      return [{ ...claim, anchors: code, ...(itsTests.length > 0 ? { tests: itsTests } : {}) }];
-    });
-    return claims.length > 0 ? [{ ...capability, claims }] : [];
-  });
+      return { ...claim, anchors: anchors.filter(isInFile), ...(itsTests.length > 0 ? { tests: itsTests } : {}) };
+    }),
+  }));
 }

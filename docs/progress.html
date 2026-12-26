@@ -138,6 +138,10 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
+          "text": "A claim is shown as in doubt when its code changed or is no longer there, or when it is not what its change records say. `ctxdoc check`, `ctxdoc show` and the views that `ctxdoc render` writes all say it, with the reason. The doubt is worked out each time and never stored: when the code is again as it was, the claim is no longer in doubt. A test that changed is told, and by that alone puts no claim in doubt.",
+          "try": "docs/adr/0025-a-doubt-is-worked-out.md"
+        },
+        {
           "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
@@ -161,7 +165,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
-        "`ctxdoc check` only informs: a claim whose code or tests changed is not marked as in doubt yet, and there is no command to review it."
+        "`ctxdoc` says which claims are in doubt and why, but there is no command yet to confirm, correct or retire one."
       ]
     },
     "explain": {
@@ -342,8 +346,34 @@
         "n": "02",
         "kind": "epic",
         "title": "Confirm, correct or retire a claim",
-        "status": "planned",
-        "goal": "A claim falls into doubt when its code changes. A person sees what changed, then confirms, corrects or retires the claim, and can trace it back to where it came from."
+        "status": "in-progress",
+        "goal": "A claim falls into doubt when its code changes. A person sees what changed, then confirms, corrects or retires the claim, and can trace it back to where it came from.",
+        "tasks": [
+          {
+            "text": "Say what could not be read of the store, and never end as if all were well",
+            "status": "done"
+          },
+          {
+            "text": "Keep only the name of who adds or ties a claim, without the e-mail",
+            "status": "done"
+          },
+          {
+            "text": "Several commands at once in the same store, and none loses what another one saved",
+            "status": "done"
+          },
+          {
+            "text": "Every text takes one line, and what is not seen in it is marked",
+            "status": "done"
+          },
+          {
+            "text": "Say what is missing from what was saved, in time to get it back",
+            "status": "done"
+          },
+          {
+            "text": "See that a claim is in doubt, and why",
+            "status": "done"
+          }
+        ]
       },
       {
         "n": "03",
@@ -480,6 +510,10 @@
           "try": "node packages/cli/dist/bin.js check --help"
         },
         {
+          "text": "Una afirmación se muestra en duda cuando su código ha cambiado o ya no está, o cuando no es lo que dicen sus registros de cambio. Lo dicen `ctxdoc check`, `ctxdoc show` y las vistas que escribe `ctxdoc render`, con el motivo. La duda se calcula cada vez y nunca se guarda: cuando el código vuelve a estar como antes, la afirmación deja de estar en duda. Si cambia un test se avisa, pero solo por eso ninguna afirmación queda en duda.",
+          "try": "docs/adr/0025-a-doubt-is-worked-out.md"
+        },
+        {
           "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
@@ -503,7 +537,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
-        "`ctxdoc check` solo informa: una afirmación cuyo código o cuyos tests han cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
+        "`ctxdoc` dice qué afirmaciones están en duda y por qué, pero todavía no hay un comando para confirmar, corregir o retirar una."
       ]
     },
     "explain": {
@@ -684,8 +718,34 @@
         "n": "02",
         "kind": "epic",
         "title": "Confirmar, corregir o retirar una afirmación",
-        "status": "planned",
-        "goal": "Una afirmación queda en duda cuando cambia su código. Una persona ve qué ha cambiado, la confirma, la corrige o la retira, y puede seguirla hasta su origen."
+        "status": "in-progress",
+        "goal": "Una afirmación queda en duda cuando cambia su código. Una persona ve qué ha cambiado, la confirma, la corrige o la retira, y puede seguirla hasta su origen.",
+        "tasks": [
+          {
+            "text": "Decir qué no se ha podido leer del almacén, y no acabar nunca como si todo estuviera bien",
+            "status": "done"
+          },
+          {
+            "text": "Guardar solo el nombre de quien añade o liga una afirmación, sin el correo",
+            "status": "done"
+          },
+          {
+            "text": "Varios comandos a la vez en el mismo almacén, sin que ninguno pierda lo que guardó otro",
+            "status": "done"
+          },
+          {
+            "text": "Cada texto ocupa una línea, y lo que no se ve en él queda marcado",
+            "status": "done"
+          },
+          {
+            "text": "Decir qué falta de lo que se guardó, a tiempo de recuperarlo",
+            "status": "done"
+          },
+          {
+            "text": "Ver que una afirmación está en duda, y por qué",
+            "status": "done"
+          }
+        ]
       },
       {
         "n": "03",
@@ -781,12 +841,12 @@
   var UI = {
     en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (m, d, n) { return m + ' milestones done · ' + d + ' of the ' + n + ' epics of version 0.1 done'; },
           updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
-          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Version 0.1 comes after them: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Epic 01 is done. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
+          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Version 0.1 comes after them: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Epic 01 is done and epic 02 is in progress. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
           built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
           foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
     es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', epicStates: { done: 'Hecha', 'in-progress': 'En curso', planned: 'Prevista' }, count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
           updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
-          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La épica 01 está terminada. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
+          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La épica 01 está terminada y la 02 está en curso. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
           built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
           foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
   };

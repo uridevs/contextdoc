@@ -44,14 +44,16 @@ export {
   type StoreFile,
   type StoreKind,
 } from './ports/store.js';
-export { renderCapabilityViews, type RenderedView } from './views/render.js';
+export { codeNotLookedAt, renderCapabilityViews, type RenderOptions, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
 export { holdsEmail } from './use-cases/author.js';
-export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
+export { addCapability, assertCapabilityId, initStore, readCapability, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
 export { lintStore, type LintProblem } from './use-cases/lint.js';
 export { everythingOfThem, nameForText } from './use-cases/names.js';
-export { renderStoreViews } from './use-cases/render-views.js';
+export { listCapabilities, showCapability, type CapabilitySummary, type ShowContext, type ShownCapability } from './use-cases/show.js';
+export { linesOfWhy, type CodeReason, type Reason, type ShownClaim, type Why } from './use-cases/shown.js';
+export { renderStoreViews, type WrittenViews } from './use-cases/render-views.js';

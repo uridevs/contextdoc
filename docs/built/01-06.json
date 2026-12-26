@@ -7,7 +7,7 @@
     "Ask the same of a file of tests."
   ],
   "rules": [
-    "It answers from what was tied and reads no code, so it does not say whether something changed: that is the check.",
+    "Each claim is shown as it is now: one in doubt says so and why, also when what changed is in another of its files.",
     "When no claim depends on the file, it says so.",
     "A path that is not a file of the repository is refused, and the message gives it."
   ],

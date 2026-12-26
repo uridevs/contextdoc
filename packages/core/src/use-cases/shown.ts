@@ -1,0 +1,166 @@
+import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
+import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
+import { CommandError } from './command-error.js';
+import { resolveAnchor, splitTarget } from './link.js';
+import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
+
+/** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
+export interface Reason {
+  target: string;
+  problem: string;
+}
+
+export interface CodeReason extends Reason {
+  /** False when nobody can know whether it changed. */
+  inDoubt: boolean;
+}
+
+/** What there is to say of a claim: what puts it in doubt, and what has to be looked at all the same. */
+export interface Why {
+  /** Why it is not what its change records say, each to be read after its id. Any of them puts it in doubt. */
+  records: string[];
+  code: CodeReason[];
+  /** None of them puts it in doubt (ADR-0025). */
+  tests: Reason[];
+}
+
+/** A claim as every command shows it: its status is the one that is shown, and not always the one that is stored. */
+export interface ShownClaim extends Claim {
+  /** Only when there is something to say. */
+  why?: Why;
+}
+
+/** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
+export function linesOfWhy({ records, code, tests }: Why): string[] {
+  return [
+    ...records.map((reason) => `In doubt: it ${reason}`),
+    ...code.map(({ target, problem, inDoubt }) => `${inDoubt ? 'In doubt' : 'To review'}: ${target}: ${problem}`),
+    ...tests.map(({ target, problem }) => `To review: ${target}: ${problem}`),
+  ];
+}
+
+/**
+ * What is shown of each claim, and why (ADR-0025, "What is shown"). It is worked out each time and never
+ * stored, and this is the only place that does it: every command that prints a status asks here.
+ * With no anchoring the code is not looked at, and only the records can put a claim in doubt.
+ */
+export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
+  // What a retired claim is tied to counts for nothing any more (ADR-0026).
+  const looked = claims.filter(({ status }) => status !== 'retired');
+  const found = anchoring === undefined ? new Map<Anchor | TestRef, Found>() : await lookAt(looked, anchoring);
+  return claims.map((claim) => {
+    if (claim.status === 'retired') return claim;
+    const records = whyNotWhatIsRecorded(claim, recorded);
+    const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found.get(anchor)) ?? []);
+    const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
+    const tests = (claim.tests ?? []).flatMap((test) => problemOfTest(test, found.get(test), same) ?? []);
+    const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
+    return {
+      ...claim,
+      status: inDoubt ? 'in-doubt' : claim.status,
+      ...(records.length + code.length + tests.length > 0 && { why: { records, code, tests } }),
+    };
+  });
+}
+
+/** What there is now where a claim is tied. The words are not chosen here. */
+type Found = { is: 'same' } | { is: 'changed' } | { is: UnresolvedReason; problem: string } | { is: 'without-title' };
+
+/**
+ * Looks at everything that the claims are tied to, file by file, whatever the order of the claims: many are
+ * tied to the same file, and who reads the code keeps the last one.
+ */
+async function lookAt(claims: readonly Claim[], anchoring: Anchoring): Promise<Map<Anchor | TestRef, Found>> {
+  const asks = claims.flatMap(({ anchors, tests = [] }) => [
+    ...anchors.map((tie) => ({ tie, ask: () => lookAtCode(anchoring, tie) })),
+    ...tests.map((tie) => ({ tie, ask: () => lookAtTest(anchoring, tie) })),
+  ]);
+  const byFile = new Map<string, typeof asks>();
+  for (const one of asks) {
+    const [path] = splitTarget(one.tie.target);
+    const its = byFile.get(path);
+    if (its === undefined) byFile.set(path, [one]);
+    else its.push(one);
+  }
+  const found = new Map<Anchor | TestRef, Found>();
+  for (const { tie, ask } of [...byFile.values()].flat()) found.set(tie, await ask());
+  return found;
+}
+
+function lookAtCode(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<Found> {
+  return compared(resolveAnchor(anchoring, target, mode, rulesOf(fingerprint)), fingerprint);
+}
+
+async function lookAtTest(anchoring: Anchoring, { target, fingerprint }: TestRef): Promise<Found> {
+  const [path, title] = splitTarget(target);
+  if (title === '') return { is: 'without-title' };
+  return compared(anchoring.resolveTest({ path, title }, rulesOf(fingerprint)), fingerprint);
+}
+
+async function compared(resolving: Promise<{ ok: true; fingerprint: string } | Unresolved>, fingerprint: string): Promise<Found> {
+  try {
+    const now = await resolving;
+    if (!now.ok) return { is: now.reason, problem: now.problem };
+    return { is: now.fingerprint === fingerprint ? 'same' : 'changed' };
+  } catch (error) {
+    // The system does not let the file be read, and the rest are looked at all the same.
+    if (error instanceof CommandError) return { is: 'cannot-be-read', problem: error.message };
+    throw error;
+  }
+}
+
+/** The rules that a value was made with, which are written before it. What they are, only who reads the code knows (ADR-0023). */
+function rulesOf(fingerprint: string): string {
+  return fingerprint.slice(0, Math.max(0, fingerprint.indexOf(':')));
+}
+
+const changedIn: Readonly<Record<AnchorMode, string>> = {
+  body: 'has changed since it was linked (the whole piece counts)',
+  signature: 'its signature has changed since it was linked',
+  file: 'something in the file has changed since it was linked',
+};
+
+/** Said of a name that is there and cannot be tied to. Whether it is the same code, nobody knows. */
+const nameIsLeft =
+  'the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone';
+
+/** Why the code of an anchor has to be looked at, or undefined when what counts of it is as it was linked, or was not looked at. */
+function problemOf({ target, mode }: Anchor, found: Found | undefined): CodeReason | undefined {
+  const problem = wordsFor(found, { gone: 'the code is no longer there', changed: changedIn[mode] });
+  // A name that is there for another thing counts as code that is not there.
+  const inDoubt = found?.is === 'changed' || found?.is === 'not-there' || found?.is === 'cannot-be-tied';
+  return problem === undefined ? undefined : { target, problem, inDoubt };
+}
+
+/** The same for a test. One value covers its file without the other tests, so it cannot tell what changed in it (ADR-0021). */
+function problemOfTest({ target }: TestRef, found: Found | undefined, same: string | undefined): Reason | undefined {
+  const changed = 'the test, or something around it in its file, has changed since it was linked';
+  const problem = wordsFor(found, { gone: 'the test is no longer there', changed: same === undefined ? changed : `${changed}, and not ${same}` });
+  return problem === undefined ? undefined : { target, problem };
+}
+
+function wordsFor(found: Found | undefined, words: { gone: string; changed: string }): string | undefined {
+  switch (found?.is) {
+    case undefined:
+    case 'same':
+      return undefined;
+    case 'changed':
+      return words.changed;
+    // For these two the problem is for who writes a target, and here nobody wrote one.
+    case 'not-there':
+      return words.gone;
+    case 'cannot-be-tied':
+      return nameIsLeft;
+    case 'without-title':
+      return 'cannot be checked: it names no test';
+    case 'cannot-be-read':
+    case 'cannot-be-compared':
+      return found.problem;
+  }
+}
+
+/** What is known not to have changed when no anchor did: behind a signature, the code can be another. */
+function whatIsTheSame(anchors: readonly Anchor[]): string | undefined {
+  if (anchors.length === 0) return undefined;
+  return anchors.some(({ mode }) => mode === 'signature') ? 'the signature of the code' : 'the code';
+}

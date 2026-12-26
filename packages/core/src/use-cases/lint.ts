@@ -3,7 +3,7 @@ import { changeId, claimId, type Capability, type ChangeRecord, type Claim } fro
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { recordsByClaim, whyNotAsRecorded, type KeptRecord } from './as-recorded.js';
+import { recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError } from './command-error.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
@@ -20,6 +20,17 @@ export interface StoreReading {
   capabilities: Capability[];
   /** The files of the capabilities that could not be read, whose claims nobody can check. */
   notRead: string[];
+  recorded: Recorded;
+}
+
+/** What the change records of a store say. */
+export interface Recorded {
+  /** The ones that count. */
+  records: KeptRecord[];
+  byClaim: Map<string, ClaimRecords>;
+  /** The file of every change, also of one whose record cannot be read. */
+  changeFiles: Map<string, string>;
+  names: Names;
 }
 
 export async function lintStore(store: Store): Promise<LintProblem[]> {
@@ -50,10 +61,12 @@ async function readOnce(store: Store): Promise<StoreReading> {
   };
 
   await checkSettings(store, report);
-  const { records, changeFiles, names } = readRecords(await store.files('change'), report);
-  const capabilities = readCapabilities(await store.files('capability'), report);
+  // First the capabilities, for what readRecorded says, though what is wrong in them is said after.
+  const capabilityFiles = await store.files('capability');
+  const recorded = await readRecorded(store, report);
+  const { changeFiles, byClaim, names } = recorded;
+  const capabilities = readCapabilities(capabilityFiles, report);
 
-  const byClaim = recordsByClaim(records);
   const claimFiles = new Map<string, CapabilityFile>();
   for (const capability of capabilities) {
     const { file, claims } = capability;
@@ -70,15 +83,8 @@ async function readOnce(store: Store): Promise<StoreReading> {
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
-      if (provenance !== undefined && !changeFiles.has(provenance.changeId)) {
-        report(file, `claim ${id} refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance, names)}`);
-      }
-      if (whole === undefined) continue;
-      const its = byClaim.get(id);
-      const named = records.filter(({ record }) => record.id === whole.provenance.changeId);
-      const why = whyNotBroughtBy(whole, named, its?.added[0]?.claim.provenance.changeId);
-      if (why !== undefined) report(file, `claim ${id} ${why}`);
-      whyNotAsRecorded(whole, its).forEach((reason) => {
+      const why = whole === undefined ? whyNoRecord(provenance, changeFiles, names) : whyNotWhatIsRecorded(whole, recorded);
+      why.forEach((reason) => {
         report(file, `claim ${id} ${reason}`);
       });
     }
@@ -115,7 +121,36 @@ async function readOnce(store: Store): Promise<StoreReading> {
     problems,
     capabilities: eachClaimOnce(capabilities),
     notRead: capabilities.flatMap(({ file, capability }) => (capability === undefined ? [file] : [])),
+    recorded,
   };
+}
+
+/**
+ * Reads the change records, to compare claims with them. The claims have to be read before: every command writes
+ * the record first, so then the record of each claim that was read is there, also if another command is writing.
+ */
+export async function readRecorded(store: Store, report: Report = () => undefined): Promise<Recorded> {
+  const { records, changeFiles, names } = readRecords(await store.files('change'), report);
+  return { records, byClaim: recordsByClaim(records), changeFiles, names };
+}
+
+/**
+ * Every reason why a claim is not what the change records say (ADR-0024), each to be read after its id. A record
+ * that is there and cannot be read is not missing, and what it says of the claim nobody knows.
+ */
+export function whyNotWhatIsRecorded(claim: Claim, { records, byClaim, changeFiles, names }: Recorded): string[] {
+  const its = byClaim.get(claim.id);
+  const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
+  return [
+    ...whyNoRecord(claim.provenance, changeFiles, names),
+    ...whyNotBroughtBy(claim, named, its?.added[0]?.claim.provenance.changeId),
+    ...whyNotAsRecorded(claim, its),
+  ];
+}
+
+function whyNoRecord(provenance: CheckedClaim['provenance'], changeFiles: Recorded['changeFiles'], names: Names): string[] {
+  if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
+  return [`refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance, names)}`];
 }
 
 /** The capabilities that can be read. Of two files that would take one name, a claim that is in both is given once. */
@@ -309,17 +344,17 @@ function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recorded
 }
 
 /** Why the change that a claim names did not bring it. When the record of that change cannot be read, nobody knows. */
-function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], broughtBy: string | undefined): string | undefined {
+function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], broughtBy: string | undefined): string[] {
   const [first] = named;
-  if (first === undefined) return undefined;
+  if (first === undefined) return [];
   const its = named.filter(({ record }) => record.delta.some((operation) => operation.op === 'add' && operation.claim.id === claim.id));
   const [one] = its;
   if (one === undefined) {
-    return `refers to change ${first.record.id}, and ${first.file} did not bring it: put back ${broughtBy ?? 'the id of the change that did'}`;
+    return [`refers to change ${first.record.id}, and ${first.file} did not bring it: put back ${broughtBy ?? 'the id of the change that did'}`];
   }
   return its.every(({ record }) => record.status === 'discarded')
-    ? `refers to change ${one.record.id}, and ${one.file} was discarded: take the claim out, or put that record back from git as it was`
-    : undefined;
+    ? [`refers to change ${one.record.id}, and ${one.file} was discarded: take the claim out, or put that record back from git as it was`]
+    : [];
 }
 
 /** What the checks need of a claim. Only its id is sure to be there when its file fails the schema. */

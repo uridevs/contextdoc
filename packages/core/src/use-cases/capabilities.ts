@@ -1,4 +1,4 @@
-import { capabilityId, type Capability, type Claim } from '../model/schemas.js';
+import { capabilityId, type Capability } from '../model/schemas.js';
 import { parseDocument, serializeDocument } from '../model/serialize.js';
 import { problemsOfNewTexts } from '../model/texts.js';
 import { validateModel } from '../model/validate.js';
@@ -98,23 +98,4 @@ export function assertCapabilityId(id: string): void {
 
 function notValid(problems: readonly string[]): CommandError {
   return new CommandError('the capability is not valid', problems);
-}
-
-export interface CapabilitySummary {
-  id: string;
-  title: string;
-  claims: Record<Claim['status'], number>;
-}
-
-export async function listCapabilities(store: Store): Promise<CapabilitySummary[]> {
-  const summaries: CapabilitySummary[] = [];
-  for (const id of await store.list('capability')) {
-    const capability = await readListedCapability(store, id);
-    const claims: Record<Claim['status'], number> = { proposed: 0, inferred: 0, confirmed: 0, 'in-doubt': 0, retired: 0 };
-    for (const claim of capability.claims) {
-      claims[claim.status] += 1;
-    }
-    summaries.push({ id: capability.id, title: capability.title, claims });
-  }
-  return summaries;
 }

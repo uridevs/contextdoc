@@ -1,0 +1,30 @@
+{
+  "kind": "new",
+  "part": "Check",
+  "summary": "A claim whose code changed is shown as in doubt, with why, wherever the claim is shown.",
+  "can": [
+    "See which claims are in doubt, and why, in the check, in a capability, in the claims of a file and in the documents.",
+    "Tell a claim in doubt from one that only has to be reviewed, because a test of it changed or something of it cannot be read."
+  ],
+  "rules": [
+    "A claim is in doubt when some of its code changed, is no longer there or has its name on something that a claim cannot be tied to.",
+    "It is also in doubt when it is not what its change records say, or when one that it needs is missing.",
+    "With several pieces of code, one that changed is enough, also when it is in another file than the one that was asked for.",
+    "A change of layout or comments puts no claim in doubt. A test that changed, or code that cannot be read, is told and by that alone puts none.",
+    "The doubt is worked out each time and never stored: when the code is again as it was, the claim is no longer in doubt.",
+    "The documents say what was so when they were written, until they are written again.",
+    "Without a git repository, the claims are shown and the documents written with what is stored, and both say that the code was not looked at."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-02-03",
+    "Make the discount of the sample app start at six copies, and not at five. It prints nothing. Run: perl -pi -e 's/BULK_QUANTITY = 5/BULK_QUANTITY = 6/' fixtures/sample-app/src/pricing.ts",
+    "Check. The rule of the five copies has \"Status: in doubt\", with the piece that changed, and it is the only one of the 9 claims to review. Run: node packages/cli/dist/bin.js check --store try-02-03",
+    "See the capability. The rule of the five copies is in doubt, with why, and the other two are as they were. Run: node packages/cli/dist/bin.js show order-pricing --store try-02-03",
+    "Write its documents and read the one for product. It says the same of the three rules. Run: node packages/cli/dist/bin.js render order-pricing --store try-02-03 && cat try-02-03/views/order-pricing.product.md",
+    "Make the discount start at five again, and check. There is nothing to review. Run: perl -pi -e 's/BULK_QUANTITY = 6/BULK_QUANTITY = 5/' fixtures/sample-app/src/pricing.ts && node packages/cli/dist/bin.js check --store try-02-03",
+    "Delete the function that rounds. It prints nothing. Run: perl -0pi -e 's/export function divideRoundingHalfUp.*?\\n}\\n//s' fixtures/sample-app/src/money.ts",
+    "See the capability. The rule on rounding is in doubt, because the code is no longer there, and the other two are as they were. Run: node packages/cli/dist/bin.js show order-pricing --store try-02-03",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-02-03"
+  ]
+}
