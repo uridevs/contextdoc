@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, sym
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
-import { askToConfirm, confirmClaim, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { askToConfirm, confirmClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
@@ -165,6 +165,52 @@ describe('a claim in doubt', () => {
       await rename(at('kept.yaml'), record);
     }
     expect(await inDoubt()).toEqual([]);
+  });
+});
+
+describe('a claim that a person confirmed', () => {
+  const adding = `${app}/test/pricing.test.ts#adds up copies of the same title across lines`;
+  const context = (): ConfirmContext => ({
+    store: createDirectoryStore(at('.contextdoc')),
+    anchoring: createAnchoring(workspace),
+    clock: { now: () => new Date('2026-12-26T09:00:00Z') },
+    ids: systemEnvironment(workspace).ids,
+    nameInGit: () => Promise.resolve('Pedro Example'),
+  });
+
+  it('is said to be so in every place, with who and when, and show says which of its tests were accepted', async () => {
+    await edit(`${app}/test/pricing.test.ts`, "it('adds up copies", "it.skip('adds up copies");
+    const question = await askToConfirm(context(), bulk);
+    expect(question.code.map(({ passages }) => passages.map(({ text }) => text).join())).toEqual([
+      expect.stringMatching(/^export function priceOrder[^]*\n}$/), 'export const BULK_QUANTITY = 5;', 'export const BULK_DISCOUNT_PERCENT = 10;', expect.stringMatching(/^export function percentOf/),
+    ]);
+    expect(question.tests.filter(({ whyNotAccepted }) => whyNotAccepted !== undefined)).toMatchObject([{ target: adding, whyNotAccepted: expect.stringContaining('because of the "skip" in line 18') as string }]);
+    await confirmClaim(context(), question);
+
+    expect(await statuses()).toEqual([[bulk, 'confirmed'], [tax, 'inferred'], [rounding, 'inferred']]);
+    expect((await run('lint')).code).toBe(0);
+    for (const args of [['show', 'order-pricing'], ['show', '--file', `${app}/test/pricing.test.ts`]]) {
+      const { stdout } = await run(...args);
+      expect(stdout).toContain('\n  - Confirmed by Pedro Example on 2026-12-26\n');
+      expect(stdout.match(/^ {2}- Test \(asserts-real, accepted\): /gm)).toHaveLength(3);
+      expect(stdout).toContain(`\n  - Test (asserts-real): ${adding}\n`);
+    }
+    const [claim] = (JSON.parse((await run('show', 'order-pricing', '--json')).stdout) as ShownCapability).claims;
+    expect(claim).toMatchObject({ status: 'confirmed', provenance: { confirmedBy: { type: 'human', name: 'Pedro Example' }, confirmedAt: '2026-12-26T09:00:00Z' } });
+    expect(claim?.tests?.map(({ acceptedIn }) => acceptedIn === claim.answeredIn)).toEqual([true, true, false, true]);
+    for (const audience of ['product', 'technical']) expect(await view(audience)).toContain('\n  - Confirmed by Pedro Example on 2026-12-26\n');
+  });
+
+  it('is not when a comment inside its code changed while the question was open, and is when it is only above it', async () => {
+    const question = await askToConfirm(context(), bulk);
+    const before = await stored();
+    await edit(pricing, 'let subtotalCents = 0;', 'let subtotalCents = 0; // cents');
+    await expect(confirmClaim(context(), question)).rejects.toThrow('start again');
+    expect(await stored()).toEqual(before);
+    await edit(pricing, ' // cents', '');
+    await edit(pricing, '/** The bulk discount, as a percentage', '/** The discount, as a percentage');
+    await confirmClaim(context(), question);
+    expect((await run('check')).code).toBe(0);
   });
 });
 

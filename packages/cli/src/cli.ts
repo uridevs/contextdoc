@@ -14,6 +14,7 @@ import {
   documentPath,
   holdsEmail,
   initStore,
+  isAccepted,
   jsonOf,
   linesOfWhy,
   linkClaim,
@@ -416,7 +417,10 @@ function claimLines(claim: ShownClaim): string[] {
     `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
     ...linesOfWhy(claim).map((line) => `  - ${line}`),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
-    ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
+    ...tests.map((test) => {
+      const said = [test.strength ?? [], isAccepted(claim, test) ? 'accepted' : []].flat().join(', ');
+      return `  - Test${said === '' ? '' : ` (${said})`}: ${test.target}`;
+    }),
   ];
 }
 

@@ -9,6 +9,7 @@ import {
   createMemoryStore,
   encodeId,
   initStore,
+  isAccepted,
   linesOfWhy,
   linkClaim,
   lintStore,
@@ -533,6 +534,7 @@ describe('what somebody writes by hand', () => {
     expect(claim.status).toBe('in-doubt');
     // Nor does it say who confirmed it: that may be what was written by hand.
     expect(linesOfWhy(claim).join('\n')).not.toMatch(/confirmed by/i);
+    expect((claim.tests ?? []).filter((test) => isAccepted(claim, test))).toEqual([]);
     expect((await showCapability({ store }, pricing)).claims[0]?.status).toBe('in-doubt');
   }
   const start = `${capabilityFile}: claim ${bulk} `;
@@ -675,6 +677,15 @@ describe('the record of an answer that is in two files', () => {
     instead.set('change/b.yaml', { name: 'b.yaml', ok: true, text: await read('change', answered) });
     expect((await shown()).status).toBe('confirmed');
     expect((await lintStore(store)).map(({ file }) => file)).toEqual(['changes/a.yaml', 'changes/b.yaml']);
+  });
+
+  it('takes no tie of a copy that has more than the good one', async () => {
+    await confirm();
+    const tie = `      - target: ${signature}\n        mode: body\n        fingerprint: v1:twice\n`;
+    const more = (all: string): string => all.replace('    anchors:\n', `    anchors:\n${tie}`);
+    instead.set('change/a.yaml', { name: 'a.yaml', ok: true, text: more(await read('change', answered)) });
+    await store.write('capability', pricing, more(await read('capability', pricing)));
+    expect((await shown()).why?.records).toEqual([expect.stringContaining(`is tied to ${signature}, and no change record that can be read says so`)]);
   });
 });
 
