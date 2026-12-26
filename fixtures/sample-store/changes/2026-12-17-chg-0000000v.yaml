@@ -24,6 +24,5 @@ delta:
       - target: fixtures/sample-app/test/placement.test.ts#places the order even when the notice fails
         fingerprint: ts1:8e1df6ca69b0c3977076cb9783e58f71f2c93fdee4da4922b2c12e5a8c693982
         strength: asserts-with-fakes
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

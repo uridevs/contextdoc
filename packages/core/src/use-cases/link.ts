@@ -259,7 +259,7 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
     } else if (resolved.stoppedBy !== undefined && strength !== 'none') {
       found.problems.push(`${target}: ${whyItDoesNotRun(resolved.stoppedBy)}, so it proves nothing: it can only be tied with strength none`);
     } else {
-      found.made.push({ target, fingerprint: resolved.fingerprint, strength, strengthSource: 'person' });
+      found.made.push({ target, fingerprint: resolved.fingerprint, strength });
       found.links.push({ target, pieces: resolved.pieces });
     }
   }

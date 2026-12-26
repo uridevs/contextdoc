@@ -21,6 +21,5 @@ delta:
       - target: fixtures/sample-app/test/placement.test.ts#releases the reservation when the charge fails
         fingerprint: ts1:2b49fd6026e56627c1d803a0cd52668607ef07da02b4ff0eacd306ce948606cc
         strength: asserts-with-fakes
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

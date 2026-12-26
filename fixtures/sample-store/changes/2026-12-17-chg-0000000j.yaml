@@ -21,6 +21,5 @@ delta:
       - target: fixtures/sample-app/test/placement.test.ts#does not create a second order for the same id
         fingerprint: ts1:fc4e879705e973a6650de97c7dfee10b1fb7ecec45654ba858de62992efa7ba4
         strength: asserts-with-fakes
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

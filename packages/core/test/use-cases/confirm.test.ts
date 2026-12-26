@@ -229,7 +229,26 @@ describe('a yes', () => {
     await confirm();
     const text = await read('capability', pricing);
     expect(text).toContain(`    status: confirmed\n    answeredIn: ${answer}\n    anchors:\n`);
-    expect(text).toContain(`        strengthSource: person\n        acceptedIn: ${answer}\n`);
+    expect(text).toContain(`        strength: asserts-real\n        acceptedIn: ${answer}\n`);
+  });
+
+  // Before ADR-0025, link wrote it in every test.
+  it('is good for a claim whose tests were stored with strengthSource, which stays', async () => {
+    for (const [kind, id] of [['capability', pricing], ['change', linked]] as const) {
+      const before = await read(kind, id);
+      expect(before).not.toContain('strengthSource');
+      await store.write(kind, id, before.replace(/^( +)strength: .*$/gm, '$&\n$1strengthSource: person'));
+    }
+    const clean = async (): Promise<void> => {
+      expect((await claimNow()).tests).toMatchObject([{ strengthSource: 'person' }, { strengthSource: 'person' }]);
+      expect(await lintStore(store)).toEqual([]);
+      expect(await checkClaims({ store, anchoring })).toMatchObject({ problems: [], toReview: [] });
+    };
+    await clean();
+    expect((await shown()).status).toBe('inferred');
+    await confirm();
+    await clean();
+    expect((await shown()).status).toBe('confirmed');
   });
 
   it('is good for a claim with no code', async () => {
@@ -635,13 +654,13 @@ describe('what somebody writes by hand', () => {
   it('is an error on a confirmed claim: the acceptance of a test that was not accepted, and of one tied later', async () => {
     code.set(taxTest, notThere);
     await confirm();
-    await edit('capability', pricing, 'strength: runs-only\n        strengthSource: person\n', `strength: runs-only\n        strengthSource: person\n        acceptedIn: ${answer}\n`);
+    await edit('capability', pricing, 'strength: runs-only\n', `strength: runs-only\n        acceptedIn: ${answer}\n`);
     await isWrong(`${start}is tied to ${taxTest} with another acceptedIn than ${answerFile}: take its acceptedIn out`);
-    await edit('capability', pricing, `strength: runs-only\n        strengthSource: person\n        acceptedIn: ${answer}\n`, 'strength: runs-only\n        strengthSource: person\n');
+    await edit('capability', pricing, `strength: runs-only\n        acceptedIn: ${answer}\n`, 'strength: runs-only\n');
     code.set('test/new.test.ts#is new', { value: '1' });
     await linkClaim(context, { claim: bulk, targets: [], tests: [{ target: 'test/new.test.ts#is new', strength: 'none' }], actor: agent });
     expect((await shown()).status).toBe('confirmed');
-    await edit('capability', pricing, 'strength: none\n        strengthSource: person\n', `strength: none\n        strengthSource: person\n        acceptedIn: ${answer}\n`);
+    await edit('capability', pricing, 'strength: none\n', `strength: none\n        acceptedIn: ${answer}\n`);
     await isWrong(/is tied to test\/new\.test\.ts#is new with another acceptedIn than changes\/\S+: take its acceptedIn out/);
   });
 });

@@ -102,7 +102,7 @@ interface TestRef {
   target: string;             // "src/orders/placeOrder.test.ts#reserves stock before charging"
   fingerprint: string;
   strength?: TestStrength;
-  strengthSource?: 'person' | 'import' | 'probe';
+  strengthSource?: 'person' | 'import' | 'probe';  // read in files that have it; new ties do not store it (ADR-0025)
 }
 
 interface Behavior {

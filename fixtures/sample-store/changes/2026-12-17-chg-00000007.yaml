@@ -30,18 +30,14 @@ delta:
       - target: fixtures/sample-app/test/pricing.test.ts#takes 10 % off from five copies of the same title
         fingerprint: ts1:d270d1d6c04a64a0cc749dfbf8c213d428907927dd50bb9ffff53aa0a69eeef9
         strength: asserts-real
-        strengthSource: person
       - target: fixtures/sample-app/test/pricing.test.ts#charges full price below five copies of a title
         fingerprint: ts1:26e54d93e1e4cacc72854b1d05d2d515353e0f5c6575bcf1f92026e1973954da
         strength: asserts-real
-        strengthSource: person
       - target: fixtures/sample-app/test/pricing.test.ts#adds up copies of the same title across lines
         fingerprint: ts1:7366e7309b82f0dc709378646b76ca7d2596ceafd80a0aefdfee8502fb4b9324
         strength: asserts-real
-        strengthSource: person
       - target: fixtures/sample-app/test/pricing.test.ts#does not add up copies of different titles
         fingerprint: ts1:306b0935c625b751cb67bfff81137e839b7a1412dfd38f64ed3181a89f917a7c
         strength: asserts-real
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

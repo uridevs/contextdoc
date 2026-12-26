@@ -615,7 +615,8 @@ describe('ctxdoc link and check, with tests', () => {
       `  - Code (whole piece): src/pricing.ts#priceOrder\n  - Test (asserts-real): ${target}\n`,
     );
     const change = await readFile(store('changes', '2026-12-17-chg-00000009.yaml'), 'utf8');
-    expect(change).toContain('    strength: asserts-real\n        strengthSource: person\n');
+    expect(change).toContain('    strength: asserts-real\n');
+    expect(change).not.toContain('strengthSource');
     expect((await run(['lint'])).code).toBe(0);
     expect(await run(['check'])).toEqual({ code: 0, stdout: 'Nothing to review: 1 claim checked.\n', stderr: '' });
   });
