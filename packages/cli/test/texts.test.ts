@@ -196,6 +196,11 @@ describe('a new text', () => {
     expect((await run(['show', 'order-pricing'])).stdout).toContain(`decision, both: ${marked}\n`);
   });
 
+  it('that looks like a count is shown after the real one', async () => {
+    await run(addCapability('invoices', { title: 'Invoices (3 claims: 3 confirmed)' }));
+    expect((await run(['show'])).stdout).toContain('invoices (no claims): Invoices (3 claims: 3 confirmed)\n');
+  });
+
   it('in Spanish, with accents and quotes, is stored and shown the same', async () => {
     const value = 'La niña paga «45 €» según José: "gratis" si son 5 ó más — ¿vale?';
 
@@ -290,7 +295,7 @@ describe('a store that already has every kind of character, in every field', () 
     const decision = [`- clm-00000002 [in-doubt] decision, both: ${shown('Text')}`, ...claims.slice(1).filter((line) => !line.includes('To review'))];
     const test = `  - Test (none): ${shown('src/pricing.test.ts#Title')}`;
 
-    expect((await run(['show'])).stdout).toBe(`order-pricing: ${shown('Title')} (2 claims: 2 in-doubt)\n`);
+    expect((await run(['show'])).stdout).toBe(`order-pricing (2 claims: 2 in-doubt): ${shown('Title')}\n`);
     expect((await run(['show', 'order-pricing'])).stdout.split('\n')).toEqual([
       `order-pricing: ${shown('Title')}`,
       `Summary: ${shown('Summary')}`,

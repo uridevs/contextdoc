@@ -93,7 +93,7 @@ describe('a claim in doubt', () => {
     expect((await run('show', 'order-pricing')).stdout).toContain(reason);
     const inView = `  - In doubt: ${pricing}\\#BULK\\_QUANTITY: has changed since it was linked (the whole piece counts)\n`;
     expect([await view(), await view('technical')]).toEqual([expect.stringContaining(inView), expect.stringContaining(inView)]);
-    expect((await run('show')).stdout).toMatch(/^order-pricing: .* \(3 claims: 2 inferred, 1 in-doubt\)$/m);
+    expect((await run('show')).stdout).toMatch(/^order-pricing \(3 claims: 2 inferred, 1 in-doubt\): Order price$/m);
 
     await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
     expect(await inDoubt()).toEqual([]);
@@ -238,7 +238,7 @@ describe('a claim that is not checked', () => {
     const reason = new RegExp(`^ {2}- Not checked: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} cannot be read: line \\d+: `, 'm');
     expect((await run('show', 'order-pricing')).stdout).toMatch(reason);
     for (const text of [await view(), await view('technical')]) expect(text.replaceAll('\\', '')).toMatch(reason);
-    expect((await run('show')).stdout).toMatch(/^customer-notice: .* \(3 claims: 3 inferred\)\norder-placement: .* \(3 claims: 3 inferred\)\norder-pricing: .* \(3 claims: 3 not-checked\)\n$/);
+    expect((await run('show')).stdout).toMatch(/^customer-notice \(3 claims: 3 inferred\): .*\norder-placement \(3 claims: 3 inferred\): .*\norder-pricing \(3 claims: 3 not-checked\): Order price\n$/);
     expect((await run('check')).stdout).toMatch(/\n3 of 9 claims to review\.\n$/);
 
     await writeFile(at(pricing), source);

@@ -150,7 +150,7 @@ describe('finding the store', () => {
     const nested = join(workspace, 'src', 'deep');
     await mkdir(nested, { recursive: true });
 
-    expect((await run(['show'], { cwd: nested })).stdout).toBe('order-pricing: Order pricing (no claims)\n');
+    expect((await run(['show'], { cwd: nested })).stdout).toBe('order-pricing (no claims): Order pricing\n');
   });
 
   it('takes CONTEXTDOC_STORE before walking up, and --store before both', async () => {
@@ -163,7 +163,7 @@ describe('finding the store', () => {
     expect(fromEnv).toEqual({ code: 0, stdout: 'No capabilities yet.\n', stderr: '' });
 
     const fromFlag = await run(['show', '--store', 'third'], { env: { CONTEXTDOC_STORE: join(workspace, 'other') } });
-    expect(fromFlag.stdout).toBe('billing: Billing (no claims)\n');
+    expect(fromFlag.stdout).toBe('billing (no claims): Billing\n');
   });
 
   it('exits 2 and says how to create a store when none is found', async () => {
@@ -1071,7 +1071,7 @@ describe('ctxdoc show', () => {
 
     expect(await run(['show'])).toEqual({
       code: 0,
-      stdout: 'billing: Billing (no claims)\norder-pricing: Order pricing (2 claims: 2 inferred)\n',
+      stdout: 'billing (no claims): Billing\norder-pricing (2 claims: 2 inferred): Order pricing\n',
       stderr: '',
     });
   });

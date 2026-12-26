@@ -342,7 +342,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out('No capabilities yet.');
       } else {
         summaries.forEach((summary) => {
-          out(`${summary.id}: ${summary.title} (${claimCounts(summary)})`);
+          out(`${summary.id} (${claimCounts(summary)}): ${summary.title}`);
         });
       }
       sayNotLookedAt(summaries.reduce((sum, summary) => sum + totalOf(summary), 0));
