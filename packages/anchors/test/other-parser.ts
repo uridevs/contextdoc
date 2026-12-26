@@ -175,6 +175,24 @@ function membersIn(member: OtherNode, code: string): OtherDeclaration[] {
     return [{ name, start: key.start, end }];
   }
   const start = code.lastIndexOf('[', key.start);
-  const written = code.slice(start, code.indexOf(']', key.end) + 1);
-  return [{ name: written.replace(/\/\*[^]*?\*\/|\/\/.*/g, '').replace(/\s/g, ''), start, end }];
+  return [{ name: withoutLayout(code, start, code.indexOf(']', key.end) + 1, key), start, end }];
+}
+
+/** A text without comments or white space, but for what is inside a string, a template or a regular expression of the node. */
+function withoutLayout(code: string, start: number, end: number, node: OtherNode): string {
+  const layout = /\/\*[^]*?\*\/|\/\/.*|\s/g;
+  let text = '';
+  let at = start;
+  for (const whole of wholeIn(node).sort((one, other) => one.start - other.start)) {
+    text += code.slice(at, whole.start).replace(layout, '') + code.slice(whole.start, whole.end);
+    at = whole.end;
+  }
+  return text + code.slice(at, end).replace(layout, '');
+}
+
+function wholeIn(value: unknown): OtherNode[] {
+  if (Array.isArray(value)) return value.flatMap(wholeIn);
+  if (!isNode(value)) return [];
+  if (value.type === 'Literal' || value.type === 'TemplateElement') return [value];
+  return Object.entries(value).flatMap(([key, part]) => (key === 'parent' ? [] : wholeIn(part)));
 }
