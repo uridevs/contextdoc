@@ -146,6 +146,16 @@ describe('the question', () => {
     expect(whole(result)).toContain('\nA yes confirms this claim, with your name and the date.\n');
   });
 
+  it('has the note of a source, below it', async () => {
+    const source = `ref: ${app}/README.md\n`;
+    for (const [file, indent] of [[capability, ' '.repeat(8)], ['.contextdoc/changes/2026-12-17-chg-00000001.yaml', ' '.repeat(10)]] as const) {
+      await edit(file, source, `${source}${indent}note: Only the part of the prices.\u200B\n`);
+    }
+    const result = await confirm();
+    expect(whole(result)).toContain(`\n  Source: page:${app}/README.md\n  Note of that source: Only the part of the prices.{U+200B}\n`);
+    expect(result.code).toBe(0);
+  });
+
   it('has the whole piece of a tie by signature, and says that only the signature counts', async () => {
     await run(['link', tax, `${app}/src/money.ts#percentOf`, '--signature']);
     const text = whole(await confirm({ answer: { is: 'ended' } }, tax));

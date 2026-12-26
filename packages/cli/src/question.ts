@@ -25,7 +25,10 @@ export function printQuestion({ capability, claim, code, tests, name }: ConfirmQ
   line(`  Audience: ${claim.audience}`);
   claim.alternatives?.forEach((alternative) => { line(`  Rejected: ${alternative}`); });
   line(`  Written by: ${writtenBy(claim)}`);
-  claim.sources.forEach(({ type, ref }) => { line(`  Source: ${type}:${ref}`); });
+  claim.sources.forEach(({ type, ref, note }) => {
+    line(`  Source: ${type}:${ref}`);
+    if (note !== undefined) line(`  Note of that source: ${note}`);
+  });
   line('');
   if (code.length === 0) line('Code: none');
   code.forEach(({ target, mode, passages }) => {
