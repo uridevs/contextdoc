@@ -233,6 +233,38 @@ describe('a yes', () => {
   });
 });
 
+describe('a confirmed claim that is not what its last answer left', () => {
+  it.each([
+    ['one of its ties to the code', `${pricing}#BULK_QUANTITY`],
+    ['one of its tests', `${tests}#charges full price below five copies of a title`],
+  ])('is not shown as confirmed anywhere, and it is said why: without %s', async (_, target) => {
+    expect((await confirm()).code).toBe(0);
+    const before = await readFile(at(capability), 'utf8');
+    const [head = '', ...ties] = before.split(/^(?= {6}- target: )/m);
+    const its = ties.findIndex((tie) => tie.startsWith(`      - target: ${target}\n`));
+    // The last lines of a tie may be of what follows it.
+    const rest = (ties[its] ?? '').split(/(?<=\n)/).filter((line, index) => index > 0 && !line.startsWith('        '));
+    await writeFile(at(capability), [head, ...ties.slice(0, its), ...rest, ...ties.slice(its + 1)].join(''));
+    const why = `is not tied to ${target}, and changes/`;
+    const wide = { terminal: { columns: (): undefined => undefined } };
+    expect(await shown()).toMatch(new RegExp(`^- ${bulk} \\[in-doubt\\] `));
+    expect(await shown()).toContain(`  - In doubt: it ${why}`);
+    const json = JSON.parse((await run(['show', 'order-pricing', '--json'])).stdout) as { claims: { id: string; status: string }[] };
+    expect(json.claims.find(({ id }) => id === bulk)?.status).toBe('in-doubt');
+    for (const command of ['check', 'lint']) {
+      const { code, stdout } = await run([command], wide);
+      expect(code).toBe(1);
+      expect(stdout).toContain(`capabilities/order-pricing.yaml: claim ${bulk} ${why}`);
+    }
+    expect((await run(['render'])).code).toBe(0);
+    for (const view of ['product', 'technical']) {
+      const text = await readFile(at(`.contextdoc/views/order-pricing.${view}.md`), 'utf8');
+      expect(text).toContain(`_(in-doubt, ${bulk})_`);
+      expect(text).not.toMatch(/confirmed/i);
+    }
+  });
+});
+
 describe('any other answer', () => {
   it.each<[string, Answer, number]>([
     ['n', { is: 'typed', text: 'n' }, 1],

@@ -651,6 +651,12 @@ describe('what somebody writes by hand', () => {
     await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: put it back as it is there`);
   });
 
+  it('is an error on a confirmed claim: the tie to a test, taken out', async () => {
+    await confirm();
+    await edit('capability', pricing, `      - target: ${taxTest}\n        fingerprint: v1:9360\n        strength: runs-only\n        acceptedIn: ${answer}\n`, '');
+    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: put it back as it is there`);
+  });
+
   it('is an error on a confirmed claim: the acceptance of a test that was not accepted, and of one tied later', async () => {
     code.set(taxTest, notThere);
     await confirm();
