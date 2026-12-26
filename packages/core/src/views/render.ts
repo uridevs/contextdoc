@@ -33,16 +33,24 @@ const marksAtStart = /^(\d+(?=[.)])|(?=[-+=]))/;
 /** GitHub's Markdown writes a picture in the place of the name of an emoji, such as :tada:. */
 const emoji = /:(?=[\w+-]+:)/g;
 /** It also makes a link of an address, where a \ is one more character. One with no \ is left whole, and can be followed. */
-const address = /(?::(?=\/\/)|(?<=www)\.)(?=[^ ]*\\)/gi;
+const address = /:(?=\/\/)|(?<=www)\./gi;
+
+/** Each word is read once, however long it is: only what is before its last \ gets a mark. */
+function withAddressesMarked(text: string): string {
+  return text.replace(/[^ ]+/g, (word) => {
+    const last = word.lastIndexOf('\\');
+    return last === -1 ? word : word.slice(0, last).replace(address, '\\$&') + word.slice(last);
+  });
+}
 
 // Texts are written by people, and a view is read as Markdown: each one takes one line and is read as text.
 function oneLine(value: string): string {
-  return visible(value)
+  const marked = visible(value)
     .trim()
     .replace(marks, '\\$&')
     .replace(marksAtStart, '$1\\')
-    .replace(emoji, '\\$&')
-    .replace(address, '\\$&');
+    .replace(emoji, '\\$&');
+  return withAddressesMarked(marked);
 }
 
 function sourceLine(source: SourceRef): string {

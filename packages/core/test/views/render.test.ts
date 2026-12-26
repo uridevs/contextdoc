@@ -297,3 +297,32 @@ describe('renderCapabilityViews', () => {
     ]);
   });
 });
+
+describe('an address in a text', () => {
+  const written = (texts: string[]): string[] =>
+    views(capability([{ ...decision, alternatives: texts }])).product.text.split('\n').flatMap((line) => line.split('  - Alternative: ')[1] ?? []);
+
+  it('has a mark at each place that has a \\ further on in its word, in every text of up to five pieces', () => {
+    const pieces = ['\\', ':', '//', 'WWW', '.', '_', 'a', ' '];
+    let texts = [''];
+    const all: string[] = [];
+    for (let length = 1; length <= 5; length += 1) {
+      texts = texts.flatMap((text) => pieces.map((piece) => text + piece));
+      all.push(...texts.filter((text) => text.trim() !== ''));
+    }
+    // The rule in one expression, which looks to the end of the word each time: it is right, and slow.
+    const marked = all.map((text) =>
+      text.trim().replace(/[\\_]/g, '\\$&').replace(/:(?=[\w+-]+:)/g, '\\$&').replace(/(?::(?=\/\/)|(?<=www)\.)(?=[^ ]*\\)/gi, '\\$&'),
+    );
+    const got = written(all);
+    expect(got).toHaveLength(all.length);
+    expect(got.filter((text, index) => text !== marked[index])).toEqual([]);
+  });
+
+  it('takes no longer for each piece of a very long text with no spaces', () => {
+    const start = Date.now();
+    expect(written(['://'.repeat(40_000)])).toEqual(['://'.repeat(40_000)]);
+    expect(written([`${'://'.repeat(40_000)}_`])).toEqual([`${'\\://'.repeat(40_000)}\\_`]);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+});
