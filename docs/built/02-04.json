@@ -14,7 +14,7 @@
     "When the claim, its code, its tests or the name of the person is not as it was shown, a yes saves nothing, and the message says to start again.",
     "A claim that is already confirmed, in doubt or not checked is refused, with the reason.",
     "When the code of a confirmed claim changes, the claim is in doubt, and the name of who confirmed it is still shown.",
-    "When somebody changes by hand the text, the kind, the audience, the sources, the status, the ties or who confirmed it of a confirmed claim, the check names it, and it is not shown as confirmed. The check does not see a change in who wrote the claim, nor that it was moved to another capability.",
+    "When somebody changes a confirmed claim by hand, in its text, its kind, its audience, its sources, its status or its ties, or in who wrote it or who confirmed it, the check names it, and it is not shown as confirmed. The check does not see that a claim was moved to another capability.",
     "The question starts by asking an agent to stop and call a person. When the tool can tell that an agent started it, or there is no terminal, it refuses and nothing is saved."
   ],
   "try": [
