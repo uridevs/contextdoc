@@ -5,7 +5,7 @@ import type { Clock, IdSource } from '@contextdoc/core';
  * When git cannot be read, all reject with a CommandError that says why.
  */
 export interface GitReader {
-  /** The value of a key, or undefined when it is not set. */
+  /** The value of a key as it is set, or undefined when it is not set or is blank. */
   config(key: string): Promise<string | undefined>;
   head(): Promise<string>;
   /** The folder that the paths of the store are relative to. */

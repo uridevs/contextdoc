@@ -27,7 +27,8 @@ export interface ClaimToReview {
 /**
  * Compares the stored fingerprint of every anchor and every test with the code as it is now
  * (ADR-0008). It only informs: no claim and no file changes, and no test is run. What is not found
- * or cannot be read is a reason to review its claim, and the rest are checked all the same.
+ * or cannot be read is a reason to review its claim, and so is a value that this version cannot
+ * compare, because it does not have its rules. The rest are checked all the same.
  */
 export async function checkClaims({ store, anchoring }: CheckContext): Promise<{ checked: number; toReview: ClaimToReview[] }> {
   let checked = 0;
@@ -68,7 +69,7 @@ const changedIn: Readonly<Record<AnchorMode, string>> = {
 
 /** Why the code of an anchor has to be looked at, or undefined when what counts of it is as it was linked. */
 function problemOf(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<string | undefined> {
-  return problemWith(resolveAnchor(anchoring, target, mode), fingerprint, changedIn[mode]);
+  return problemWith(resolveAnchor(anchoring, target, mode, rulesOf(fingerprint)), fingerprint, changedIn[mode]);
 }
 
 /** What is known not to have changed when no anchor did: behind a signature, the code can be another. */
@@ -82,7 +83,12 @@ async function problemOfTest(anchoring: Anchoring, { target, fingerprint }: Test
   const [path, title] = splitTarget(target);
   if (title === '') return 'cannot be checked: it names no test';
   const changed = 'the test, or something around it in its file, has changed since it was linked';
-  return problemWith(anchoring.resolveTest({ path, title }), fingerprint, same === undefined ? changed : `${changed}, and not ${same}`);
+  return problemWith(anchoring.resolveTest({ path, title }, rulesOf(fingerprint)), fingerprint, same === undefined ? changed : `${changed}, and not ${same}`);
+}
+
+/** The rules that a value was made with, which are written before it. What they are, only who reads the code knows (ADR-0023). */
+function rulesOf(fingerprint: string): string {
+  return fingerprint.slice(0, Math.max(0, fingerprint.indexOf(':')));
 }
 
 async function problemWith(

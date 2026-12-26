@@ -84,7 +84,7 @@ describe('the author that is stored', () => {
       anchoring: {
         resolve: () => Promise.reject(new Error('not used')),
         resolveSignature: () => Promise.reject(new Error('not used')),
-        resolveFile: () => Promise.resolve({ ok: true, fingerprint: 'v1:all of it', lang: 'typescript' }),
+        resolveFile: () => Promise.resolve({ ok: true, fingerprint: 'v1:all of it' }),
         resolveTest: () => Promise.reject(new Error('not used')),
       },
     };
@@ -140,6 +140,24 @@ describe('the author that is stored', () => {
         expect(error).toEqual(
           new CommandError('the name of the author holds an e-mail. Nothing was saved: give a name and surname instead'),
         );
+      }
+    }
+    expect(await everything()).toBe(before);
+  });
+
+  it('is one line, in its name and in its model, and nothing is written otherwise', async () => {
+    const { claim } = await claimBy({ type: 'human', name: 'Ada Example' });
+    const before = await everything();
+    const why = 'has a line break (U+000A) at character 4, and must be one line with no control characters';
+    const cases: [Actor, CommandError][] = [
+      [{ type: 'human', name: 'Ada\nEve' }, new CommandError(`the name of the author ${why}. Nothing was saved`)],
+      [{ type: 'agent', name: 'agent', model: 'one\ntwo' }, new CommandError('the author is not valid', [`model: ${why}`])],
+    ];
+    for (const [actor, refusal] of cases) {
+      for (const write of [() => claimBy(actor), () => linkBy(actor, claim.id)]) {
+        const error: unknown = await write().catch((reason: unknown) => reason);
+        expect(error).toEqual(refusal);
+        expect(error).toHaveProperty('problems', refusal.problems);
       }
     }
     expect(await everything()).toBe(before);

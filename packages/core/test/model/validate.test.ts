@@ -4,7 +4,7 @@ import { validateModel, type ModelKind } from '../../src/index.js';
 const human = { type: 'human', name: 'Ada Lovelace', email: 'ada@example.com' };
 const agent = { type: 'agent', name: 'drafter', model: 'claude-opus-5-5' };
 const source = { type: 'ticket', ref: 'SHOP-12', note: 'Agreed with sales' };
-const anchor = { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:abc', lang: 'typescript' };
+const anchor = { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:abc' };
 const testRef = {
   target: 'test/pricing.test.ts#applies the bulk discount from five copies',
   fingerprint: 'sha256:def',
@@ -257,6 +257,10 @@ describe('validateModel', () => {
       expect(problemsOfLink({ recordedAt: '2026-12-17' })).toEqual([
         'delta[0].recordedAt: must be an ISO 8601 time in UTC with seconds, like 2026-12-17T10:00:00Z',
       ]);
+    });
+
+    it('takes no language in an anchor: its path and its value already say it', () => {
+      expect(problemsOfLink({ anchors: [{ ...anchor, lang: 'typescript' }] })).toEqual([expect.stringMatching(/^delta\[0\]\.anchors\[0\].*lang/)]);
     });
 
     it('needs at least one anchor', () => {

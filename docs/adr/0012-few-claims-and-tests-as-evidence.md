@@ -5,7 +5,7 @@
 
 ## Context and problem statement
 
-If the tool records every behavior of the code as a claim, people face thousands of items to confirm and confirm none. This decision was informed by a private audit workbench that keeps an agent-written catalog of behaviors for a real project. Its name and figures are left out until its author agrees to be cited.
+If the tool records every behavior of the code as a claim, people face thousands of items to confirm and confirm none. This decision was informed by Arch, which keeps an agent-written catalog of behaviors for a real project. Its figures are left out.
 
 ## Considered options
 

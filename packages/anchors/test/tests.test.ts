@@ -1,6 +1,7 @@
 import type { TestResolution } from '@contextdoc/core';
 import { describe, expect, it } from 'vitest';
-import { resolveTestIn } from './repository.js';
+import { createAnchoring } from '../src/index.js';
+import { repository, resolveTestIn } from './repository.js';
 
 // ADR-0021: a test is its file without the other tests. The code here is never run.
 const path = 'test/code.test.ts';
@@ -97,6 +98,10 @@ describe('the fingerprint of a test changes', () => {
     ['a directive', `'use strict';\n${file}`],
     ['another test that is not a statement of its own', `${file}const done = it('c', () => {});\n`],
     ['a test with a name of its own', `${file}checkThat('c', () => {});\n`],
+    // Only a statement that is nothing but the call goes out: here something uses what it gives back.
+    ['another test, with something after it in its statement', `${file}it('c', () => {}), reset(1);\n`],
+    ['another test, with a call on what it gives back', `${file}it('c', () => {}).timeout(5);\n`],
+    ['another test, that decides something', `${file}w && it('c', () => {});\n`],
     ['a test that extend gives', `${file}test.extend({})('c', () => {});\n`],
   ])('with %s', async (_, code) => {
     expect(code).not.toBe(file);
@@ -127,7 +132,7 @@ describe('a test is found', () => {
     'only', 'skip', 'todo', 'fixme', 'concurrent', 'sequential', 'serial', 'parallel', 'shuffle', 'fail', 'fails', 'failing',
   ];
   it.each([
-    ...['it', 'test', 'fit', 'xit', 'xtest'].map((name) => `${name}('a', () => {});`),
+    ...['it', 'test', 'specify', 'fit', 'xit', 'xtest', 'xspecify'].map((name) => `${name}('a', () => {});`),
     ...forms.map((form) => `it.${form}('a', () => {});`),
     "it('a');",
     "it('a', f);",
@@ -136,8 +141,11 @@ describe('a test is found', () => {
     "it.each<number>([1])('a', f);",
     "it.each`n\n${1}`('a', f);",
     "it.for([1])('a', f);",
+    "it.each<Row>`n\n${1}`('a', f);",
+    "it.if(w)('a', f);",
     "it.skipIf(w)('a', f);",
     "it.runIf(w)('a', f);",
+    "it.todoIf(w)('a', f);",
     "it.skipIf(w).concurrent.each([1])('a', f);",
     "it.only.each([1])('a', f);",
     "it(/* the first */ 'a', f);",
@@ -147,11 +155,13 @@ describe('a test is found', () => {
     "if (w) { it('a', f); }",
     "test.describe('g', () => { test('a', f); });",
     "test.describe.serial('g', () => { test('a', f); });",
+    "test.suite('g', () => { test('a', f); });",
     "suite('g', () => { it('a', f); });",
+    "context('g', () => { it('a', f); });",
     "describe.each([1])('g', () => { it('a', f); });",
     "await it('a', f);",
   ])('in %s', async (code) => {
-    expect((await found(code)).pieces).toEqual([{ kind: 'test', line: code.startsWith('it.each`') ? 2 : 1 }]);
+    expect((await found(code)).pieces).toEqual([{ kind: 'test', line: code.includes('\n') ? 2 : 1 }]);
   });
 
   it.each(['code.test.ts', 'code.test.tsx', 'code.test.js', 'code.spec.jsx', 'code.test.mts'])('in %s', async (name) => {
@@ -190,6 +200,9 @@ describe('a test is not found', () => {
     ["test.describe('a', () => { it('b', f); });", 'a'],
     ["test // the shop\n  .describe('a', () => { it('b', f); });", 'a'],
     ["it.describe('a', f);", 'a'],
+    ["it.suite('a', f);", 'a'],
+    ["context('a', () => { it('b', f); });", 'a'],
+    ["test.suite('a', () => { test('b', f); });", 'a'],
     ["test.describe('g', f)('a', f);", 'a'],
     ["it('a' + b, f);", 'a'],
     ['it(a, f);', 'a'],
@@ -213,26 +226,26 @@ describe('a test is not found', () => {
   });
 
   it.each([
-    ['in the test', "it('a', () => {\n  const x = ;\n});", 2],
-    ['in another test', "it('a', f);\nit('b', () => {\n  const x = ;\n});", 3],
-    ['around', "it('a', f);\nfunction g( {", 2],
-  ])('when there is a syntax error %s, found or not (not valid code)', async (_, code, line) => {
+    ['in the test', "it('a', () => {\n  const x = ;\n});", 2, 'Expression expected.'],
+    ['in another test', "it('a', f);\nit('b', () => {\n  const x = ;\n});", 3, 'Expression expected.'],
+    ['around', "it('a', f);\nimport { g from 'g';", 2, "',' expected."],
+  ])('when there is a syntax error %s, found or not', async (_, code, line, words) => {
     for (const title of ['a', 'gone']) {
-      expect(await problem(code, title)).toBe(
-        `"${title}" in ${path} cannot be read: line ${String(line)} has a syntax error, or valid code that this version does not know`,
-      );
+      expect(await problem(code, title)).toBe(`"${title}" in ${path} cannot be read: line ${String(line)}: ${words}`);
     }
   });
 
-  it('for a bare & in the markup of its file, saying how to write it', async () => {
-    expect(await problem("it('a', f);\nconst v = <p>R&D</p>;", 'a', 'test/code.test.tsx')).toMatch(
-      /^"a" in test\/code\.test\.tsx cannot be read: line 2 has .*; between tags and in attributes, write & as &amp;$/,
-    );
+  it('when its value was made with other rules', async () => {
+    await resolveTestIn(path, "it('a', f);", 'a');
+    expect(await createAnchoring(repository).resolveTest({ path, title: 'a' }, 'ts9')).toEqual({
+      ok: false,
+      problem: expect.stringMatching(/^cannot be compared with how it was linked: it was made with rules \(ts9\)/) as string,
+    });
   });
 });
 
 describe('a test that is written not to run', () => {
-  it.each([
+  it.each<[string, string | undefined, number]>([
     ["it.skip('a', f);", 'skip', 1],
     ["it.todo('a');", 'todo', 1],
     ["test.fixme('a', f);", 'fixme', 1],
@@ -250,8 +263,20 @@ describe('a test that is written not to run', () => {
     ["it.only('a', f);\nit('a', f);", 'only', 1],
     ["it.skip('a', f);\nit('a', f);", 'skip', 1],
     ["it.only('b', f);\nit.only('a', f);\nit.skip('a', f);", 'skip', 3],
+    ["xspecify('a', f);", 'xspecify', 1],
+    ["xcontext('g', () => {\n  it('a', f);\n});", 'xcontext', 1],
+    ["describe('g', () => {\n  it('a', {\n    skip: 'why',\n  }, f);\n});", 'skip', 3],
+    ["it('a', f);\nit('b', { only }, f);", 'only', 2],
+    ["it('a', { 'skip': true }, f);", 'skip', 1],
+    ["it('a', {\n  \"todo\": 'why',\n} as const, f);", 'todo', 2],
+    ["it('a', f);\nit('b', { 'only': true }, f);", 'only', 2],
+    ["it\n  .skipIf(true)('a', f);", 'skipIf', 2],
+    ["it('a', (t) => {\n  x();\n  return t.skip();\n});", 'skip', 3],
+    // The title is there, and nothing to run: no word says it.
+    ["\nit('a');", undefined, 2],
+    ["it(\n  'a', { timeout: 5 });", undefined, 2],
   ])('says so, with the word and its line: %s', async (code, word, line) => {
-    expect((await found(code)).stoppedBy).toEqual({ word, line });
+    expect((await found(code)).stoppedBy).toEqual({ line, ...(word === undefined ? {} : { word }) });
   });
 
   it.each([
@@ -269,15 +294,17 @@ describe('a test that is written not to run', () => {
   });
 });
 
-// Stored fingerprints must not change, so a difference here is never fixed by writing the new value.
+// Stored fingerprints must not change, so a difference here is never fixed by writing the new value (ADR-0023).
 describe('the written-down fingerprints of tests stay the same', () => {
   it.each([
-    ['a file with a group, a helper and another test', path, file, 'v1:3f50f45eb95a7facfaeab5c0e87ad88ac0141697813871074a54131b0ba768c3'],
-    ['only in another test', path, edited("it('b'", "it.only('b'"), 'v1:c45b94ceb3573c64f462e58e20e6c75c402a217874d8c7e86d6b807492054af3'],
-    ['two tests with the title', path, `${file}test('a', f);\n`, 'v1:6a2ef3ca7dec2dd023435de8986e9624cb9616251a2fcf987afb1db992bb9720'],
+    ['a file with a group, a helper and another test', path, file, 'ts1:9f14835cebff11e51d3ee32ad0a290718f63f674ca0900aa16a3f71ae7f56519'],
+    ['only in another test', path, edited("it('b'", "it.only('b'"), 'ts1:15e7d5edf728d97413bc1f26154b1540ec3b02dfa909fa561477cb9cfb203a92'],
+    ['two tests with the title', path, `${file}test('a', f);\n`, 'ts1:57e45c20afa438ae758d33f6544957fe98ad0c330887d7478498dbe41506f725'],
     ['a table, a condition and what only looks like a test', path,
-      ";describe.each([1])('g', () => { test.skip(w, 'why'); if (w) it('b', f); it.each`n\n${1}`('a', f); });", 'v1:e698b6b9ea46eb6be6d045dfcff4056bd7011f06dd7fd703049684160fb870da'],
-    ['a file in JavaScript with markup', 'code.test.jsx', "it('a', () => { render(<p>\n  b\n</p>); });\nit('b', f);", 'v1:183b6b1f2b94ae3304ed165c2be9f24dd3a52e9f31d80f436dea74ada44fe800'],
+      ";describe.each([1])('g', () => { test.skip(w, 'why'); if (w) it('b', f); it.each`n\n${1}`('a', f); });", 'ts1:83aaafa5b50c6e784d02273fe418e26c7af89e2c9c819d5003fe1accf2ddbfb1'],
+    ['another test whose table is made by a call, and a group that runs something', path,
+      "it('a', f);\nit.each(load())('b', () => { x(1); });\ndescribe('g', () => { const z = add(1); it('c', f); });", 'ts1:d300bd061a687b3d4cba9591e74a661b67b41aa644986750351982a87012d9d1'],
+    ['a file in JavaScript with markup', 'code.test.jsx', "it('a', () => { render(<p>\n  b\n</p>); });\nit('b', f);", 'ts1:c01d0f9033597e729ec6dc655e3bafbfcbf142378a474842d5eb9e250c4f6f77'],
   ])('of %s', async (_, name, code, value) => {
     expect(await fingerprint(code, 'a', name)).toBe(value);
   });

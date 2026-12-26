@@ -18,7 +18,7 @@ export interface AnchorPiece {
 
 export type AnchorResolution =
   /** The fingerprint covers every piece. They come in the order of the file. */
-  | { ok: true; fingerprint: string; lang: string; pieces: readonly AnchorPiece[] }
+  | { ok: true; fingerprint: string; pieces: readonly AnchorPiece[] }
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 
@@ -27,7 +27,6 @@ export type SignatureResolution =
       ok: true;
       /** Covers every piece without what ADR-0022 leaves out. */
       fingerprint: string;
-      lang: string;
       pieces: readonly AnchorPiece[];
       /** False for a name that is only types or constants: then any change in it counts. */
       leavesOut: boolean;
@@ -39,7 +38,7 @@ export type SignatureResolution =
 
 export type FileResolution =
   /** Covers all of the file but its layout and its comments. */
-  | { ok: true; fingerprint: string; lang: string }
+  | { ok: true; fingerprint: string }
   /** Why the file cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 
@@ -58,20 +57,27 @@ export type TestResolution =
       fingerprint: string;
       /** One for each test with that title, in the order of the file. */
       pieces: readonly AnchorPiece[];
-      /** The word that keeps one of them from running, such as skip, and its line. */
-      stoppedBy?: { word: string; line: number };
+      /** The word that keeps one of them from running, such as skip, and its line. With no word, it has no code to run. */
+      stoppedBy?: { word?: string; line: number };
     }
   /** Why the target cannot be tied to, as a sentence that names it. */
   | { ok: false; problem: string };
 
-/** All of them reject with a CommandError when the file is there and cannot be read. */
+/**
+ * All of them reject with a CommandError when the file is there and cannot be read.
+ *
+ * A fingerprint is "<rules>:<value>" (ADR-0023). To compare a stored one, the value is asked for
+ * under its own rules: with others it would differ with no change in the code. When there is no
+ * reader with those rules, the problem says that it cannot be compared, and never that it changed.
+ * With no rules given, the value is made with the newest ones.
+ */
 export interface Anchoring {
   /** The whole piece. */
-  resolve(target: AnchorTarget): Promise<AnchorResolution>;
+  resolve(target: AnchorTarget, rules?: string): Promise<AnchorResolution>;
   /** Only what is seen of it from outside. */
-  resolveSignature(target: AnchorTarget): Promise<SignatureResolution>;
+  resolveSignature(target: AnchorTarget, rules?: string): Promise<SignatureResolution>;
   /** Everything in a file, given by its path from the repository root. */
-  resolveFile(path: string): Promise<FileResolution>;
+  resolveFile(path: string, rules?: string): Promise<FileResolution>;
   /** Reads the test and never runs it. */
-  resolveTest(target: TestTarget): Promise<TestResolution>;
+  resolveTest(target: TestTarget, rules?: string): Promise<TestResolution>;
 }
