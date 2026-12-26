@@ -60,6 +60,18 @@ it('reads a file once for all that is asked of it at the same time, and again fo
   expect(second.flatMap((one, index) => (JSON.stringify(one) === JSON.stringify(first[index]) ? [] : [index]))).toEqual([299, 300]);
 });
 
+it('cuts a file that has an error once too, and names what each one asked for', async () => {
+  const anchoring = createAnchoring(repository);
+  const both = (): Promise<object[]> => Promise.all([anchoring.resolve({ path: 'a.ts', symbol: 'a' }), anchoring.resolveFile('a.ts')]);
+  await write('a.ts', 'export const a = 1;\nfunction (\n');
+  const answers = [...(await both()), ...(await both())];
+  expect(read).toHaveBeenCalledTimes(1);
+  const [a, file] = ['a in a.ts', 'a.ts'].map((asked) => ({ ok: false, reason: 'cannot-be-read', problem: expect.stringMatching(`^${asked} cannot be read: line 2: `) as string }));
+  expect(answers).toEqual([a, file, a, file]);
+  await write('a.ts', 'export const a = 1;\n');
+  expect(await both()).toMatchObject([{ ok: true }, { ok: true }]);
+});
+
 it('says to each one that asks that the file cannot be read, and reads it when it can', async () => {
   await write('a.ts', 'export const a = 1;\n');
   const anchoring = createAnchoring(repository);
