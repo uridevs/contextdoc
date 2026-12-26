@@ -1,0 +1,32 @@
+contextdoc: 1
+id: chg-00000003
+origin: manual
+actor:
+  type: human
+  name: juan@example.com
+intent: Add a rule to order-pricing by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: add
+    claim:
+      id: clm-00000004
+      kind: rule
+      audience: both
+      text: The tax is applied after the discount.
+      status: inferred
+      anchors: []
+      sources:
+        - type: ticket
+          ref: SHOP-12
+      provenance:
+        recordedBy:
+          type: human
+          name: juan@example.com
+        recordedAt: 2026-12-17T10:00:00Z
+        changeId: chg-00000003
+        atCommit: 0123456789abcdef0123456789abcdef01234567
+status: applied

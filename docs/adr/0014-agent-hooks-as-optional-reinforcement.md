@@ -5,7 +5,7 @@
 
 ## Context and problem statement
 
-An agent that is only told to ask for context and to record its change will sometimes do neither. This decision was informed by a private audit workbench that keeps an agent-written catalog of behaviors for a real project. Its name and figures are left out until its author agrees to be cited.
+An agent that is only told to ask for context and to record its change will sometimes do neither. This decision was informed by Arch, which keeps an agent-written catalog of behaviors for a real project. Its figures are left out.
 
 ## Considered options
 

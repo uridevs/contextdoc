@@ -205,29 +205,64 @@ describe('renderCapabilityViews', () => {
     }
   });
 
-  it('cannot start a heading or a list item from a newline in a text', () => {
+  it('marks the line breaks and the characters that are not seen, so every text is one line', () => {
     const cap = capability(
       [
-        claim({ id: 'clm-00000008', kind: 'rule', text: 'First\n## Injected\n- item\r\n# more' }),
-        claim({ id: 'clm-00000009', kind: 'decision', text: 'Pick', alternatives: ['a\n- b'] }),
+        claim({ id: 'clm-00000008', kind: 'rule', text: 'First\n## Second\n- item\r\n# more' }),
+        claim({ id: 'clm-00000009', kind: 'decision', text: 'Pick\u202E', alternatives: ['a\n- b'] }),
       ],
-      { title: 'Title\n## Sneaky', summary: 'Intro\n# Heading', owners: ['Ada\n- Bob'] },
+      { title: 'Title\n## More', summary: 'Intro\n# Heading', owners: ['Ada\n- Bob'] },
     );
     for (const view of Object.values(views(cap))) {
-      expect(view.text).toContain('- First ## Injected - item # more _(confirmed, clm-00000008)_');
-      expect(view.text).toContain('  - Alternative: a - b');
+      expect(view.text).toContain('- First{U+000A}\\#\\# Second{U+000A}- item{U+000D}{U+000A}\\# more _(confirmed, clm-00000008)_');
+      expect(view.text).toContain('- Pick{U+202E} _(');
+      expect(view.text).toContain('  - Alternative: a{U+000A}- b');
       expect(view.text.split('\n').filter((line) => line.startsWith('#'))).toEqual([
-        '# Title ## Sneaky',
+        '# Title{U+000A}\\#\\# More',
         '## Rules',
         '## Decisions',
       ]);
-      expect(view.text).toContain('Owners: Ada - Bob');
+      expect(view.text).toContain('Owners: Ada{U+000A}- Bob');
     }
   });
 
-  it('keeps a summary that starts with a marker from becoming a heading or a list', () => {
-    const { product } = views(capability([], { summary: '# Not a heading' }));
-    expect(product.text.split('\n').filter((line) => line.startsWith('#'))).toEqual(['# Order pricing']);
-    expect(product.text).toContain('\n\\# Not a heading\n');
+  const asText: [text: string, written: string][] = [
+    ['```js', '\\`\\`\\`js'],
+    ['~~~ ~~second~~ part', '\\~\\~\\~ \\~\\~second\\~\\~ part'],
+    ['[^1]: Books cost 5', '\\[^1\\]: Books cost 5'],
+    ['[x]: https://example.com', '\\[x\\]: https://example.com'],
+    ['![Books](https://example.com/a.png)', '\\!\\[Books\\](https://example.com/a.png)'],
+    ['Books _(second part)_ **and** more', 'Books \\_(second part)\\_ \\*\\*and\\*\\* more'],
+    ['&#x200B; &amp; & <br> <!-- a -->', '\\&\\#x200B; \\&amp; \\& \\<br\\> \\<\\!-- a --\\>'],
+    ['$\\phantom{Books}$ | \\*', '\\$\\\\phantom{Books}\\$ \\| \\\\\\*'],
+    ['# Books #', '\\# Books \\#'],
+    ['- Books - paper', '\\- Books - paper'],
+    ['+ Books + paper', '\\+ Books + paper'],
+    ['=== a = b', '\\=== a = b'],
+    ['12. Books cost 5.', '12\\. Books cost 5.'],
+    ['12) Books (all)', '12\\) Books (all)'],
+    ['12 books, 3.5 each', '12 books, 3.5 each'],
+    ['  <\u200Bbr>  ', '\\<{U+200B}br\\>'],
+    ['https://example.com/a?b=1 www.example.com/a', 'https://example.com/a?b=1 www.example.com/a'],
+    ['https://example.com/a_b http://a.example.com', 'https\\://example.com/a\\_b http://a.example.com'],
+    ['www.example.com/a?b=1&c=2 www.example.com', 'www\\.example.com/a?b=1\\&c=2 www.example.com'],
+    ['see-ftp://example.com/a_b', 'see-ftp\\://example.com/a\\_b'],
+    ['https://example.com/:tada:', 'https\\://example.com/\\:tada:'],
+    [':tada: and :+1: at 10:30: yes', '\\:tada: and \\:+1: at 10\\:30: yes'],
+    ['Note: one, two: three', 'Note: one, two: three'],
+  ];
+
+  it.each(asText)('writes the marks of Markdown in %j as text, in every field', (text, written) => {
+    const { technical } = views(
+      capability(
+        [claim({ id: 'clm-00000008', kind: 'decision', text, alternatives: [text], sources: [{ type: 'page', ref: text, note: text }] })],
+        { title: text, summary: text, owners: [text, text] },
+      ),
+    );
+    expect(technical.text.split('\n').slice(2)).toEqual([
+      ...[`# ${written}`, '', written, '', `Owners: ${written}, ${written}`, ''],
+      ...['## Decisions', '', `- ${written} _(confirmed, clm-00000008)_`, `  - Alternative: ${written}`],
+      ...[`  - Source: page: ${written} — ${written}`, ''],
+    ]);
   });
 });

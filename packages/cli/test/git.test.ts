@@ -19,7 +19,7 @@ afterEach(async () => {
   await rm(workspace, { recursive: true, force: true });
 });
 
-const author = { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace', CONTEXTDOC_ACTOR_EMAIL: 'ada@example.com' };
+const author = { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace' };
 
 // Without the git of whoever runs the tests: no global settings, and no repository above.
 function environmentWith(extra: Record<string, string>): Record<string, string | undefined> {
@@ -186,7 +186,8 @@ describe('ctxdoc claim add, when git can be read', () => {
   it('records the current commit and the author of the git config', async () => {
     git('init', '--quiet');
     git('config', 'user.name', 'Grace Hopper');
-    git('-c', 'user.email=grace@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'Start');
+    git('config', 'user.email', 'grace@example.com');
+    git('commit', '--quiet', '--allow-empty', '-m', 'Start');
     const result = await run(addRule, environmentWith({}));
 
     expect(result).toMatchObject({ code: 0, stderr: '' });
@@ -218,8 +219,7 @@ describe('ctxdoc link', () => {
   it('says that the folder is not in a git repository', async () => {
     expect(await run(link('clm-00000001'))).toEqual(
       refused(
-        'cannot read the root of the repository: this folder is not in a git repository. ' +
-          'Run ctxdoc inside one that has at least one commit',
+        'cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one',
       ),
     );
   });
@@ -232,5 +232,19 @@ describe('ctxdoc link', () => {
     const id = /clm-[0-9a-z]{8}/.exec((await run(addRule)).stdout)?.[0] ?? '';
 
     expect(await run(link(id), environmentWith(author), join(workspace, 'src'))).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe('ctxdoc check', () => {
+  it('says that the folder is not in a git repository, and asks for no commit', async () => {
+    expect(await run(['check'])).toEqual(
+      refused('cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one'),
+    );
+  });
+
+  it('needs no commit', async () => {
+    git('init', '--quiet');
+
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
   });
 });

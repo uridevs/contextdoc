@@ -42,6 +42,15 @@ const ioSyntax = moduleNameNodes.flatMap((node) => [
   },
 ]);
 
+// ADR-0023: only the reader of a language knows its parser. What imports it outside loads it in
+// every command, and could write its words in a stored value.
+const compilerMessage = 'Only the reader of TypeScript imports the compiler (ADR-0023). Ask @contextdoc/anchors.';
+const compilerModule = { regex: '^typescript(/.*)?$', message: compilerMessage };
+const compilerSyntax = moduleNameNodes.map((node) => ({
+  selector: `${node}[type='Literal'][value=/^typescript(\\u002F.*)?$/]`,
+  message: compilerMessage,
+}));
+
 export default defineConfig(
   {
     ignores: ['**/dist/**', '**/coverage/**'],
@@ -57,10 +66,19 @@ export default defineConfig(
     },
   },
   {
+    files: ['packages/**/*.{js,ts}'],
+    ignores: ['packages/anchors/src/typescript/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [compilerModule] }],
+      'no-restricted-syntax': ['error', ...compilerSyntax],
+    },
+  },
+  {
+    // These take the place of the ones above, so they have them too.
     files: ['packages/core/**/*.{js,ts}'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ regex: ioModuleRegex, message: ioMessage }] }],
-      'no-restricted-syntax': ['error', ...ioSyntax],
+      'no-restricted-imports': ['error', { patterns: [{ regex: ioModuleRegex, message: ioMessage }, compilerModule] }],
+      'no-restricted-syntax': ['error', ...ioSyntax, ...compilerSyntax],
     },
   },
 );

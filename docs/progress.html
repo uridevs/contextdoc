@@ -90,7 +90,7 @@
   "updated": "2026-12-25",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it, and read them back as documents.",
+    "state": "Under construction. Nothing can be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since, ask which ones depend on a file, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -106,7 +106,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "The design is written down as 20 decision records, each with the options that were rejected and why.",
+          "text": "The design is written down as 23 decision records, each with the options that were rejected and why.",
           "try": "docs/adr/README.md"
         },
         {
@@ -122,6 +122,26 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
+          "text": "A person chooses which part of the code counts for each claim: the whole piece, only its signature (its name, what it receives and what it returns) or the whole file. `ctxdoc show` says which one it is, and `ctxdoc check` which one changed.",
+          "try": "docs/adr/0022-a-signature-and-a-whole-file.md"
+        },
+        {
+          "text": "`ctxdoc link --test` ties a rule or an edge case to a test, by its title. The person says how much the test proves: nothing, only that the code runs, results checked with fakes, or real results. The tool reads the test and does not run it.",
+          "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "The code is read with the TypeScript compiler. A file with a syntax error is refused with its line, and never read by halves. When a claim was tied with other rules than the ones of this version, `ctxdoc check` says that it cannot be compared, and not that the code changed.",
+          "try": "docs/adr/0023-one-reader-for-each-language.md"
+        },
+        {
+          "text": "`ctxdoc check` names each claim whose code or tests have changed since they were tied, and says for each piece whether it is the code or the test. A change of layout or comments does not count, no AI model is involved, and it changes no file.",
+          "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc show --file` answers which claims depend on a file before someone touches it: each one with its capability and the code or the tests of that file it is tied to.",
+          "try": "node packages/cli/dist/bin.js show --help"
+        },
+        {
           "text": "A sample store for the sample app, written by the commands and compared byte for byte on every pull request.",
           "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
@@ -129,7 +149,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "Nothing is published on npm.",
-        "Claims can be tied to their code, but nothing warns you yet when that code changes: that is the milestone in progress."
+        "`ctxdoc check` only informs: a claim whose code or tests changed is not marked as in doubt yet, and there is no command to review it."
       ]
     },
     "explain": {
@@ -150,7 +170,7 @@
         },
         {
           "title": "A person confirms",
-          "text": "Agents can only propose. A person confirms what the product is supposed to do, and only has to look at what is new or in doubt."
+          "text": "Agents propose. A person confirms what the product is supposed to do, and only has to look at what is new or in doubt. Agents will be able to validate only in a project where a person turns on AI mode (epic 08), and what they validate will always be shown as validated by AI."
         }
       ],
       "words": [
@@ -247,33 +267,38 @@
         ]
       },
       {
-        "n": 2,
-        "title": "Anchors and check",
+        "n": "01",
+        "kind": "epic",
+        "title": "See which claims have code that changed",
         "status": "in-progress",
-        "goal": "Break a function and see which sentence of the documentation falls into doubt.",
+        "goal": "Break a function and see which claims have to be looked at again, because their code changed.",
         "tasks": [
           {
             "text": "Clearer errors: the tool tells apart a bug of its own, a broken store and a git repository it cannot read",
             "status": "done"
           },
           {
-            "text": "Name a piece of code: a file, a function or class in it, or a test",
-            "status": "planned"
-          },
-          {
-            "text": "A fingerprint of that code that changes with what it does, not with its layout or comments",
-            "status": "planned"
-          },
-          {
-            "text": "Tie a claim to its code and its tests with `link`",
-            "status": "planned"
-          },
-          {
-            "text": "See which claims depend on a file with `refs`",
-            "status": "planned"
+            "text": "Tie a claim to the code that fulfils it with `link`",
+            "status": "in-progress"
           },
           {
             "text": "See which claims have code that changed under them with `check`",
+            "status": "in-progress"
+          },
+          {
+            "text": "Tie a rule to its tests, and say how much each test proves",
+            "status": "in-progress"
+          },
+          {
+            "text": "Choose which part of the code counts for a claim: only its signature, the whole piece or the whole file",
+            "status": "in-progress"
+          },
+          {
+            "text": "Tell code that changed from code that is no longer where it was",
+            "status": "planned"
+          },
+          {
+            "text": "See which claims depend on a file",
             "status": "planned"
           },
           {
@@ -287,23 +312,67 @@
         ]
       },
       {
-        "n": 3,
-        "title": "Change cycle",
+        "n": "02",
+        "kind": "epic",
+        "title": "Confirm, correct or retire a claim",
         "status": "planned",
-        "goal": "Record a change, apply it to the documents, confirm it, and trace any claim back to where it came from."
+        "goal": "A claim falls into doubt when its code changes. A person sees what changed, then confirms, corrects or retires the claim, and can trace it back to where it came from."
       },
       {
-        "n": 4,
-        "title": "Agents: MCP server and skill",
+        "n": "03",
+        "kind": "epic",
+        "title": "Explain every change",
         "status": "planned",
-        "goal": "The same change made with two different coding agents leaves the same record.",
+        "goal": "Each change is explained in one of three ways: with its ticket; without one, saying what changes and why; or stating that nothing changes for the user. A pull request with a change that nobody explained does not pass, unless the team chooses only to be warned."
+      },
+      {
+        "n": "04",
+        "kind": "epic",
+        "title": "Read the manuals",
+        "status": "planned",
+        "goal": "Two pages that open in any browser, offline: one for the team, with the reasons, the sources, the history and what is pending, and one for users, with only how the product works."
+      },
+      {
+        "n": "05",
+        "kind": "epic",
+        "title": "Work with agents",
+        "status": "planned",
+        "goal": "An agent receives what is already known about the code it is going to touch, explains its change and proposes claims. The same change made with two different agents leaves the same kind of record."
+      },
+      {
+        "n": "06",
+        "kind": "epic",
+        "title": "Document an application that already exists",
+        "status": "planned",
+        "goal": "See which parts of the code no claim explains and how big they are. An agent goes through them part by part and proposes claims, and a reason that nobody knows is shown as unknown."
+      },
+      {
+        "n": "07",
+        "kind": "epic",
+        "title": "Resolve what is pending in a panel",
+        "status": "planned",
+        "goal": "Everything that is pending in one list, resolved from a page that runs on your own computer, with no network."
+      },
+      {
+        "n": "08",
+        "kind": "epic",
+        "title": "AI mode",
+        "status": "planned",
+        "goal": "A person can let agents validate claims in a project, after reading a warning. It is off by default, and what an agent validated is always shown as validated by AI."
+      },
+      {
+        "n": "09",
+        "kind": "epic",
+        "title": "Install it and start",
+        "status": "planned",
+        "goal": "Go from installing it to a first manual on a clean Windows, macOS or Linux machine.",
         "version": "0.1 on npm"
       },
       {
         "n": 5,
-        "title": "Derived layer and bootstrap",
+        "title": "Derived layer and map",
         "status": "planned",
-        "goal": "Point the tool at an existing repository and get a first map of its capabilities."
+        "goal": "The tool proposes on its own a first map of the capabilities of an existing repository."
       },
       {
         "n": 6,
@@ -336,7 +405,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces, preguntar cuáles dependen de un fichero y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -352,7 +421,7 @@
           "try": "fixtures/sample-app/README.md"
         },
         {
-          "text": "El diseño está escrito en 20 registros de decisión, cada uno con las opciones descartadas y el motivo.",
+          "text": "El diseño está escrito en 23 registros de decisión, cada uno con las opciones descartadas y el motivo.",
           "try": "docs/adr/README.md"
         },
         {
@@ -368,6 +437,26 @@
           "try": "node packages/cli/dist/bin.js link --help"
         },
         {
+          "text": "Una persona elige qué parte del código cuenta para cada afirmación: el trozo entero, solo su firma (el nombre, lo que recibe y lo que devuelve) o el fichero entero. `ctxdoc show` dice cuál es, y `ctxdoc check` cuál ha cambiado.",
+          "try": "docs/adr/0022-a-signature-and-a-whole-file.md"
+        },
+        {
+          "text": "`ctxdoc link --test` ata una regla o un caso límite a un test, por su título. La persona dice cuánto prueba el test: nada, solo que el código se ejecuta, resultados comprobados con piezas simuladas o resultados reales. La herramienta lee el test y no lo ejecuta.",
+          "try": "docs/adr/0021-a-test-as-a-target.md"
+        },
+        {
+          "text": "El código se lee con el compilador de TypeScript. Un fichero con un error de sintaxis se rechaza indicando su línea, y nunca se lee a medias. Cuando una afirmación se ató con otras reglas que las de esta versión, `ctxdoc check` dice que no se puede comparar, y no que el código ha cambiado.",
+          "try": "docs/adr/0023-one-reader-for-each-language.md"
+        },
+        {
+          "text": "`ctxdoc check` nombra cada afirmación cuyo código o cuyos tests han cambiado desde que se ataron, y dice de cada trozo si es el código o el test. Un cambio de formato o de comentarios no cuenta, no interviene ningún modelo de IA y no cambia ningún fichero.",
+          "try": "node packages/cli/dist/bin.js check --help"
+        },
+        {
+          "text": "`ctxdoc show --file` responde qué afirmaciones dependen de un fichero antes de que alguien lo toque: cada una con su capacidad y con el código o los tests de ese fichero a los que está atada.",
+          "try": "node packages/cli/dist/bin.js show --help"
+        },
+        {
           "text": "Un almacén de ejemplo para la aplicación de ejemplo, escrito por los comandos y comparado byte a byte en cada pull request.",
           "try": "fixtures/sample-store/views/order-pricing.product.md"
         }
@@ -375,7 +464,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "No hay nada publicado en npm.",
-        "Las afirmaciones ya se pueden atar a su código, pero todavía nada avisa cuando ese código cambia: es el hito en curso."
+        "`ctxdoc check` solo informa: una afirmación cuyo código o cuyos tests han cambiado todavía no queda marcada como en duda, ni hay un comando para revisarla."
       ]
     },
     "explain": {
@@ -396,7 +485,7 @@
         },
         {
           "title": "Una persona confirma",
-          "text": "Los agentes solo proponen. Una persona confirma lo que el producto debe hacer, y solo tiene que mirar lo nuevo o lo que está en duda."
+          "text": "Los agentes proponen. Una persona confirma lo que el producto debe hacer y solo tiene que mirar lo nuevo o lo que está en duda. Los agentes solo podrán validar en los proyectos donde una persona active el modo IA (épica 08), y lo que validen se mostrará siempre como validado por IA."
         }
       ],
       "words": [
@@ -493,33 +582,38 @@
         ]
       },
       {
-        "n": 2,
-        "title": "Anclas y comprobación",
+        "n": "01",
+        "kind": "epic",
+        "title": "Ver qué afirmaciones tienen código que ha cambiado",
         "status": "in-progress",
-        "goal": "Romper una función y ver qué frase de la documentación queda en duda.",
+        "goal": "Romper una función y ver qué afirmaciones hay que revisar porque su código ha cambiado.",
         "tasks": [
           {
             "text": "Errores más claros: la herramienta distingue un fallo propio, un almacén roto y un repositorio de git que no se puede leer",
             "status": "done"
           },
           {
-            "text": "Nombrar un trozo de código: un fichero, una función o clase dentro de él, o un test",
-            "status": "planned"
-          },
-          {
-            "text": "Una huella de ese código que cambia cuando cambia lo que hace, pero no al tocar el formato o los comentarios",
-            "status": "planned"
-          },
-          {
-            "text": "Ligar una afirmación a su código y a sus tests con `link`",
-            "status": "planned"
-          },
-          {
-            "text": "Ver qué afirmaciones dependen de un fichero con `refs`",
-            "status": "planned"
+            "text": "Ligar una afirmación al código que la cumple con `link`",
+            "status": "in-progress"
           },
           {
             "text": "Ver con `check` qué afirmaciones tienen código que ha cambiado",
+            "status": "in-progress"
+          },
+          {
+            "text": "Ligar una regla a sus tests y decir cuánto prueba cada uno",
+            "status": "in-progress"
+          },
+          {
+            "text": "Elegir qué parte del código cuenta para una afirmación: solo su firma, el trozo entero o el fichero entero",
+            "status": "in-progress"
+          },
+          {
+            "text": "Distinguir el código que ha cambiado del que ya no está donde estaba",
+            "status": "planned"
+          },
+          {
+            "text": "Ver qué afirmaciones dependen de un fichero",
             "status": "planned"
           },
           {
@@ -527,29 +621,73 @@
             "status": "planned"
           },
           {
-            "text": "Un banco de pruebas con pequeños cambios de código para medir qué detecta `check` y cuántas falsas alarmas da",
+            "text": "Un conjunto de pequeños cambios de código que mide qué detecta `check` y cuántas falsas alarmas da",
             "status": "planned"
           }
         ]
       },
       {
-        "n": 3,
-        "title": "Ciclo del cambio",
+        "n": "02",
+        "kind": "epic",
+        "title": "Confirmar, corregir o retirar una afirmación",
         "status": "planned",
-        "goal": "Registrar un cambio, aplicarlo a los documentos, confirmarlo y seguir cualquier afirmación hasta su origen."
+        "goal": "Una afirmación queda en duda cuando cambia su código. Una persona ve qué ha cambiado, la confirma, la corrige o la retira, y puede seguirla hasta su origen."
       },
       {
-        "n": 4,
-        "title": "Agentes: servidor MCP y skill",
+        "n": "03",
+        "kind": "epic",
+        "title": "Explicar cada cambio",
         "status": "planned",
-        "goal": "El mismo cambio hecho con dos agentes de código distintos deja el mismo registro.",
+        "goal": "Cada cambio se explica de una de estas tres maneras: con su ticket; sin él, diciendo qué cambia y por qué; o declarando que no cambia nada para el usuario. Una pull request con un cambio que nadie ha explicado no pasa, salvo que el equipo prefiera que solo se le avise."
+      },
+      {
+        "n": "04",
+        "kind": "epic",
+        "title": "Leer los manuales",
+        "status": "planned",
+        "goal": "Dos páginas que se abren en cualquier navegador, sin conexión: una para el equipo, con los motivos, las fuentes, el historial y lo pendiente, y otra para los usuarios, que solo explica cómo funciona el producto."
+      },
+      {
+        "n": "05",
+        "kind": "epic",
+        "title": "Trabajar con agentes",
+        "status": "planned",
+        "goal": "Un agente recibe lo que ya se sabe del código que va a tocar, explica su cambio y propone afirmaciones. El mismo cambio hecho con dos agentes distintos deja la misma clase de registro."
+      },
+      {
+        "n": "06",
+        "kind": "epic",
+        "title": "Documentar una aplicación que ya existe",
+        "status": "planned",
+        "goal": "Ver qué partes del código no explica ninguna afirmación y qué tamaño tienen. Un agente las recorre una a una y propone afirmaciones, y un motivo que nadie sabe se muestra como desconocido."
+      },
+      {
+        "n": "07",
+        "kind": "epic",
+        "title": "Resolver lo pendiente en un panel",
+        "status": "planned",
+        "goal": "Todo lo pendiente en una sola lista, que se resuelve desde una página que funciona en tu propio ordenador, sin conexión."
+      },
+      {
+        "n": "08",
+        "kind": "epic",
+        "title": "Modo IA",
+        "status": "planned",
+        "goal": "Una persona puede autorizar a los agentes a validar afirmaciones en un proyecto, después de leer un aviso. Viene apagado, y lo que valida un agente se muestra siempre como validado por IA."
+      },
+      {
+        "n": "09",
+        "kind": "epic",
+        "title": "Instalarlo y empezar",
+        "status": "planned",
+        "goal": "Pasar de la instalación a un primer manual en un ordenador limpio con Windows, macOS o Linux.",
         "version": "0.1 en npm"
       },
       {
         "n": 5,
-        "title": "Capa derivada y arranque",
+        "title": "Capa derivada y mapa",
         "status": "planned",
-        "goal": "Apuntar la herramienta a un repositorio que ya existe y obtener un primer mapa de sus capacidades."
+        "goal": "La herramienta propone por sí sola un primer mapa de las capacidades de un repositorio que ya existe."
       },
       {
         "n": 6,
@@ -587,14 +725,14 @@
 (function () {
   var all = JSON.parse(document.getElementById('progress-data').textContent);
   var UI = {
-    en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (d, n) { return d + ' of ' + n + ' milestones done'; },
+    en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (m, d, n) { return m + ' milestones done · ' + d + ' of the ' + n + ' epics of version 0.1 done'; },
           updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
-          what: 'What ContextDoc is', milestones: 'Milestones', msHint: 'Each one ends with something that can be shown working.', ms: 'Milestone', version: 'version',
+          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Next comes version 0.1: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
           built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
           foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
-    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', count: function (d, n) { return d + ' de ' + n + ' hitos terminados'; },
+    es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', epicStates: { done: 'Hecha', 'in-progress': 'En curso', planned: 'Prevista' }, count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
           updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
-          what: 'Qué es ContextDoc', milestones: 'Hitos', msHint: 'Cada uno termina con algo que se puede enseñar funcionando.', ms: 'Hito', version: 'versión',
+          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
           built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
           foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
   };
@@ -643,15 +781,23 @@
   });
   app.appendChild(sw);
   var ms = data.milestones;
-  var doneCount = ms.filter(function (m) { return m.status === 'done'; }).length;
+  function isEpic(m) { return m.kind === 'epic'; }
+  function isDone(m) { return m.status === 'done'; }
+  // "Milestone 1. ..." or "Epic 01. ...", so that the two numberings are told apart.
+  function name(m) { return (isEpic(m) ? L.epic : L.ms) + ' ' + m.n + '. ' + m.title; }
+  // In Spanish "épica" is feminine and "hito" is masculine, so an epic can have its own words.
+  function state(m) { return ((isEpic(m) && L.epicStates) || L)[m.status]; }
+  var epics = ms.filter(isEpic);
+  var doneEpics = epics.filter(isDone).length;
+  var doneMilestones = ms.filter(isDone).length - doneEpics;
 
   app.appendChild(el('h1', '', 'ContextDoc'));
   app.appendChild(el('p', 'lead', data.tagline));
   app.appendChild(el('p', '', data.state));
   var bar = el('div', 'bar');
-  ms.forEach(function (m) { var s = el('span', m.status); s.title = L.ms + ' ' + m.n + ': ' + m.title; bar.appendChild(s); });
+  ms.forEach(function (m) { var s = el('span', m.status); s.title = name(m); bar.appendChild(s); });
   app.appendChild(bar);
-  app.appendChild(el('p', 'meta', L.count(doneCount, ms.length) + ' · ' + L.updated + ' ' + date(all.updated)));
+  app.appendChild(el('p', 'meta', L.count(doneMilestones, doneEpics, epics.length) + ' · ' + L.updated + ' ' + date(all.updated)));
 
   app.appendChild(el('h2', '', L.works));
   app.appendChild(el('p', 'hint', L.worksHint));
@@ -683,8 +829,8 @@
   ms.forEach(function (m) {
     var box = el('section', 'ms ' + m.status);
     var head = el('header');
-    head.appendChild(el('h3', '', m.n + '. ' + m.title));
-    head.appendChild(el('span', 'pill ' + m.status, L[m.status]));
+    head.appendChild(el('h3', '', name(m)));
+    head.appendChild(el('span', 'pill ' + m.status, state(m)));
     if (m.date) head.appendChild(el('span', 'when', date(m.date)));
     if (m.version) head.appendChild(el('span', 'when', L.version + ' ' + m.version));
     box.appendChild(head);
