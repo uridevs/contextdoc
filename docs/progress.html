@@ -146,7 +146,7 @@
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "`ctxdoc confirm` shows a claim that nobody has confirmed, with who wrote it, its sources, its code and its tests, and asks a person in the terminal if it is right. A yes confirms the claim, with that person's name in git and the date, and accepts its tests. Any other answer saves nothing. If the claim, its code or a test changes while the question is open, a yes saves nothing either.",
+          "text": "`ctxdoc confirm` shows a claim that nobody has confirmed, with who wrote it, its sources, its code and its tests, and asks a person in the terminal if it is right. A yes confirms the claim, with that person's name in git and the date, and accepts its tests, but for those that the question says it does not accept. Any other answer saves nothing. If the claim, its code, a test or that name changes while the question is open, a yes saves nothing either.",
           "try": "cp -R fixtures/sample-store try-confirm && node packages/cli/dist/bin.js confirm clm-00000002 --store try-confirm"
         },
         {
@@ -534,7 +534,7 @@
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "`ctxdoc confirm` enseña una afirmación que nadie ha confirmado, con quién la escribió, sus fuentes, su código y sus tests, y pregunta a una persona en la terminal si es correcta. Un sí confirma la afirmación, con el nombre que esa persona tiene en git y la fecha, y acepta sus tests. Con cualquier otra respuesta no se guarda nada. Si la afirmación, su código o un test cambian mientras la pregunta está abierta, un sí tampoco guarda nada.",
+          "text": "`ctxdoc confirm` enseña una afirmación que nadie ha confirmado, con quién la escribió, sus fuentes, su código y sus tests, y pregunta en la terminal a una persona si es correcta. Un sí confirma la afirmación, con el nombre que esa persona tiene en git y la fecha, y acepta sus tests, salvo los que la pregunta dice que no acepta. Con cualquier otra respuesta no se guarda nada. Si la afirmación, su código, un test o ese nombre cambian mientras la pregunta está abierta, un sí tampoco guarda nada.",
           "try": "cp -R fixtures/sample-store try-confirm && node packages/cli/dist/bin.js confirm clm-00000002 --store try-confirm"
         },
         {
