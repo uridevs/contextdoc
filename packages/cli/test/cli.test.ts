@@ -1497,6 +1497,37 @@ describe('a store that cannot be read whole', () => {
     expect(await readdir(workspace)).not.toContain('gone');
   });
 
+  // Latin-1 has one byte for that letter, which is not UTF-8. Read as text, it would be saved as another character.
+  const withLatinByte = async (path: string): Promise<Buffer> => {
+    const bytes = Buffer.from((await readFile(path, 'utf8')).replace('copies', 'c\u00f3pies'), 'latin1');
+    await writeFile(path, bytes);
+    return bytes;
+  };
+  const later = { ids: { next: (prefix: 'clm' | 'chg') => encodeId(prefix, [0, 0, 0, 0, 20]) } };
+  const linkFile = ['link', 'clm-00000002', 'src/pricing.ts'];
+  const addBilling = ['capability', 'add', 'billing', '--title', 'T', '--summary', 'S.'];
+
+  it('has a capability that is not UTF-8 left as it is, and refuses what would write it or leave it out', async () => {
+    const path = store('capabilities', 'order-pricing.yaml');
+    const bytes = await withLatinByte(path);
+    for (const command of [bulkRule, linkFile, ['render']]) {
+      const { code, stderr } = await run(command, { replace: later });
+      expect({ code, stderr }, command[0]).toMatchObject({ code: 2, stderr: expect.stringMatching(/^ctxdoc: capabilities\/order-pricing\.yaml cannot be read\n {2}line \d+: the file is not UTF-8; /) as string });
+    }
+    expect(await readdir(store('changes'))).toHaveLength(2);
+    expect((await run(addBilling)).code).toBe(0);
+    expect(await readFile(path)).toEqual(bytes);
+  });
+
+  it('has a change record that is not UTF-8 left as it is by the commands that write', async () => {
+    const path = store('changes', '2026-12-17-chg-00000001.yaml');
+    const bytes = await withLatinByte(path);
+    for (const command of [bulkRule, linkFile, addBilling, ['render']]) {
+      expect(await run(command, { replace: later }), command[0]).toMatchObject({ code: 0, stderr: '' });
+    }
+    expect(await readFile(path)).toEqual(bytes);
+  });
+
   it('is named by check and lint, which go on, when a change record ends in .yml, until it has its name back', async () => {
     const record = store('changes', '2026-12-17-chg-00000001.yaml');
     const misnamed = store('changes', '2026-12-17-chg-00000001.yml');
