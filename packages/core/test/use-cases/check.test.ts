@@ -27,6 +27,8 @@ let code: Map<string, string>;
 let unreadable: Map<string, Error>;
 /** The targets that are there and give no value, with what is said of each one. */
 let refused: Map<string, string>;
+/** The targets whose name is there, for something that a claim cannot be tied to. */
+let anotherThing: Set<string>;
 /** The rules that this version can make a value with, the newest one first. */
 let rulesKnown: string[];
 
@@ -36,6 +38,7 @@ const found = <T extends object>(text: string, rules = rulesKnown[0] ?? '', more
   rulesKnown.includes(rules) ? { ok: true, fingerprint: `${rules}:${text}`, ...more } : { ok: false, reason: 'cannot-be-compared', problem: notCompared(rules) };
 /** Why there is no value for a target. The words of one that is not there are for who writes it. */
 const notFound = (target: string): Unresolved => {
+  if (anotherThing.has(target)) return { ok: false, reason: 'cannot-be-tied', problem: `write ${target} well` };
   const problem = refused.get(target);
   return problem === undefined ? { ok: false, reason: 'not-there', problem: `write ${target} well` } : { ok: false, reason: 'cannot-be-read', problem };
 };
@@ -103,6 +106,7 @@ beforeEach(async () => {
   code = new Map([[quantity, '5'], [price, 'sum'], [retry, 'twice'], [bulkTest, '9000'], [euroTest, 'EUR']]);
   unreadable = new Map();
   refused = new Map();
+  anotherThing = new Set();
   rulesKnown = ['v1'];
   await initStore(store, { project: 'sample-app' });
   for (const id of ['order-pricing', 'customer-notice']) {
@@ -131,6 +135,8 @@ beforeEach(async () => {
 });
 
 const codeGone = 'the code is no longer there';
+const nameLeft =
+  'the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone';
 const testGone = 'the test is no longer there';
 const pieceChanged = 'has changed since it was linked (the whole piece counts)';
 const bulkToReview = (target: string, problem: string): object => ({
@@ -207,6 +213,12 @@ describe('checkClaims', () => {
     code.delete(quantity);
     refused.set(quantity, 'there is no file, and nothing is there');
     expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'there is no file, and nothing is there')]);
+  });
+
+  it('says that the name is there for something else, with none of the words for who ties, and not that the code is gone', async () => {
+    code.delete(quantity);
+    anotherThing.add(quantity);
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, nameLeft)]);
   });
 
   it('does not take a bug for code that cannot be read', async () => {

@@ -24,11 +24,12 @@ export function findName(declarations: readonly TopDeclaration[], file: ts.Sourc
   const dot = symbol.indexOf('.');
   if (dot >= 0) {
     const wanted = symbol.slice(dot + 1);
-    const members = declarations
-      .filter(({ name }) => name === symbol.slice(0, dot))
+    const owners = declarations.filter(({ name }) => name === symbol.slice(0, dot));
+    const members = owners
       .flatMap(({ owner }) => (owner === undefined ? [] : membersOf(owner, file, cut)))
       .filter(({ name }) => name === (name.startsWith('[') ? withoutSpace(wanted) : wanted));
-    return members.some(({ nameable }) => nameable === 'yes') ? foundIn(members, file, cut) : { found: false, isThere: members.length > 0 };
+    if (members.some(({ nameable }) => nameable === 'yes')) return foundIn(members, file, cut);
+    return { found: false, isThere: members.length > 0 || owners.some(({ owner }) => owner === undefined) };
   }
 
   // One that can be named brings the others with it, a constant that is not exported too.

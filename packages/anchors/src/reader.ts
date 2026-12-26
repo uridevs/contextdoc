@@ -85,7 +85,10 @@ export type NameSearch =
     }
   | {
       found: false;
-      /** Whether the file has something with that name all the same, which cannot be tied to. */
+      /**
+       * Whether the file has something with that name all the same, which cannot be tied to. Also when
+       * it has what is before the dot and its members are not read: then nobody knows if one is there.
+       */
       isThere: boolean;
       /** What it is, when there is more to say than that no such name can be tied to. */
       because?: string;

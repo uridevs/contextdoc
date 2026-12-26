@@ -278,6 +278,8 @@ describe('why a name gives no value, as data', () => {
     ['it is inside another function', 'export function other() { function gone() {} }', 'gone'],
     ['the class is there without the method', 'export class Cart { add() {} }', 'Cart.gone'],
     ['the class of the method is not', 'export class Basket { gone() {} }', 'Cart.gone'],
+    ['the class is there without the method, in a constant', 'export const Cart = class { add() {} };', 'Cart.gone'],
+    ['the interface is there without the method', 'export interface Cart { add(): void }', 'Cart.gone'],
   ])('it is not there when %s', async (_, code, symbol) => {
     expect(await reasonOf(code, symbol)).toBe('not-there');
   });
@@ -285,12 +287,25 @@ describe('why a name gives no value, as data', () => {
   it.each([
     ['a constant that is not exported', 'const LIMIT = 5;', 'LIMIT'],
     ['a constant exported in a way that is not read', 'const LIMIT = 5;\nexport = LIMIT;', 'LIMIT'],
-    ['a variable that can change', 'export let LIMIT = 5;', 'LIMIT'],
-    ['a constant that comes out of a pattern', 'export const { LIMIT } = limits;', 'LIMIT'],
-    ['a namespace', 'export namespace LIMIT { export const a = 1; }', 'LIMIT'],
-    ['a field', 'export class Cart { limit = 5; }', 'Cart.limit'],
-  ])('it is there, and is not said to be gone, when it is %s', async (_, code, symbol) => {
+  ])('its sentence says what to do, and not that it is gone, when it is %s', async (_, code, symbol) => {
     expect(await reasonOf(code, symbol)).toBe('cannot-be-read');
+  });
+
+  it.each([
+    ['a variable that can change', 'export let limit = 5;', 'limit'],
+    ['a variable of a loop', 'for (var limit = 0; limit < 5; limit += 1);', 'limit'],
+    ['a constant that comes out of a pattern', 'export const { limit } = limits;', 'limit'],
+    ['a constant that comes out of what another file gives', "const { limit } = require('./limits');", 'limit'],
+    ['a namespace', 'export namespace limit { export const a = 1; }', 'limit'],
+    ['another name for something', 'import limit = Limits.limit;', 'limit'],
+    ['a field', 'export class Cart { limit = 5; }', 'Cart.limit'],
+    ['a member of a class inside a call', 'export const Cart = observer(class Cart { limit() {} });', 'Cart.limit'],
+    ['a member of an object', 'export const Cart = { limit() {} };', 'Cart.limit'],
+    ['a member of a type that is not an interface', 'export type Cart = { limit(): void };', 'Cart.limit'],
+    ['a member of a namespace', 'export namespace Cart { export function limit() {} }', 'Cart.limit'],
+    ['a member of one of the two things with that name', 'export interface Cart { add(): void }\nexport const Cart = { limit() {} };', 'Cart.limit'],
+  ])('the name is there and a claim cannot be tied to it when it is %s', async (_, code, symbol) => {
+    expect(await reasonOf(code, symbol)).toBe('cannot-be-tied');
   });
 });
 

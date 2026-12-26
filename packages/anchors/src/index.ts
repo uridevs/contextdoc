@@ -96,8 +96,8 @@ async function ask<T>(
 }
 
 function notFound({ isThere, because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Unresolved {
-  const reason = isThere ? 'cannot-be-read' : 'not-there';
-  return unresolved(reason, because === undefined ? `${path} has no ${nameable} named ${symbol}` : `${symbol} in ${path} ${because}`);
+  if (because !== undefined) return unresolved('cannot-be-read', `${symbol} in ${path} ${because}`);
+  return unresolved(isThere ? 'cannot-be-tied' : 'not-there', `${path} has no ${nameable} named ${symbol}`);
 }
 
 function unresolved(reason: UnresolvedReason, problem: string): Unresolved {

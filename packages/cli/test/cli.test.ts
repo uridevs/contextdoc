@@ -949,6 +949,32 @@ describe('ctxdoc check', () => {
     expect(result.stdout).not.toMatch(/no longer there|has changed/);
   });
 
+  it('says in its help all that it warns of', async () => {
+    const { stdout } = await run(['check', '--help']);
+    expect(stdout.replace(/\s+/g, ' ')).toContain('exit 1 when some of it changed, is no longer there, or cannot be read or compared');
+  });
+
+  it.each([
+    ['a variable', 'export let sendNotice = 2;\n'],
+    ['the variable of a loop', 'for (var sendNotice = 0; sendNotice < 2; sendNotice += 1);\n'],
+    ['what comes out of another file', "const { sendNotice } = require('./mail');\n"],
+  ])('says that the name is there for something else when it is now %s, and link keeps its words', async (_, now) => {
+    await writeFile(code('notice.ts'), now);
+    expect(await run(['check'])).toEqual({
+      code: 1,
+      stdout: [
+        'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
+        '  Code: src/notice.ts#sendNotice: the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone',
+        '1 of 3 claims to review.',
+        '',
+      ].join('\n'),
+      stderr: '',
+    });
+    const linked = await run(['link', 'clm-00000002', 'src/notice.ts#sendNotice']);
+    expect(linked.code).toBe(2);
+    expect(linked.stderr).toContain('src/notice.ts has no function, class, method, type or exported constant named sendNotice');
+  });
+
   it('names the claim whose code is gone, and still checks the others', async () => {
     await rm(code('notice.ts'));
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6'));

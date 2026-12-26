@@ -22,10 +22,16 @@ export type UnresolvedReason =
   | 'not-there'
   /**
    * It gives no value and nobody can say that it is gone: the file has a syntax error or is not
-   * UTF-8, a link leads nowhere or outside, no reader has its language, or the name is there and
-   * is something that cannot be tied to, such as a constant that is not exported.
+   * UTF-8, a link leads nowhere or outside, no reader has its language, or the name is a constant
+   * that is not exported in a way that is read. The problem says which one.
    */
   | 'cannot-be-read'
+  /**
+   * The name is there, or for "Cart.add" the one of Cart, and is something that cannot be tied to:
+   * a variable, a field, an object whose members are not read. The code that had that name may be
+   * another thing now, or gone. The problem says only that nothing with that name can be tied to.
+   */
+  | 'cannot-be-tied'
   /** The value that is stored was made with rules that this version does not have. */
   | 'cannot-be-compared';
 

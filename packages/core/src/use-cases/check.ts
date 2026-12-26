@@ -67,6 +67,10 @@ const changedIn: Readonly<Record<AnchorMode, string>> = {
   file: 'something in the file has changed since it was linked',
 };
 
+/** Said of a name that is there and cannot be tied to. Whether it is the same code, nobody knows. */
+const nameIsLeft =
+  'the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone';
+
 /** Why the code of an anchor has to be looked at, or undefined when what counts of it is as it was linked. */
 function problemOf(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<string | undefined> {
   return problemWith(resolveAnchor(anchoring, target, mode, rulesOf(fingerprint)), fingerprint, { gone: 'the code is no longer there', changed: changedIn[mode] });
@@ -101,8 +105,11 @@ async function problemWith(
 ): Promise<string | undefined> {
   try {
     const now = await resolving;
-    // The problem of what is not there is for who writes a target, and here nobody wrote one.
-    if (!now.ok) return now.reason === 'not-there' ? words.gone : now.problem;
+    if (!now.ok) {
+      // For these two the problem is for who writes a target, and here nobody wrote one.
+      if (now.reason === 'not-there') return words.gone;
+      return now.reason === 'cannot-be-tied' ? nameIsLeft : now.problem;
+    }
     return now.fingerprint === fingerprint ? undefined : words.changed;
   } catch (error) {
     if (error instanceof CommandError) return error.message;
