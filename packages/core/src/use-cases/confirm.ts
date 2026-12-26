@@ -8,7 +8,7 @@ import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
 import { readRecorded, type Recorded } from './lint.js';
-import { lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
+import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 
 // Confirming a claim, in two steps (ADR-0024, "How a person answers"): one gives the question as data, and the other takes
 // the answer with what was shown. Here it is looked at that nothing changed in between. That a person is there and read
@@ -96,10 +96,8 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const [shown] = await shownClaims([claim], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');
   assertInferred(shown);
-  const code: CodeInQuestion[] = [];
-  for (const anchor of claim.anchors) code.push(await codeInQuestion(anchoring, anchor));
-  const tests: TestInQuestion[] = [];
-  for (const test of claim.tests ?? []) tests.push(await testInQuestion(anchoring, test));
+  const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
+  const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
   return { capability, claim, question: { capability: capability.id, claim, code, tests, name } };
 }
 

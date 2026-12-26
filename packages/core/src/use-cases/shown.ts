@@ -92,28 +92,35 @@ export async function shownClaims(claims: readonly Claim[], recorded: Recorded, 
 /** What there is now where a claim is tied. The words are not chosen here. */
 type Found = { is: 'same' } | { is: 'changed' } | { is: UnresolvedReason; problem: string } | { is: 'without-title' };
 
-/**
- * Looks at everything that the claims are tied to, file by file, whatever the order of the claims: many are
- * tied to the same file, and who reads the code keeps the last one.
- */
+type Looked = [tie: Anchor | TestRef, found: Found];
+
+/** Looks at everything that the claims are tied to. */
 async function lookAt(claims: readonly Claim[], anchoring: Anchoring): Promise<Map<Anchor | TestRef, Found>> {
   const asks = claims.flatMap(({ anchors, tests = [] }) => [
-    ...anchors.map((tie) => ({ tie, ask: () => lookAtCode(anchoring, tie) })),
-    ...tests.map((tie) => ({ tie, ask: () => lookAtTest(anchoring, tie) })),
+    ...anchors.map((tie) => ({ target: tie.target, ask: async (): Promise<Looked> => [tie, await lookAtCode(anchoring, tie)] })),
+    ...tests.map((tie) => ({ target: tie.target, ask: async (): Promise<Looked> => [tie, await lookAtTest(anchoring, tie)] })),
   ]);
-  const byFile = new Map<string, typeof asks>();
-  for (const one of asks) {
-    const [path] = splitTarget(one.tie.target);
+  return new Map(await fileByFile(asks));
+}
+
+/**
+ * Asks for something of each target, file by file, whatever their order: many are of the same file, and who reads the
+ * code keeps the last one. The answers are in the order of the targets.
+ */
+export async function fileByFile<T>(asks: readonly { target: string; ask: () => Promise<T> }[]): Promise<T[]> {
+  const byFile = new Map<string, { index: number; ask: () => Promise<T> }[]>();
+  for (const [index, { target, ask }] of asks.entries()) {
+    const [path] = splitTarget(target);
     const its = byFile.get(path);
-    if (its === undefined) byFile.set(path, [one]);
-    else its.push(one);
+    if (its === undefined) byFile.set(path, [{ index, ask }]);
+    else its.push({ index, ask });
   }
-  const found = new Map<Anchor | TestRef, Found>();
+  const answers = new Array<T>(asks.length);
   for (const its of byFile.values()) {
     // Those of one file at once: it is read once for all of them, and one after another the waits add up.
-    await Promise.all(its.map(async ({ tie, ask }) => found.set(tie, await ask())));
+    await Promise.all(its.map(async ({ index, ask }) => { answers[index] = await ask(); }));
   }
-  return found;
+  return answers;
 }
 
 function lookAtCode(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<Found> {

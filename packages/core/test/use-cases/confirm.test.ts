@@ -189,6 +189,40 @@ describe('the question', () => {
     expect(await askToConfirm(context, choice)).toMatchObject({ claim: { kind: 'decision', alternatives: ['Decimals: they lose cents'] }, code: [], tests: [] });
   });
 
+  // One after another, a file with many ties is read again for each one. Files go one by one, because the system lets only so many be open.
+  it('asks at once for the code of all the ties of one file, and file by file, and has them in the order of the claim', async () => {
+    const other = 'src/pricing.ts#percentOf';
+    code.set(other, { value: 'percent' });
+    await linkClaim(context, { claim: bulk, targets: [other], actor: agent });
+    const waiting = new Map<string, number>();
+    const seen: Record<string, number>[] = [];
+    const watched = async <T>(path: string, ask: () => Promise<T>): Promise<T> => {
+      waiting.set(path, (waiting.get(path) ?? 0) + 1);
+      seen.push(Object.fromEntries(waiting));
+      const answer = await ask();
+      // Those asked for at once are all waiting by now.
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+      const left = (waiting.get(path) ?? 0) - 1;
+      if (left === 0) waiting.delete(path);
+      else waiting.set(path, left);
+      return answer;
+    };
+    const question = await askToConfirm(
+      {
+        ...context,
+        anchoring: {
+          ...anchoring,
+          textOf: (path, symbol) => watched(path, () => anchoring.textOf(path, symbol)),
+          textOfTest: (path, title) => watched(path, () => anchoring.textOfTest(path, title)),
+        },
+      },
+      bulk,
+    );
+    expect(seen).toEqual([{ 'src/pricing.ts': 1 }, { 'src/pricing.ts': 2 }, { [whole]: 1 }, { 'test/pricing.test.ts': 1 }, { 'test/pricing.test.ts': 2 }]);
+    expect(question.code.map(({ target }) => target)).toEqual([price, whole, other]);
+    expect(question.tests.map(({ target }) => target)).toEqual([bulkTest, taxTest]);
+  });
+
   it('can go through JSON and come back, as a page would send it', async () => {
     const question = JSON.parse(JSON.stringify(await askToConfirm(context, bulk))) as ConfirmQuestion;
     await confirmClaim(context, question);
