@@ -664,6 +664,21 @@ describe('what somebody writes by hand', () => {
     await isWrong(`${start}${words}`);
   });
 
+  it('is an error on a confirmed claim: an e-mail of who confirmed it, which is not repeated, and what it says to do ends well', async () => {
+    await confirm();
+    const [before, email] = [await read('capability', pricing), 'email: pedro@example.com\n'];
+    await edit('capability', pricing, '        name: Pedro Example\n', `        name: Pedro Example\n        ${email}`);
+    await isWrong(`${start}has an email in its confirmedBy, and only names are stored: take that email out`);
+    expect(JSON.stringify(await lintStore(store))).not.toContain('@');
+    await store.write('capability', pricing, before);
+    expect(await lintStore(store)).toEqual([]);
+
+    // In the record too, or only there.
+    await edit('change', answered, '  name: Pedro Example\n', `  name: Pedro Example\n  ${email}`);
+    await isWrong(`${start}has its last answer in ${answerFile}, whose actor has an email, and only names are stored: take that email out of that file`);
+    expect(JSON.stringify(await lintStore(store))).not.toContain('@');
+  });
+
   it('is an error on a confirmed claim: the value of a tie, put to the one of the new code', async () => {
     await confirm();
     code.set(price, { value: 'another sum' });

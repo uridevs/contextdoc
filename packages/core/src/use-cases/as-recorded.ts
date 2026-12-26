@@ -134,11 +134,20 @@ function whyNotAsAnswered(claim: Claim, { file, actor, answer }: RecordedAnswer,
   return [
     ...(claim.text === answer.text ? [] : [another('text', answer.text)]),
     ...(claim.status === answer.status ? [] : [another('status', answer.status)]),
-    ...(same(confirmedBy, actor) ? [] : [another('confirmedBy', actor.name)]),
+    ...(confirmedBy?.name === actor.name ? [] : [another('confirmedBy', actor.name)]),
+    ...whyNotTheSameEmail(confirmedBy, actor, file),
     ...(confirmedAt === answer.recordedAt ? [] : [another('confirmedAt', answer.recordedAt)]),
     ...letGo.map(({ target }) => `is not tied to ${target}, and ${file}, its last answer, has that tie: put it back as it is there`),
     ...whyNotTiedAsRecorded(claim, [its, ...later]),
   ];
+}
+
+/** No answer stores an e-mail, so one that is only in the claim or only in the record was put there by hand. It is not repeated. */
+function whyNotTheSameEmail(confirmedBy: Actor | undefined, { email }: Actor, file: string): string[] {
+  if (confirmedBy === undefined || confirmedBy.email === email) return [];
+  return confirmedBy.email === undefined
+    ? [`has its last answer in ${file}, whose actor has an email, and only names are stored: take that email out of that file`]
+    : ['has an email in its confirmedBy, and only names are stored: take that email out'];
 }
 
 function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): string[] {
