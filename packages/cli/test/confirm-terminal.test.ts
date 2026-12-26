@@ -185,6 +185,24 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     expect(await stored()).toEqual(before);
   });
 
+  // One read gives 4,095 bytes at the most, and the terminal keeps few more: the rest comes only after those are read.
+  it.each([4_095, 4_097, 6_001, 20_001, 100_001])('does not count a long paste made before the question, however many reads it takes: %i bytes', async (bytes) => {
+    const before = await stored();
+    const terminal = open({ typedBefore: `x${'y\r'.repeat((bytes - 1) / 2)}`, load: noTurn });
+    await terminal.seen(prompt);
+    terminal.type('\r');
+    expect((await terminal.ended).code).toBe(1);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('stops with a Ctrl-C at the end of a long paste made before the question', async () => {
+    const before = await stored();
+    const { screen, ...rest } = await open({ typedBefore: `x${'y\r'.repeat(10_000)}\u0003`, load: noTurn }).ended;
+    expect(rest).toEqual({ code: 130, asItWas: true });
+    expect(screen).not.toContain(prompt);
+    expect(await stored()).toEqual(before);
+  });
+
   it.each([
     ['', undefined],
     [', and the process gets no turn', noTurn],

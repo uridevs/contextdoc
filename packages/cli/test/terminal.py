@@ -5,8 +5,8 @@ python3 terminal.py <columns> <input: terminal or a file> <output: terminal or a
 What comes in is typed in the terminal, and what is on it goes out as it is. At the end, one line of JSON in the
 errors: the exit code, or the signal, and whether the terminal was left as it was. It needs Linux or macOS.
 
-What the variable TYPED_BEFORE has is typed before the command starts. A SIGHUP or a SIGQUIT sent to this program
-goes to the command.
+What the variable TYPED_BEFORE has is typed before the command starts: what the terminal has room for, and the rest
+as soon as it has. A SIGHUP or a SIGQUIT sent to this program goes to the command.
 """
 import fcntl
 import json
@@ -29,8 +29,17 @@ def settings():
     return now
 
 
+def type_what_fits(keys):
+    """Types as much as the terminal takes now, and gives what is left."""
+    try:
+        return keys[os.write(master, keys):] if keys else keys
+    except BlockingIOError:
+        return keys
+
+
 before = settings()
-os.write(master, os.environ.pop("TYPED_BEFORE", "").encode())
+os.set_blocking(master, False)
+to_type = type_what_fits(os.environ.pop("TYPED_BEFORE", "").encode())
 
 child = os.fork()
 if child == 0:
@@ -53,15 +62,17 @@ for forwarded in (signal.SIGHUP, signal.SIGQUIT):
 typed = [0]
 status = None
 while True:
-    ready, _, _ = select.select([master, *typed], [], [], 0.02)
+    ready, room, _ = select.select([master, *typed], [master] if to_type else [], [], 0.02)
     if master in ready:
         os.write(1, os.read(master, 65536))
     if 0 in ready:
         data = os.read(0, 65536)
         if data:
-            os.write(master, data)
+            to_type += data
         else:
             typed = []
+    if master in room:
+        to_type = type_what_fits(to_type)
     if status is not None and master not in ready:
         break
     if status is None:

@@ -1,9 +1,11 @@
 import { createInterface } from 'node:readline';
+import { setImmediate, setTimeout } from 'node:timers/promises';
 import { isatty } from 'node:tty';
 import type { Answer, Terminal } from './environment.js';
 
-/** Time for what was typed before the question to arrive, also when it was pasted and comes in pieces. */
-const settling = 100;
+/** How many turns in a row have to bring nothing before the question, and the time of each, in milliseconds. */
+const quietTurns = 10;
+const turn = 10;
 const ctrlC = 3;
 
 /** The terminal of this process. */
@@ -91,19 +93,28 @@ async function askFromNowOn(input: NodeJS.ReadStream, question: string): Promise
   return answer;
 }
 
-/** Reads what had come and forgets it, but for a Ctrl-C, which is somebody who leaves. */
-function stoppedWhileThrowingAway(input: NodeJS.ReadStream): Promise<boolean> {
-  return new Promise((resolve) => {
-    const read = (data: Buffer): void => {
-      if (data.includes(ctrlC)) end(true);
-    };
-    const end = (stopped: boolean): void => {
-      clearTimeout(timer);
-      input.off('data', read);
-      resolve(stopped);
-    };
-    // Without a turn during that time, what had come is still to be read when the timer ends it. Node reads it before the immediate.
-    const timer = setTimeout(() => setImmediate(end, false), settling);
-    input.on('data', read);
-  });
+/**
+ * Reads what had come and forgets it, but for a Ctrl-C, which is somebody who leaves. It ends when nothing more comes.
+ *
+ * One read is not all that waits: it gives about 4 KB, and the terminal hands over the rest of a long paste only after it. So
+ * each thing that comes starts the count again. And turns are counted, not time: when the process, or the whole computer, was
+ * stopped, the time has passed and nothing had a chance to come, and that is one turn and no more.
+ */
+async function stoppedWhileThrowingAway(input: NodeJS.ReadStream): Promise<boolean> {
+  const seen = { times: 0, ctrlC: false };
+  const read = (data: Buffer): void => {
+    seen.times += 1;
+    if (data.includes(ctrlC)) seen.ctrlC = true;
+  };
+  input.on('data', read);
+  let quiet = 0;
+  while (quiet < quietTurns && !seen.ctrlC && !input.destroyed) {
+    const before = seen.times;
+    await setTimeout(turn);
+    // Between a timer and its immediate, Node reads what is there.
+    await setImmediate();
+    quiet = seen.times === before ? quiet + 1 : 0;
+  }
+  input.off('data', read);
+  return seen.ctrlC;
 }
