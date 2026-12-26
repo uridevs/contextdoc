@@ -1305,6 +1305,7 @@ describe('ctxdoc lint', () => {
         'capabilities/billing.yaml: owners: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
+        'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
         'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
         '',
       ].join('\n'),
@@ -1322,6 +1323,7 @@ describe('ctxdoc lint', () => {
       code: 1,
       stdout: [
         'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
+        'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
         'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
         '',
       ].join('\n'),
@@ -1335,7 +1337,20 @@ describe('ctxdoc lint', () => {
     const result = await run(['lint', '--json']);
 
     expect(result.code).toBe(1);
-    expect(JSON.parse(result.stdout)).toEqual([{ file: 'contextdoc.yaml', problem: 'owner: unknown key' }]);
+    expect(JSON.parse(result.stdout)).toEqual([
+      { file: 'contextdoc.yaml', problem: 'owner: unknown key' },
+      { file: 'contextdoc.yaml', problem: 'cannot be read as the settings of the store: correct that, or put it back from git as it was' },
+    ]);
+  });
+
+  // Windows has no such permission, and root needs none.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says what to do when contextdoc.yaml cannot be opened, as check does, which is refused', async () => {
+    await initWithCapability();
+    await chmod(store('contextdoc.yaml'), 0o000);
+    const problem = 'cannot be opened: there is no permission to read it. Give that permission back';
+
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: `contextdoc.yaml: ${problem}\n`, stderr: '' });
+    expect(await run(['check'])).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: contextdoc.yaml cannot be read\n  ${problem}\n` });
   });
 });
 

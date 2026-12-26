@@ -96,6 +96,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
         if (isMissing(error)) {
           return undefined;
         }
+        if (isDenied(error)) throw new CommandError(`${documentPath(kind, id)} cannot be read`, [noPermission]);
         throw error;
       }
       if (!isUtf8(bytes)) throw new CommandError(`${documentPath(kind, id)} cannot be read`, [whyNotUtf8(bytes)]);
@@ -145,10 +146,15 @@ async function readWhole(path: string): Promise<{ ok: true; text: string } | { o
     if (isMissing(error)) return undefined;
     // Node names the system call only in errors that come from the operating system.
     if (!(error instanceof Error && 'syscall' in error)) throw error;
-    const denied = codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM';
-    return { ok: false, problem: `cannot be opened: ${denied ? 'there is no permission to read it. Give that permission back' : error.message}` };
+    return { ok: false, problem: isDenied(error) ? noPermission : `cannot be opened: ${error.message}` };
   }
   return isUtf8(bytes) ? { ok: true, text: bytes.toString('utf8') } : { ok: false, problem: whyNotUtf8(bytes) };
+}
+
+const noPermission = 'cannot be opened: there is no permission to read it. Give that permission back';
+
+function isDenied(error: unknown): boolean {
+  return codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM';
 }
 
 function whyNotUtf8(bytes: Buffer): string {
@@ -243,7 +249,7 @@ function whyLeftOut(kind: StoreKind, entry: Dirent, entries: readonly Dirent[]):
   // Two files for one name: to rename one could replace the good one with an old one.
   const others = entries.map((other) => other.name).filter((other) => other !== name && yamlEnding.test(other) && meantId(other) === id);
   if (others.length > 0) {
-    return `${sortIds(others).join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too; compare them and keep one`;
+    return `${sortIds(others).join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too; compare them and keep one, called ${id}${extension}, with every claim that any of them has`;
   }
   // The name of a change record is long and nobody chose it, so it is written whole.
   return kind === 'change' || yamlEnding.test(name.replace(yamlEnding, ''))

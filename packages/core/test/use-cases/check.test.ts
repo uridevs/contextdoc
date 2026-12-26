@@ -236,7 +236,10 @@ describe('checkClaims', () => {
     expect(await checkClaims({ store, anchoring })).toEqual({
       checked: 2,
       toReview: [],
-      problems: [{ file, problem: 'claims[0].anchors[0].target: must be <path>#<symbol> when its mode is body' }],
+      problems: [
+        { file, problem: 'claims[0].anchors[0].target: must be <path>#<symbol> when its mode is body' },
+        { file, problem: 'cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one' },
+      ],
       notRead: [file],
     });
   });

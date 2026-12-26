@@ -302,6 +302,10 @@ describe('listCapabilities', () => {
 });
 
 describe('lintStore', () => {
+  const notSettings = 'cannot be read as the settings of the store: correct that, or put it back from git as it was';
+  const notACapability =
+    'cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one';
+
   async function storeWithClaims(): Promise<Store> {
     const store = await newStore();
     const context = { store, clock, ids: counterIds() };
@@ -317,7 +321,10 @@ describe('lintStore', () => {
     const store = await storeWithClaims();
     await store.write('settings', 'contextdoc', 'contextdoc: 1\nproject: sample-app\nowner: ada\n');
 
-    expect(await lintStore(store)).toEqual([{ file: 'contextdoc.yaml', problem: 'owner: unknown key' }]);
+    expect(await lintStore(store)).toEqual([
+      { file: 'contextdoc.yaml', problem: 'owner: unknown key' },
+      { file: 'contextdoc.yaml', problem: notSettings },
+    ]);
   });
 
   it('names the file and the line of a YAML syntax error', async () => {
@@ -330,10 +337,12 @@ describe('lintStore', () => {
         file: 'contextdoc.yaml',
         problem: 'line 3: Flow sequence in block collection must be sufficiently indented and end with a ]',
       },
+      { file: 'contextdoc.yaml', problem: notSettings },
       {
         file: 'capabilities/billing.yaml',
         problem: 'line 3: Unresolved alias (the anchor must be set before the alias): missing',
       },
+      { file: 'capabilities/billing.yaml', problem: notACapability },
     ]);
   });
 
@@ -348,6 +357,7 @@ describe('lintStore', () => {
 
     expect(await lintStore(store)).toEqual([
       { file: 'capabilities/billing.yaml', problem: 'title: Invalid input: expected string, received undefined' },
+      { file: 'capabilities/billing.yaml', problem: notACapability },
       {
         file: 'capabilities/billing.yaml',
         problem:
@@ -355,7 +365,7 @@ describe('lintStore', () => {
       },
       {
         file: 'capabilities/order-pricing.yaml',
-        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml',
+        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: leave it only once, as its change record says',
       },
     ]);
   });
@@ -393,7 +403,7 @@ describe('lintStore', () => {
     );
 
     expect(await lintStore(store)).toEqual([
-      { file: 'capabilities/order-pricing.yaml', problem: 'claim clm-00000002 has no source' },
+      { file: 'capabilities/order-pricing.yaml', problem: 'claim clm-00000002 has no source: put back the one of its change record' },
       {
         file: 'capabilities/order-pricing.yaml',
         problem:
@@ -414,7 +424,7 @@ describe('lintStore', () => {
     expect(await lintStore(store)).toEqual([
       {
         file: 'capabilities/order-pricing.yaml',
-        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml',
+        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: leave it only once, as its change record says',
       },
     ]);
   });
@@ -428,7 +438,7 @@ describe('lintStore', () => {
       {
         file: 'changes/2026-12-18-chg-00000001.yaml',
         problem:
-          'change id chg-00000001 is also used in changes/2026-12-17-chg-00000001.yaml, which has the right name and counts: compare them and keep one',
+          'change id chg-00000001 is also used in changes/2026-12-17-chg-00000001.yaml, which has the right name and counts: compare them and keep one, with that name and every claim that any of them has',
       },
     ]);
   });
@@ -440,7 +450,7 @@ describe('lintStore', () => {
     await store.write('capability', 'invoices', text);
 
     expect(await lintStore(store)).toEqual([
-      { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices: change one of the two' },
+      { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices, and capabilities/billing.yaml is there too: give this one the id invoices, or compare them and keep one, called billing.yaml, with every claim that any of them has' },
     ]);
   });
 
@@ -462,6 +472,6 @@ describe('lintStore', () => {
   it('reports a missing contextdoc.yaml', async () => {
     const store = createMemoryStore();
 
-    expect(await lintStore(store)).toEqual([{ file: 'contextdoc.yaml', problem: 'missing' }]);
+    expect(await lintStore(store)).toEqual([{ file: 'contextdoc.yaml', problem: 'missing: put it back from git' }]);
   });
 });

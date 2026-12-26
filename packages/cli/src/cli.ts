@@ -224,7 +224,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to, and name what lint names; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. Changes no file and runs no test')
+    .description('compare every claim with the code and the tests it is tied to, and name what lint names; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });

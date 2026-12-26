@@ -208,7 +208,7 @@ describe('directory store', () => {
     await writeFile(join(root, folder, `${id}.yml`), 'old\n');
 
     await expect(store.list(kind)).rejects.toMatchObject({
-      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; compare them and keep one`],
+      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; compare them and keep one, called ${id}.yaml, with every claim that any of them has`],
     });
   });
 
@@ -219,8 +219,8 @@ describe('directory store', () => {
 
     await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject({
       problems: [
-        `${folder}/${id}.yaml.yml: ${id}.yml is there too; compare them and keep one`,
-        `${folder}/${id}.yml: ${id}.yaml.yml is there too; compare them and keep one`,
+        `${folder}/${id}.yaml.yml: ${id}.yml is there too; compare them and keep one, called ${id}.yaml, with every claim that any of them has`,
+        `${folder}/${id}.yml: ${id}.yaml.yml is there too; compare them and keep one, called ${id}.yaml, with every claim that any of them has`,
       ],
     });
   });
@@ -327,6 +327,10 @@ describe('directory store', () => {
     expect(await store.files('change')).toEqual([
       { name: `${record}.yaml`, ok: false, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
     ]);
+    await expect(store.read('change', record)).rejects.toMatchObject({
+      message: `changes/${record}.yaml cannot be read`,
+      problems: ['cannot be opened: there is no permission to read it. Give that permission back'],
+    });
   });
 
   it.each(folders)('gives no file when the folder is a link to nowhere, and says so: %s', async (kind, folder) => {

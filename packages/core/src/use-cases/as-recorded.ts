@@ -8,8 +8,11 @@ export interface KeptRecord {
 
 /** What the change records say of one claim. */
 export interface ClaimRecords {
-  /** The claim as it was when a record brought it, unless that record is not there. */
-  added?: { file: string; claim: Claim };
+  /**
+   * The claim as it was when a record brought it. None when that record is not there, and more than one
+   * only when the record is in several files with wrong names, and nobody knows which one is good.
+   */
+  added: { file: string; change: string; claim: Claim }[];
   /** The ties that each record of link made, in the order of the files. */
   linked: { file: string; anchors: readonly Anchor[]; tests: readonly TestRef[] }[];
 }
@@ -18,7 +21,7 @@ export interface ClaimRecords {
 export function recordsByClaim(records: readonly KeptRecord[]): Map<string, ClaimRecords> {
   const byClaim = new Map<string, ClaimRecords>();
   const of = (claim: string): ClaimRecords => {
-    const its = byClaim.get(claim) ?? { linked: [] };
+    const its = byClaim.get(claim) ?? { added: [], linked: [] };
     byClaim.set(claim, its);
     return its;
   };
@@ -26,9 +29,11 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
     if (record.status === 'discarded') continue;
     for (const operation of record.delta) {
       switch (operation.op) {
-        case 'add':
-          of(operation.claim.id).added ??= { file, claim: operation.claim };
+        case 'add': {
+          const { added } = of(operation.claim.id);
+          if (added.every(({ change }) => change === record.id)) added.push({ file, change: record.id, claim: operation.claim });
           break;
+        }
         case 'link':
           of(operation.claim).linked.push({ file, anchors: operation.anchors ?? [], tests: operation.tests ?? [] });
           break;
@@ -43,7 +48,12 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
  * what to do, to be read after the id of the claim. None when it is, as far as the records that are
  * there can tell: one that is missing is said apart. This is the only place that decides it.
  */
-export function whyNotAsRecorded(claim: Claim, { added, linked }: ClaimRecords = { linked: [] }): string[] {
+export function whyNotAsRecorded(claim: Claim, { added, linked }: ClaimRecords = { added: [], linked: [] }): string[] {
+  const [first = [], ...others] = (added.length === 0 ? [undefined] : added).map((one) => whyNotAs(claim, one, linked));
+  return others.reduce((fewest, reasons) => (reasons.length < fewest.length ? reasons : fewest), first);
+}
+
+function whyNotAs(claim: Claim, added: ClaimRecords['added'][number] | undefined, linked: ClaimRecords['linked']): string[] {
   const reasons: string[] = [];
   if (added !== undefined) {
     const { file, claim: before } = added;
