@@ -30,7 +30,7 @@ function counterIds(): IdSource {
   };
 }
 
-const ada = { type: 'human', name: 'Ada Lovelace', email: 'ada@example.com' } as const;
+const ada = { type: 'human', name: 'Ada Lovelace' } as const;
 const atCommit = '0123456789abcdef0123456789abcdef01234567';
 
 async function newStore(): Promise<Store> {
@@ -40,7 +40,7 @@ async function newStore(): Promise<Store> {
     id: 'order-pricing',
     title: 'Order pricing',
     summary: 'How the price of an order is computed.',
-    owners: ['zoe@example.com', 'ada@example.com'],
+    owners: ['Zoe Example', 'Ada Example'],
     paths: ['src/pricing.ts'],
   });
   return store;
@@ -118,8 +118,8 @@ describe('addCapability', () => {
         'title: Order pricing',
         'summary: How the price of an order is computed.',
         'owners:',
-        '  - ada@example.com',
-        '  - zoe@example.com',
+        '  - Ada Example',
+        '  - Zoe Example',
         'paths:',
         '  - src/pricing.ts',
         'claims: []',
@@ -146,6 +146,28 @@ describe('addCapability', () => {
     expect(error.message).toBe('the capability is not valid');
     expect(error.problems).toEqual(['id: must be a kebab-case slug of at most 64 characters']);
     expect(await store.list('capability')).toEqual(['order-pricing']);
+  });
+
+  it.each(['marta@example.com', 'Marta Example <marta@example.com>', 'marta＠example.com'])(
+    'refuses an owner with an e-mail, %s, without repeating it, and writes nothing',
+    async (owner) => {
+      const store = await newStore();
+      const error = await errorOf(() =>
+        addCapability(store, { id: 'billing', title: 'Billing', summary: 'Invoices.', owners: ['Ada Example', owner], paths: [] }),
+      );
+
+      expect(error.message).toBe('the capability is not valid');
+      expect(error.problems).toEqual(['owners[1]: must be a name or a team such as @acme/payments, and not an e-mail']);
+      expect(await store.list('capability')).toEqual(['order-pricing']);
+    },
+  );
+
+  it('takes a name or a team as an owner', async () => {
+    const store = await newStore();
+    const owners = ['@acme/payments', 'Marta Example'];
+    await addCapability(store, { id: 'billing', title: 'Billing', summary: 'Invoices.', owners, paths: [] });
+
+    expect((await readCapability(store, 'billing')).owners).toEqual(owners);
   });
 });
 
