@@ -5,12 +5,14 @@ python3 terminal.py <columns> <input: terminal or a file> <output: terminal or a
 What comes in is typed in the terminal, and what is on it goes out as it is. At the end, one line of JSON in the
 errors: the exit code, or the signal, and whether the terminal was left as it was. It needs Linux or macOS.
 
-What the variable TYPED_BEFORE has is typed before the command starts.
+What the variable TYPED_BEFORE has is typed before the command starts. A SIGHUP or a SIGQUIT sent to this program
+goes to the command.
 """
 import fcntl
 import json
 import os
 import select
+import signal
 import struct
 import sys
 import termios
@@ -44,6 +46,9 @@ if child == 0:
     os.close(master)
     os.close(slave)
     os.execvp(command[0], command)
+
+for forwarded in (signal.SIGHUP, signal.SIGQUIT):
+    signal.signal(forwarded, lambda number, _: os.kill(child, number))
 
 typed = [0]
 status = None

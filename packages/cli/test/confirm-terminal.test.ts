@@ -75,6 +75,7 @@ interface Opened {
   /** Waits until the text is on the screen, so that nothing is proved by a command that never got there. */
   seen: (text: string, times?: number) => Promise<void>;
   type: (keys: string) => void;
+  signal: (signal: 'SIGHUP' | 'SIGQUIT') => void;
   ended: Promise<{ code: number; asItWas: boolean; screen: string }>;
 }
 
@@ -125,6 +126,7 @@ function open({ columns = 80, input = 'terminal', output = 'terminal', typedBefo
         }),
       ]),
     type: (keys) => child.stdin.write(keys),
+    signal: (signal) => child.kill(signal),
     ended,
   };
 }
@@ -192,6 +194,34 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     terminal.type('y\r');
     expect((await terminal.ended).code).toBe(0);
     expect(await isConfirmed()).toBe(true);
+  });
+
+  it.each([
+    ['y', 0],
+    ['n', 1],
+  ])('goes on asking after Ctrl-Z and fg, and what is typed then answers: %s', async (key, expected) => {
+    const terminal = open({ through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
+    await terminal.seen(prompt);
+    terminal.type('\u001a');
+    await terminal.seen('[stopped with 148]');
+    await terminal.seen(prompt, 2);
+    terminal.type(`${key}\r`);
+    const { screen, ...rest } = await terminal.ended;
+    expect(rest).toEqual({ code: expected, asItWas: true });
+    expect(screen).not.toContain('Warning');
+    expect(await isConfirmed()).toBe(expected === 0);
+  });
+
+  it.each([
+    ['SIGHUP', -1],
+    ['SIGQUIT', -3],
+  ] as const)('leaves the terminal as it was, and saves nothing, when it is ended with %s', async (signal, code) => {
+    const before = await stored();
+    const terminal = open();
+    await terminal.seen(prompt);
+    terminal.signal(signal);
+    expect(await terminal.ended).toMatchObject({ code, asItWas: true });
+    expect(await stored()).toEqual(before);
   });
 
   it('is asked in one that does not say how wide it is, cut at 80 columns', async () => {

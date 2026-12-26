@@ -37,13 +37,32 @@ async function ask(question: string): Promise<Answer> {
       });
     }
   });
+  const forget = giveBackOnEnd(input);
   input.setRawMode(true);
   try {
     return await Promise.race([gone, askFromNowOn(input, question)]);
   } finally {
     input.setRawMode(false);
     input.pause();
+    forget();
   }
+}
+
+/** Node gives the terminal back when Ctrl-C or SIGTERM end the process, and not with these two. Windows has none to send. */
+function giveBackOnEnd(input: NodeJS.ReadStream): () => void {
+  if (process.platform === 'win32') return () => undefined;
+  const signals = ['SIGHUP', 'SIGQUIT'] as const;
+  const end = (signal: NodeJS.Signals): void => {
+    forget();
+    input.setRawMode(false);
+    // With nobody listening any more, it ends the process as it always does.
+    process.kill(process.pid, signal);
+  };
+  const forget = (): void => {
+    signals.forEach((signal) => process.off(signal, end));
+  };
+  signals.forEach((signal) => process.on(signal, end));
+  return forget;
 }
 
 async function askFromNowOn(input: NodeJS.ReadStream, question: string): Promise<Answer> {
@@ -57,6 +76,10 @@ async function askFromNowOn(input: NodeJS.ReadStream, question: string): Promise
     });
     lines.on('close', () => {
       resolve({ is: 'ended' });
+    });
+    // After Ctrl-Z and fg, readline writes the question again and leaves the input paused, so the process would end.
+    lines.on('SIGCONT', () => {
+      lines.resume();
     });
     lines.question(question, (text) => {
       resolve({ is: 'typed', text });
