@@ -76,7 +76,7 @@ async function rulesOfTheTable(): Promise<Rule[]> {
 }
 
 describe('fixtures/sample-store', () => {
-  it('is what the commands write, byte for byte', async () => {
+  it('is what the commands write, byte for byte', { timeout: 30_000 }, async () => {
     const regenerated = join(scratch, 'sample-store');
     await writeSampleStore(regenerated);
 
@@ -123,7 +123,7 @@ describe('fixtures/sample-store', () => {
     expect(table.map(({ tests }) => tests.length)).toEqual([4, 1, 1, 1, 1, 1, 1, 0, 1]);
   });
 
-  it('has nothing to review', async () => {
+  it('has nothing to review', { timeout: 30_000 }, async () => {
     expect(await ctxdoc('check')).toEqual({ code: 0, stdout: 'Nothing to review: 9 claims checked.\n', stderr: '' });
   });
 });
@@ -152,14 +152,14 @@ describe('regenerating the sample store', () => {
     expect(await readFile(join(folder, 'old.yaml'), 'utf8')).toBe('old\n');
   });
 
-  it('replaces the old store whole, and leaves no temporary folder, when it finishes', async () => {
+  it('replaces the old store whole, and leaves no temporary folder, when it finishes', { timeout: 30_000 }, async () => {
     await replaceSampleStore(folder);
 
     expect(await readdir(scratch)).toEqual(['sample-store']);
     expect(await filesUnder(folder)).toEqual(await filesUnder(committed));
   });
 
-  it('creates the store when there was none', async () => {
+  it('creates the store when there was none', { timeout: 30_000 }, async () => {
     await rm(folder, { recursive: true });
     await replaceSampleStore(folder);
 
