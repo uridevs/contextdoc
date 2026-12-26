@@ -298,6 +298,38 @@ describe('directory store', () => {
     });
   });
 
+  it.each(folders)('says what to do with a file in the place of a folder, and no path of the computer: %s', async (kind, folder) => {
+    await writeFile(join(root, folder), 'x\n');
+    const refusal = {
+      message: `the store cannot be read: ${folder} is not a folder`,
+      problems: [`${folder}: take it out of there, and put the folder back in its place, for example from git`],
+    };
+    for (const read of ['list', 'files'] as const) {
+      const refused = expect(createDirectoryStore(root)[read](kind)).rejects;
+      await refused.toBeInstanceOf(CommandError);
+      await refused.toMatchObject(refusal);
+    }
+  });
+
+  // Windows has no such permission, and root needs none.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each(folders)('says that there is no permission to read a folder, and no path of the computer: %s', async (kind, folder) => {
+    await mkdir(join(root, 'elsewhere'));
+    const refusal = { message: `the store cannot be read: there is no permission to read ${folder}/`, problems: [`${folder}: give that permission back`] };
+    for (const [make, closed] of [
+      [() => mkdir(join(root, folder)), folder],
+      [() => symlink(join(root, 'elsewhere'), join(root, folder), 'junction'), 'elsewhere'],
+    ] as const) {
+      await rm(join(root, folder), { recursive: true, force: true });
+      await make();
+      await chmod(join(root, closed), 0o300);
+      try {
+        for (const read of ['list', 'files'] as const) await expect(createDirectoryStore(root)[read](kind)).rejects.toMatchObject(refusal);
+      } finally {
+        await chmod(join(root, closed), 0o700);
+      }
+    }
+  });
+
   it('lists a folder that is a link to another folder', async () => {
     await mkdir(join(root, 'elsewhere'));
     await writeFile(join(root, 'elsewhere', 'order-pricing.yaml'), 'x\n');

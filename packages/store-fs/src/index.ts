@@ -49,7 +49,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
-        if (isNeverLeftOut(kind)) await refuseLinkToNoFolder(folderOf(kind), layout[kind].folder);
+        if (isNeverLeftOut(kind)) await refuseWhatIsNoFolder(folderOf(kind), layout[kind].folder, error);
         if (isMissing(error)) {
           return [];
         }
@@ -69,7 +69,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
-        await refuseLinkToNoFolder(folderOf(kind), folder);
+        await refuseWhatIsNoFolder(folderOf(kind), folder, error);
         if (isMissing(error)) return [];
         throw error;
       }
@@ -197,6 +197,17 @@ export async function refuseLinkToNoFolder(path: string, folder: string): Promis
   if (code === 'ENOENT') refuse('that leads nowhere', 'put back the folder it leads to');
   if (code === 'ELOOP') refuse('in a loop, so it leads nowhere', 'make it lead to the folder');
   if (code === 'ENOTDIR') refuse('that does not lead to a folder', 'make it lead to the folder');
+}
+
+/** Refuses a folder that could not be read, with what to do. Not one that is not there, nor another error. */
+async function refuseWhatIsNoFolder(path: string, folder: string, error: unknown): Promise<void> {
+  await refuseLinkToNoFolder(path, folder);
+  if (codeOf(error) === 'ENOTDIR') {
+    throw new CommandError(`the store cannot be read: ${folder} is not a folder`, [
+      `${folder}: take it out of there, and put the folder back in its place, for example from git`,
+    ]);
+  }
+  if (isDenied(error)) throw new CommandError(`the store cannot be read: there is no permission to read ${folder}/`, [`${folder}: give that permission back`]);
 }
 
 async function refuseLeftOut(kind: 'capability' | 'change', path: string, entries: readonly Dirent[]): Promise<void> {

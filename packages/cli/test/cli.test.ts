@@ -1683,7 +1683,7 @@ describe('an unexpected error', () => {
       const listed = await run(command);
       expect(listed.code).toBe(2);
       expect(listed.stdout).toBe('');
-      expect(listed.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+      expect(listed.stderr).toMatch(/^ctxdoc: the store cannot be read: capabilities is not a folder\n/);
     }
   });
 });

@@ -371,3 +371,32 @@ it('show and render are refused when changes/ is a link that leads nowhere, as c
   }
   expect(await stored()).toEqual(before);
 });
+
+describe('changes/ that cannot be read', () => {
+  const commands = [['check'], ['lint'], ['show'], ['show', 'order-pricing'], ['show', '--file', pricing], ['show', '--json'], ['render']];
+
+  async function expectRefused(message: string, todo: string): Promise<void> {
+    for (const args of commands) {
+      expect(await run(...args), args.join(' ')).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: the store cannot be read: ${message}\n  changes: ${todo}\n` });
+    }
+  }
+
+  it('is refused by the commands that read it when it is a file, and no view is written', async () => {
+    await rename(at('.contextdoc/changes'), at('moved'));
+    await writeFile(at('.contextdoc/changes'), 'x\n');
+    const before = await stored();
+    await expectRefused('changes is not a folder', 'take it out of there, and put the folder back in its place, for example from git');
+    expect(await stored()).toEqual(before);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is refused by the commands that read it when there is no permission to read it, and no view is written', async () => {
+    const before = await stored();
+    await chmod(at('.contextdoc/changes'), 0o000);
+    try {
+      await expectRefused('there is no permission to read changes/', 'give that permission back');
+    } finally {
+      await chmod(at('.contextdoc/changes'), 0o700);
+    }
+    expect(await stored()).toEqual(before);
+  });
+});
