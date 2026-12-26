@@ -346,8 +346,34 @@
         "n": "02",
         "kind": "epic",
         "title": "Confirm, correct or retire a claim",
-        "status": "planned",
-        "goal": "A claim falls into doubt when its code changes. A person sees what changed, then confirms, corrects or retires the claim, and can trace it back to where it came from."
+        "status": "in-progress",
+        "goal": "A claim falls into doubt when its code changes. A person sees what changed, then confirms, corrects or retires the claim, and can trace it back to where it came from.",
+        "tasks": [
+          {
+            "text": "Say what could not be read of the store, and never end as if all were well",
+            "status": "done"
+          },
+          {
+            "text": "Keep only the name of who adds or ties a claim, without the e-mail",
+            "status": "done"
+          },
+          {
+            "text": "Several commands at once in the same store, and none loses what another one saved",
+            "status": "done"
+          },
+          {
+            "text": "Every text takes one line, and what is not seen in it is marked",
+            "status": "done"
+          },
+          {
+            "text": "Say what is missing from what was saved, in time to get it back",
+            "status": "done"
+          },
+          {
+            "text": "See that a claim is in doubt, and why",
+            "status": "done"
+          }
+        ]
       },
       {
         "n": "03",
@@ -692,8 +718,34 @@
         "n": "02",
         "kind": "epic",
         "title": "Confirmar, corregir o retirar una afirmación",
-        "status": "planned",
-        "goal": "Una afirmación queda en duda cuando cambia su código. Una persona ve qué ha cambiado, la confirma, la corrige o la retira, y puede seguirla hasta su origen."
+        "status": "in-progress",
+        "goal": "Una afirmación queda en duda cuando cambia su código. Una persona ve qué ha cambiado, la confirma, la corrige o la retira, y puede seguirla hasta su origen.",
+        "tasks": [
+          {
+            "text": "Decir qué no se ha podido leer del almacén, y no acabar nunca como si todo estuviera bien",
+            "status": "done"
+          },
+          {
+            "text": "Guardar solo el nombre de quien añade o liga una afirmación, sin el correo",
+            "status": "done"
+          },
+          {
+            "text": "Varios comandos a la vez en el mismo almacén, sin que ninguno pierda lo que guardó otro",
+            "status": "done"
+          },
+          {
+            "text": "Cada texto ocupa una línea, y lo que no se ve en él queda marcado",
+            "status": "done"
+          },
+          {
+            "text": "Decir qué falta de lo que se guardó, a tiempo de recuperarlo",
+            "status": "done"
+          },
+          {
+            "text": "Ver que una afirmación está en duda, y por qué",
+            "status": "done"
+          }
+        ]
       },
       {
         "n": "03",
@@ -789,12 +841,12 @@
   var UI = {
     en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (m, d, n) { return m + ' milestones done · ' + d + ' of the ' + n + ' epics of version 0.1 done'; },
           updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
-          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Version 0.1 comes after them: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Epic 01 is done. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
+          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Version 0.1 comes after them: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Epic 01 is done and epic 02 is in progress. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
           built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
           foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
     es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', epicStates: { done: 'Hecha', 'in-progress': 'En curso', planned: 'Prevista' }, count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
           updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
-          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La épica 01 está terminada. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
+          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La épica 01 está terminada y la 02 está en curso. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
           built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
           foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
   };
