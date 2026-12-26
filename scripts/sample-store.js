@@ -90,7 +90,7 @@ export async function writeSampleStore(storeFolder) {
     const code = await runCli([...command, '--store', storeFolder], {
       // init names the project after the current directory.
       cwd: join(repository, 'fixtures', 'sample-app'),
-      env: { CONTEXTDOC_ACTOR_NAME: 'Sample Author', CONTEXTDOC_ACTOR_EMAIL: 'author@example.com' },
+      env: { CONTEXTDOC_ACTOR_NAME: 'Sample Author' },
       stdout: () => undefined,
       stderr: (text) => {
         stderr += text;

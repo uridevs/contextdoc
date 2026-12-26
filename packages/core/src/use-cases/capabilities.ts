@@ -1,12 +1,18 @@
 import { capabilityId, type Capability, type Claim } from '../model/schemas.js';
 import { parseDocument, serializeDocument } from '../model/serialize.js';
+import { problemsOfNewTexts } from '../model/texts.js';
 import { validateModel } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, type Store } from '../ports/store.js';
+import { holdsEmail } from './author.js';
 import { CommandError } from './command-error.js';
 
 export async function initStore(store: Store, input: { project: string }): Promise<void> {
   if ((await store.read('settings', SETTINGS_ID)) !== undefined) {
     throw new CommandError(`a ContextDoc store already exists here (${documentPath('settings', SETTINGS_ID)})`);
+  }
+  const problems = problemsOfNewTexts({ project: input.project });
+  if (problems.length > 0) {
+    throw new CommandError('the store was not created, because its project takes the name of the folder', problems);
   }
   await store.write('settings', SETTINGS_ID, serializeDocument('settings', { contextdoc: 1, project: input.project }));
 }
@@ -20,6 +26,15 @@ export async function addCapability(store: Store, input: NewCapability): Promise
   }
   const capability = checked.value;
   assertCapabilityId(capability.id);
+  // Only here, and not in the schema: a store that already has an e-mail or a text of several lines is still read.
+  const withEmail = capability.owners.flatMap((owner, index) =>
+    holdsEmail(owner) ? [`owners[${String(index)}]: must be a name or a team such as @acme/payments, and not an e-mail`] : [],
+  );
+  const { title, summary, owners, paths } = capability;
+  const problems = [...problemsOfNewTexts({ title, summary, owners, paths }), ...withEmail];
+  if (problems.length > 0) {
+    throw notValid(problems);
+  }
   await assertNoneLeftOut(store);
   if ((await store.read('capability', capability.id)) !== undefined) {
     throw new CommandError(

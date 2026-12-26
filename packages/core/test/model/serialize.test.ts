@@ -22,8 +22,8 @@ const capability = {
         { type: 'interview', ref: 'Pricing call', note: 'With sales' },
       ],
       anchors: [
-        { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:2', lang: 'typescript' },
-        { target: 'src/money.ts#percentOf', mode: 'body', fingerprint: 'sha256:1', lang: 'typescript' },
+        { target: 'src/pricing.ts#priceOrder', mode: 'body', fingerprint: 'sha256:2' },
+        { target: 'src/money.ts#percentOf', mode: 'body', fingerprint: 'sha256:1' },
       ],
       status: 'confirmed',
       text: longText,
@@ -75,11 +75,9 @@ claims:
       - target: src/pricing.ts#priceOrder
         mode: body
         fingerprint: sha256:2
-        lang: typescript
       - target: src/money.ts#percentOf
         mode: body
         fingerprint: sha256:1
-        lang: typescript
     sources:
       - type: ticket
         ref: SHOP-12
@@ -228,5 +226,12 @@ describe('parseDocument', () => {
     const read = parseDocument('settings', 'contextdoc: 1\nproject: a\nproject: b\n');
 
     expect(!read.ok && read.problems).toEqual([expect.stringMatching(/^line 3: .*unique/i)]);
+  });
+
+  it('refuses an alias that names nothing, with its line', () => {
+    expect(parseDocument('settings', 'contextdoc: 1\nproject: *other\n')).toEqual({
+      ok: false,
+      problems: ['line 2: Unresolved alias (the anchor must be set before the alias): other'],
+    });
   });
 });

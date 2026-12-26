@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CommandError,
@@ -43,12 +43,13 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
+        if (neverLeftOut.has(kind)) await refuseLinkToNoFolder(kind, folderOf(kind), codeOf(error));
         if (isMissing(error)) {
           return [];
         }
         throw error;
       }
-      if (kind === 'capability') refuseLeftOut(entries);
+      if (neverLeftOut.has(kind)) refuseLeftOut(kind, entries);
       const ids = entries
         .filter((entry) => entry.isFile() && entry.name.endsWith(extension))
         .map((entry) => entry.name.slice(0, -extension.length))
@@ -91,11 +92,36 @@ export function createDirectoryStore(root: string, files: Partial<FileOperations
   };
 }
 
-// A capability left out in silence takes its claims with it, and check would say that all is well.
-function refuseLeftOut(entries: readonly Dirent[]): void {
-  const { folder } = layout.capability;
+// A capability left out in silence takes its claims with it, and a change record the reason of a claim:
+// check would say that all is well.
+const neverLeftOut: ReadonlySet<StoreKind> = new Set<StoreKind>(['capability', 'change']);
+
+/**
+ * Refuses a link that does not lead to a folder, and says what to do. A folder that is not there is
+ * a new project: a link that leads nowhere looks the same when it is read, and is not.
+ */
+async function refuseLinkToNoFolder(kind: StoreKind, path: string, code: unknown): Promise<void> {
+  const { folder } = layout[kind];
+  try {
+    if (!(await lstat(path)).isSymbolicLink()) return;
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+  const refuse = (where: string, todo: string): never => {
+    throw new CommandError(`the store cannot be read: ${folder}/ is a symbolic link ${where}`, [
+      `${folder}: ${todo}, or put the folder itself in its place`,
+    ]);
+  };
+  if (code === 'ENOENT') refuse('that leads nowhere', 'put back the folder it leads to');
+  if (code === 'ELOOP') refuse('in a loop, so it leads nowhere', 'make it lead to the folder');
+  if (code === 'ENOTDIR') refuse('that does not lead to a folder', 'make it lead to the folder');
+}
+
+function refuseLeftOut(kind: StoreKind, entries: readonly Dirent[]): void {
+  const { folder } = layout[kind];
   const problems = entries.flatMap((entry) => {
-    const problem = whyLeftOut(entry);
+    const problem = whyLeftOut(kind, entry, entries);
     return problem === undefined ? [] : [`${folder}/${entry.name}: ${problem}`];
   });
   if (problems.length > 0) {
@@ -103,20 +129,46 @@ function refuseLeftOut(entries: readonly Dirent[]): void {
   }
 }
 
-/** Why something that looks like a capability is not read as one, or undefined when it is, or does not look like one. */
-function whyLeftOut(entry: Dirent): string | undefined {
-  const { extension } = layout.capability;
-  if (!/\.ya?ml$/i.test(entry.name)) return undefined;
+const yamlEnding = /\.ya?ml$/i;
+// Emacs makes `.#<name>` while a file has changes that are not saved, and macOS `._<name>` on some disks.
+// In capabilities/ nothing that starts with a dot counts: no id does, and other programs leave such files.
+const madeByOthers = (kind: StoreKind): RegExp => (kind === 'capability' ? /^\./ : /^\.[#_]/);
+
+/** The id that a file is meant to have, whatever its ending in YAML, or its endings. */
+function meantId(name: string): string {
+  return name.replace(/(\.ya?ml)+$/i, '');
+}
+
+/** Why something that looks like a document of a kind is not read as one, or undefined when it is, or does not look like one. */
+function whyLeftOut(kind: StoreKind, entry: Dirent, entries: readonly Dirent[]): string | undefined {
+  const { folder, extension } = layout[kind];
+  const { name } = entry;
+  if (!yamlEnding.test(name) || madeByOthers(kind).test(name)) return undefined;
   if (entry.isSymbolicLink()) return 'is a symbolic link; put the file itself in its place';
   if (!entry.isFile()) return 'is not a file';
-  if (!entry.name.endsWith(extension)) return `must end in ${extension}, in lower case`;
+  const wellEnded = name.endsWith(extension);
+  const id = wellEnded ? name.slice(0, -extension.length) : meantId(name);
   try {
-    assertStoreId('capability', entry.name.slice(0, -extension.length));
-    return undefined;
+    assertStoreId(kind, id);
   } catch (error) {
-    if (error instanceof InvalidStoreIdError) return error.message;
-    throw error;
+    if (!(error instanceof InvalidStoreIdError)) throw error;
+    const goodName =
+      kind === 'change'
+        ? 'if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml'
+        : 'if it is a capability, call it by its id, as in order-pricing.yaml';
+    return `${error.message}; ${goodName}; if not, take it out of ${folder}/`;
   }
+  if (wellEnded) return undefined;
+
+  // Two files for one name: to rename one could replace the good one with an old one.
+  const others = entries.map((other) => other.name).filter((other) => other !== name && yamlEnding.test(other) && meantId(other) === id);
+  if (others.length > 0) {
+    return `${sortIds(others).join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too; compare them and keep one`;
+  }
+  // The name of a change record is long and nobody chose it, so it is written whole.
+  return kind === 'change' || yamlEnding.test(name.replace(yamlEnding, ''))
+    ? `must be called ${id}${extension}`
+    : `must end in ${extension}, in lower case`;
 }
 
 function isStoreId(kind: StoreKind, id: string): boolean {
@@ -129,5 +181,9 @@ function isStoreId(kind: StoreKind, id: string): boolean {
 }
 
 function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+  return codeOf(error) === 'ENOENT';
+}
+
+function codeOf(error: unknown): unknown {
+  return error instanceof Error && 'code' in error ? error.code : undefined;
 }

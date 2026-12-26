@@ -1,8 +1,10 @@
-import { claimId, repositoryTarget, type Actor, type Anchor, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
+import { claimId, repositoryTarget, type Actor, type Anchor, type AnchorMode, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
-import type { AnchorPiece, Anchoring } from '../ports/anchoring.js';
+import { whyNotOneLine } from '../model/texts.js';
+import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
+import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
@@ -13,8 +15,10 @@ export interface LinkContext extends ClaimContext {
 
 export interface LinkClaimInput {
   claim: string;
-  /** Each one "<path>#<symbol>", with the path relative to the repository root. */
+  /** Each one "<path>#<symbol>", or "<path>" for a whole file, with the path relative to the repository root. */
   targets: readonly string[];
+  /** Only the signature of every target counts, and not the whole piece (ADR-0022). */
+  signature?: boolean;
   tests?: readonly TestToLink[];
   actor: Actor;
 }
@@ -29,7 +33,13 @@ export interface TestToLink {
 /** What a target stands for. It is told to the person and not stored: nothing would read it. */
 export interface Link {
   target: string;
+  /** Empty for a whole file. */
   pieces: readonly AnchorPiece[];
+}
+
+/** The same for code, with what counts of it and what a signature does not see. */
+export interface CodeLink extends Link, Partial<Pick<Extract<SignatureResolution, { ok: true }>, 'leavesOut' | 'returnsNotWritten'>> {
+  mode: AnchorMode;
 }
 
 /**
@@ -40,18 +50,22 @@ export interface Link {
 export async function linkClaim(
   context: LinkContext,
   input: LinkClaimInput,
-): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string; links: Link[]; tests: Link[] }> {
+): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string; links: CodeLink[]; tests: Link[] }> {
   assertClaimId(input.claim);
   const testsToLink = input.tests ?? [];
   if (input.targets.length === 0 && testsToLink.length === 0) {
     throw new CommandError('a link needs at least one target');
   }
+  if (input.signature === true && input.targets.length === 0) {
+    throw new CommandError('a signature needs at least one target in the code');
+  }
+  const author = authorToStore(input.actor);
   const { capability, claim } = await findClaim(context, input.claim);
   // A test cannot say why (ADR-0012).
   if (testsToLink.length > 0 && claim.kind !== 'rule' && claim.kind !== 'edge-case') {
     throw new CommandError(`${claim.id} is a ${claim.kind}: only a rule or an edge case can be tied to tests`);
   }
-  const code = await anchorsFor(context.anchoring, claim, input.targets);
+  const code = await anchorsFor(context.anchoring, claim, input.targets, input.signature === true);
   const tests = await testRefsFor(context.anchoring, claim, testsToLink);
   const problems = [...code.problems, ...tests.problems];
   if (problems.length > 0) {
@@ -66,7 +80,7 @@ export async function linkClaim(
     contextdoc: 1,
     id: changeId,
     origin: 'manual',
-    actor: input.actor,
+    actor: author,
     intent: `Link ${claim.id} of ${capability.id} to ${whatIsLinked(anchors, testRefs)} by hand.`,
     decisions: [],
     rules: [],
@@ -133,25 +147,44 @@ async function findClaim({ store }: LinkContext, id: string): Promise<{ capabili
 }
 
 /** What the targets of one kind gave: what to store, what to tell, and why some cannot be tied. */
-interface Found<T> {
+interface Found<T, L extends Link = Link> {
   made: T[];
-  links: Link[];
+  links: L[];
   problems: string[];
 }
 
-async function anchorsFor(anchoring: Anchoring, claim: Claim, targets: readonly string[]): Promise<Found<Anchor>> {
-  const found: Found<Anchor> = { made: [], links: [], problems: [] };
+const example = 'src/pricing.ts#priceOrder';
+const linkedTo: Readonly<Record<AnchorMode, string>> = { body: 'the whole piece', signature: 'its signature', file: 'the whole file' };
+
+async function anchorsFor(
+  anchoring: Anchoring,
+  claim: Claim,
+  targets: readonly string[],
+  signature: boolean,
+): Promise<Found<Anchor, CodeLink>> {
+  const found: Found<Anchor, CodeLink> = { made: [], links: [], problems: [] };
   for (const [index, target] of targets.entries()) {
-    const problem = problemOfTarget(target, '<path>#<symbol>, for example src/pricing.ts#priceOrder', targets.slice(0, index), claim.anchors);
+    const isFile = target !== '' && !target.includes('#');
+    const form = `<path>#<symbol>, for example ${example}, or only the <path> of a whole file`;
+    const linked = claim.anchors.find((anchor) => anchor.target === target);
+    let problem = problemOfNewTarget(target) ?? problemOfTarget(target, isFile || hasPathAndName(target) ? undefined : form, targets.slice(0, index));
+    // One mode for each target: whatever changes a signature also changes the whole piece.
+    if (linked !== undefined) problem ??= `${alreadyLinked(target)}, and what counts is ${linkedTo[linked.mode]}`;
+    if (isFile && signature) problem ??= `${target}: a whole file has no signature: name something in it, for example ${example}`;
     if (problem !== undefined) {
       found.problems.push(problem);
       continue;
     }
-    const [path, symbol] = splitTarget(target);
-    const resolved = await anchoring.resolve({ path, symbol });
+    const mode = isFile ? 'file' : signature ? 'signature' : 'body';
+    const resolved = await resolveAnchor(anchoring, target, mode);
     if (resolved.ok) {
-      found.made.push({ target, mode: 'body', fingerprint: resolved.fingerprint, lang: resolved.lang });
-      found.links.push({ target, pieces: resolved.pieces });
+      found.made.push({ target, mode, fingerprint: resolved.fingerprint });
+      found.links.push({
+        target,
+        mode,
+        pieces: 'pieces' in resolved ? resolved.pieces : [],
+        ...('leavesOut' in resolved ? { leavesOut: resolved.leavesOut, returnsNotWritten: resolved.returnsNotWritten } : {}),
+      });
     } else {
       found.problems.push(resolved.problem);
     }
@@ -159,12 +192,36 @@ async function anchorsFor(anchoring: Anchoring, claim: Claim, targets: readonly 
   return found;
 }
 
+/** Reads the part of the code that counts for a target of that mode, under the rules of a stored value when they are given. */
+export function resolveAnchor(
+  anchoring: Anchoring,
+  target: string,
+  mode: AnchorMode,
+  rules?: string,
+): Promise<AnchorResolution | SignatureResolution | FileResolution> {
+  const [path, symbol] = splitTarget(target);
+  switch (mode) {
+    case 'body':
+      return anchoring.resolve({ path, symbol }, rules);
+    case 'signature':
+      return anchoring.resolveSignature({ path, symbol }, rules);
+    case 'file':
+      return anchoring.resolveFile(path, rules);
+  }
+}
+
 async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly TestToLink[]): Promise<Found<TestRef>> {
   const found: Found<TestRef> = { made: [], links: [], problems: [] };
   const targets = tests.map(({ target }) => target);
   for (const [index, { target, strength }] of tests.entries()) {
     const form = '<path>#<title of the test>, for example test/pricing.test.ts#rounds half a cent up';
-    const problem = problemOfTarget(target, form, targets.slice(0, index), claim.tests ?? []);
+    const isLinked = claim.tests?.some((test) => test.target === target) === true;
+    const unseen = problemOfNewTarget(target);
+    const inTitle = whyNotOneLine(splitTarget(target)[1]) !== undefined;
+    const problem =
+      (unseen !== undefined && inTitle ? `${unseen}: a test with such a title cannot be tied by its title` : unseen) ??
+      problemOfTarget(target, hasPathAndName(target) ? undefined : form, targets.slice(0, index)) ??
+      (isLinked ? alreadyLinked(target) : undefined);
     if (problem !== undefined) {
       found.problems.push(problem);
       continue;
@@ -175,8 +232,9 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
       found.problems.push(resolved.problem);
     } else if (resolved.stoppedBy !== undefined && strength !== 'none') {
       const { word, line } = resolved.stoppedBy;
+      const why = word === undefined ? 'it has no code to run' : `of the "${word}"`;
       found.problems.push(
-        `${target}: does not run, because of the "${word}" in line ${String(line)}, so it proves nothing: it can only be tied with strength none`,
+        `${target}: does not run, because ${why} in line ${String(line)}, so it proves nothing: it can only be tied with strength none`,
       );
     } else {
       found.made.push({ target, fingerprint: resolved.fingerprint, strength, strengthSource: 'person' });
@@ -186,20 +244,27 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
   return found;
 }
 
-/** Why a target is refused before it is looked for. */
-function problemOfTarget(
-  target: string,
-  form: string,
-  before: readonly string[],
-  linked: readonly { target: string }[],
-): string | undefined {
-  const [path, name] = splitTarget(target);
-  if (path === '' || name === '') return `${target}: must be ${form}`;
+/** Only for a target that is going to be stored: one that already is, or the file asked for in show, is read as it is. */
+function problemOfNewTarget(target: string): string | undefined {
+  const why = whyNotOneLine(target);
+  return why === undefined ? undefined : `${target}: ${why}`;
+}
+
+/** Why a target is refused before it is looked for. The form is the one it should have, when it does not. */
+export function problemOfTarget(target: string, form: string | undefined, before: readonly string[]): string | undefined {
+  if (form !== undefined) return `${target}: must be ${form}`;
   const checked = repositoryTarget.safeParse(target);
   if (!checked.success) return `${target}: ${checked.error.issues.map((issue) => issue.message).join('; ')}`;
-  if (before.includes(target)) return `${target}: is given twice`;
-  // Linking again would take a new fingerprint, and hide that the code changed under the claim.
-  return linked.some((one) => one.target === target) ? `${target}: the claim is already linked to it` : undefined;
+  return before.includes(target) ? `${target}: is given twice` : undefined;
+}
+
+/** Linking again would take a new fingerprint, and hide that the code changed under the claim. */
+function alreadyLinked(target: string): string {
+  return `${target}: the claim is already linked to it`;
+}
+
+function hasPathAndName(target: string): boolean {
+  return splitTarget(target).every((part) => part !== '');
 }
 
 /** The path and the name. A name can have a # too: the title of a test, or a private method. */

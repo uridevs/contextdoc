@@ -46,8 +46,31 @@ const anchoring: Anchoring = {
     asked.push(target);
     return Promise.resolve(
       code.has(target)
-        ? { ok: true, fingerprint: `v1:${symbol}`, lang: 'typescript', pieces: piecesOf(symbol) }
+        ? { ok: true, fingerprint: `v1:${symbol}`, pieces: piecesOf(symbol) }
         : { ok: false, problem: `${path} has nothing named ${symbol}` },
+    );
+  },
+  resolveSignature({ path, symbol }) {
+    const target = `${path}#${symbol}`;
+    asked.push(`the signature of ${target}`);
+    return Promise.resolve(
+      code.has(target)
+        ? {
+            ok: true,
+            fingerprint: `v1:signature of ${symbol}`,
+            pieces: piecesOf(symbol),
+            leavesOut: symbol !== 'BULK_QUANTITY',
+            returnsNotWritten: symbol === 'Cart.#total' ? [3] : [],
+          }
+        : { ok: false, problem: `${path} has nothing named ${symbol}` },
+    );
+  },
+  resolveFile(path) {
+    asked.push(path);
+    return Promise.resolve(
+      path === 'src/pricing.ts'
+        ? { ok: true, fingerprint: 'v1:all of it' }
+        : { ok: false, problem: `there is no file ${path}` },
     );
   },
   resolveTest({ path, title }) {
@@ -55,6 +78,9 @@ const anchoring: Anchoring = {
     const pieces = [{ kind: 'test', line: 7 }];
     if (title === 'is slow') {
       return Promise.resolve({ ok: true, fingerprint: 'v1:slow', pieces, stoppedBy: { word: 'skip', line: 7 } });
+    }
+    if (title === 'is empty') {
+      return Promise.resolve({ ok: true, fingerprint: 'v1:empty', pieces, stoppedBy: { line: 7 } });
     }
     return Promise.resolve(
       title.startsWith('takes')
@@ -69,7 +95,6 @@ const anchorOf = (path: string, symbol: string): object => ({
   target: `${path}#${symbol}`,
   mode: 'body',
   fingerprint: `v1:${symbol}`,
-  lang: 'typescript',
 });
 
 const at = (time: string): { store: Store; ids: IdSource; anchoring: Anchoring; clock: { now: () => Date } } => ({
@@ -107,10 +132,10 @@ async function everything(): Promise<string[]> {
 }
 
 /** The error of a link that must leave the store exactly as it was. */
-async function refusal(claim: string, targets: string[], tests: TestToLink[] = []): Promise<CommandError> {
+async function refusal(claim: string, targets: string[], tests: TestToLink[] = [], signature = false): Promise<CommandError> {
   const before = await everything();
   try {
-    await linkClaim(at('2026-12-18T09:30:00Z'), { claim, targets, tests, actor: pedro });
+    await linkClaim(at('2026-12-18T09:30:00Z'), { claim, targets, tests, signature, actor: pedro });
   } catch (error) {
     expect(await everything()).toEqual(before);
     if (error instanceof CommandError) return error;
@@ -175,8 +200,8 @@ describe('linkClaim', () => {
     });
 
     expect(links).toEqual([
-      { target: 'src/pricing.ts#priceOrder', pieces: [{ kind: 'function', line: 10 }] },
-      { target: 'src/pricing.ts#BULK_QUANTITY', pieces: [{ kind: 'function', line: 13 }] },
+      { target: 'src/pricing.ts#priceOrder', mode: 'body', pieces: [{ kind: 'function', line: 10 }] },
+      { target: 'src/pricing.ts#BULK_QUANTITY', mode: 'body', pieces: [{ kind: 'function', line: 13 }] },
     ]);
     expect((await everything()).join('\n')).not.toMatch(/pieces|kind: function/);
   });
@@ -219,6 +244,43 @@ describe('linkClaim', () => {
       actor: pedro,
     });
     expect(asked).toEqual(['src/cart.ts#Cart.#total']);
+  });
+});
+
+describe('linkClaim with a part of the code', () => {
+  it('ties every target of the command to its signature, and gives back what it does not see', async () => {
+    const targets = ['src/pricing.ts#priceOrder', 'src/pricing.ts#BULK_QUANTITY', 'src/cart.ts#Cart.#total'];
+    const { changeRecord, links } = await linkClaim(at('2026-12-18T09:30:00Z'), { claim: 'clm-00000002', targets, signature: true, actor: pedro });
+
+    expect(asked).toEqual(targets.map((target) => `the signature of ${target}`));
+    const anchors = targets.map((target) => ({
+      target,
+      mode: 'signature',
+      fingerprint: `v1:signature of ${target.slice(target.indexOf('#') + 1)}`,
+    }));
+    expect((await readCapability(store, 'order-pricing')).claims[0]?.anchors).toEqual(anchors);
+    expect(changeRecord.delta).toEqual([{ op: 'link', claim: 'clm-00000002', anchors, recordedAt: '2026-12-18T09:30:00Z' }]);
+    expect(links.map(({ mode, leavesOut, returnsNotWritten }) => ({ mode, leavesOut, returnsNotWritten }))).toEqual([
+      { mode: 'signature', leavesOut: true, returnsNotWritten: [] },
+      { mode: 'signature', leavesOut: false, returnsNotWritten: [] },
+      { mode: 'signature', leavesOut: true, returnsNotWritten: [3] },
+    ]);
+    expect((await everything()).join('\n')).not.toMatch(/leavesOut|returnsNotWritten/);
+    expect(await lintStore(store)).toEqual([]);
+  });
+
+  it('ties a path without a name to the whole file, beside a piece of it', async () => {
+    const { links } = await linkClaim(at('2026-12-18T09:30:00Z'), {
+      claim: 'clm-00000002',
+      targets: ['src/pricing.ts', 'src/pricing.ts#priceOrder'],
+      actor: pedro,
+    });
+    expect((await readCapability(store, 'order-pricing')).claims[0]?.anchors).toEqual([
+      { target: 'src/pricing.ts', mode: 'file', fingerprint: 'v1:all of it' },
+      anchorOf('src/pricing.ts', 'priceOrder'),
+    ]);
+    expect(links[0]).toEqual({ target: 'src/pricing.ts', mode: 'file', pieces: [] });
+    expect(await lintStore(store)).toEqual([]);
   });
 });
 
@@ -292,6 +354,13 @@ describe('linkClaim with tests', () => {
     expect((await readCapability(store, 'order-pricing')).claims.at(-1)?.tests).toHaveLength(1);
   });
 
+  it('refuses a test that has nothing to run, which no word says', async () => {
+    const error = await refusal('clm-00000002', [], [{ target: 'test/pricing.test.ts#is empty', strength: 'asserts-real' }]);
+    expect(error.problems).toEqual([
+      'test/pricing.test.ts#is empty: does not run, because it has no code to run in line 7, so it proves nothing: it can only be tied with strength none',
+    ]);
+  });
+
   it.each(['runs-only', 'asserts-with-fakes', 'asserts-real'] as const)(
     'refuses a test that does not run with strength %s, and writes nothing',
     async (strength) => {
@@ -359,11 +428,11 @@ describe('linkClaim refuses, and writes nothing', () => {
     ]);
   });
 
-  it.each(['src/pricing.ts', 'src/pricing.ts#', '#priceOrder'])(
-    'a target that is not a path and a symbol: %s',
+  it.each(['src/pricing.ts#', '#priceOrder', '#', ''])(
+    'a target that is not a path, or a path and a symbol: %s',
     async (target) => {
       const error = await refusal('clm-00000002', [target]);
-      expect(error.problems).toEqual([`${target}: must be <path>#<symbol>, for example src/pricing.ts#priceOrder`]);
+      expect(error.problems).toEqual([`${target}: must be <path>#<symbol>, for example src/pricing.ts#priceOrder, or only the <path> of a whole file`]);
       expect(asked).toEqual([]);
     },
   );
@@ -377,6 +446,34 @@ describe('linkClaim refuses, and writes nothing', () => {
     },
   );
 
+  it.each([
+    ['the whole piece', 'src/pricing.ts#priceOrder', false],
+    ['its signature', 'src/pricing.ts#priceOrder', true],
+    ['the whole file', 'src/pricing.ts', false],
+  ])('a target the claim is already linked to, with either mode, saying that what counts is %s', async (counts, target, signature) => {
+    const context = at('2026-12-18T09:30:00Z');
+    await linkClaim(context, { claim: 'clm-00000002', targets: [target], signature, actor: pedro });
+    for (const again of target.includes('#') ? [true, false] : [false]) {
+      const error = await refusal('clm-00000002', [target], [], again);
+      expect(error.problems).toEqual([`${target}: the claim is already linked to it, and what counts is ${counts}`]);
+    }
+  });
+
+  it('the signature of a whole file, before looking for it, and does not tie the others', async () => {
+    const error = await refusal('clm-00000002', ['src/pricing.ts#priceOrder', 'src/pricing.ts'], [], true);
+    expect(error.problems).toEqual(['src/pricing.ts: a whole file has no signature: name something in it, for example src/pricing.ts#priceOrder']);
+    expect(asked).not.toContain('src/pricing.ts');
+  });
+
+  it('a signature when no code is given', async () => {
+    const error = await refusal('clm-00000002', [], [{ target: takes10, strength: 'none' }], true);
+    expect(error.message).toBe('a signature needs at least one target in the code');
+  });
+
+  it('a file that is not there', async () => {
+    expect((await refusal('clm-00000002', ['src/gone.ts'])).problems).toEqual(['there is no file src/gone.ts']);
+  });
+
   it('a target the claim is already linked to, so its fingerprint is not replaced unnoticed', async () => {
     await linkClaim(at('2026-12-18T09:30:00Z'), {
       claim: 'clm-00000002',
@@ -384,7 +481,7 @@ describe('linkClaim refuses, and writes nothing', () => {
       actor: pedro,
     });
     const error = await refusal('clm-00000002', ['src/pricing.ts#BULK_QUANTITY', 'src/pricing.ts#priceOrder']);
-    expect(error.problems).toEqual(['src/pricing.ts#priceOrder: the claim is already linked to it']);
+    expect(error.problems).toEqual(['src/pricing.ts#priceOrder: the claim is already linked to it, and what counts is the whole piece']);
   });
 
   it('a target given twice', async () => {

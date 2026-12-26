@@ -108,7 +108,8 @@ describe('directory store', () => {
       'a file with a name that is not an id',
       'bad..name.yaml',
       (path) => writeFile(path, 'x\n'),
-      'invalid capability id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name',
+      'invalid capability id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name' +
+        '; if it is a capability, call it by its id, as in order-pricing.yaml; if not, take it out of capabilities/',
     ],
   ])('names what looks like a capability and is not read, and lists none: %s', async (_kind, name, make, problem) => {
     const store = createDirectoryStore(root);
@@ -118,6 +119,19 @@ describe('directory store', () => {
     const refused = expect(store.list('capability')).rejects;
     await refused.toBeInstanceOf(CommandError);
     await refused.toMatchObject({ message: leftOut, problems: [`capabilities/${name}: ${problem}`] });
+  });
+
+  it.each<[string, string, (path: string) => Promise<unknown>]>([
+    ['the lock of Emacs, a symbolic link that leads nowhere', '.#order-pricing.yaml', (path) => symlink('ada@host.1234:1', path, 'file')],
+    ['the file macOS leaves beside another', '._order-pricing.yaml', (path) => writeFile(path, 'x\n')],
+    ['the settings of another program', '.prettierrc.yml', (path) => writeFile(path, 'x\n')],
+    ['a folder', '.drafts.yaml', (path) => mkdir(path)],
+  ])('ignores what starts with a dot, which no id does: %s', async (_kind, name, make) => {
+    const store = createDirectoryStore(root);
+    await store.write('capability', 'order-pricing', 'x\n');
+    await make(join(root, 'capabilities', name));
+
+    expect(await store.list('capability')).toEqual(['order-pricing']);
   });
 
   it('names all of them, sorted', async () => {
@@ -132,5 +146,136 @@ describe('directory store', () => {
         'capabilities/c.yml: must end in .yaml, in lower case',
       ],
     });
+  });
+
+  const recordsLeftOut = 'the store cannot be read: part of changes/ would be left out';
+  const record = '2026-12-17-chg-0000000a';
+
+  it.each<[string, string, (path: string) => Promise<unknown>, string]>([
+    ['a file ending in .yml', `${record}.yml`, (path) => writeFile(path, 'x\n'), `must be called ${record}.yaml`],
+    ['a file ending in .YAML', `${record}.YAML`, (path) => writeFile(path, 'x\n'), `must be called ${record}.yaml`],
+    ['a folder', `${record}.yaml`, (path) => mkdir(path), 'is not a file'],
+    [
+      'a symbolic link',
+      `${record}.yaml`,
+      async (path) => {
+        await writeFile(join(root, 'record.yaml'), 'x\n');
+        await symlink(join(root, 'record.yaml'), path, 'file');
+      },
+      'is a symbolic link; put the file itself in its place',
+    ],
+    [
+      'a file with a name that is not an id',
+      'bad..name.yaml',
+      (path) => writeFile(path, 'x\n'),
+      'invalid change id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name' +
+        '; if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml; if not, take it out of changes/',
+    ],
+  ])('names what looks like a change record and is not read, and lists none: %s', async (_kind, name, make, problem) => {
+    const store = createDirectoryStore(root);
+    await store.write('change', '2026-12-17-chg-0000000b', 'x\n');
+    await make(join(root, 'changes', name));
+
+    const refused = expect(store.list('change')).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({ message: recordsLeftOut, problems: [`changes/${name}: ${problem}`] });
+  });
+
+  it.each([
+    ['capability', 'capabilities'],
+    ['change', 'changes'],
+  ] as const)('tells a folder that is a link to nowhere from one that is not there yet: %s', async (kind, folder) => {
+    const store = createDirectoryStore(root);
+    expect(await store.list(kind)).toEqual([]);
+    await symlink(join(root, 'gone'), join(root, folder), 'junction');
+
+    const refused = expect(store.list(kind)).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`,
+      problems: [`${folder}: put back the folder it leads to, or put the folder itself in its place`],
+    });
+  });
+
+  const folders = [
+    ['capability', 'capabilities', 'order-pricing'],
+    ['change', 'changes', record],
+  ] as const;
+
+  it.each(folders)('never says to rename a file over the one with the good name: %s', async (kind, folder, id) => {
+    const store = createDirectoryStore(root);
+    await store.write(kind, id, 'good\n');
+    await writeFile(join(root, folder, `${id}.yml`), 'old\n');
+
+    await expect(store.list(kind)).rejects.toMatchObject({
+      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; compare them and keep one`],
+    });
+  });
+
+  it.each(folders)('never says to give one name to two files: %s', async (kind, folder, id) => {
+    await mkdir(join(root, folder));
+    await writeFile(join(root, folder, `${id}.yml`), 'one\n');
+    await writeFile(join(root, folder, `${id}.yaml.yml`), 'other\n');
+
+    await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject({
+      problems: [
+        `${folder}/${id}.yaml.yml: ${id}.yml is there too; compare them and keep one`,
+        `${folder}/${id}.yml: ${id}.yaml.yml is there too; compare them and keep one`,
+      ],
+    });
+  });
+
+  it.each(folders)('says the good name of a file with two endings: %s', async (kind, folder, id) => {
+    await mkdir(join(root, folder));
+    await writeFile(join(root, folder, `${id}.yaml.yml`), 'x\n');
+
+    await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject({
+      problems: [`${folder}/${id}.yaml.yml: must be called ${id}.yaml`],
+    });
+  });
+
+  it.each(folders)('leaves aside what Emacs and macOS put beside a file: %s', async (kind, folder, id) => {
+    const store = createDirectoryStore(root);
+    await store.write(kind, id, 'x\n');
+    await symlink('ada@host.1234:1700000000', join(root, folder, `.#${id}.yaml`), 'file');
+    await writeFile(join(root, folder, `._${id}.yaml`), 'x\n');
+    await writeFile(join(root, folder, `._${id}.yml`), 'x\n');
+
+    expect(await store.list(kind)).toEqual([id]);
+  });
+
+  it.each(folders)('says what to do with a folder that is a link in a loop: %s', async (kind, folder) => {
+    const refusal = {
+      message: `the store cannot be read: ${folder}/ is a symbolic link in a loop, so it leads nowhere`,
+      problems: [`${folder}: make it lead to the folder, or put the folder itself in its place`],
+    };
+    await symlink(join(root, folder), join(root, folder), 'junction');
+    const itself = expect(createDirectoryStore(root).list(kind)).rejects;
+    await itself.toBeInstanceOf(CommandError);
+    await itself.toMatchObject(refusal);
+
+    await rm(join(root, folder));
+    await symlink(join(root, 'other'), join(root, folder), 'junction');
+    await symlink(join(root, folder), join(root, 'other'), 'junction');
+    await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject(refusal);
+  });
+
+  it.each(folders)('says what to do with a folder that is a link to a file: %s', async (kind, folder) => {
+    await writeFile(join(root, 'file'), 'x\n');
+    await symlink(join(root, 'file'), join(root, folder), 'file');
+    const link = expect(createDirectoryStore(root).list(kind)).rejects;
+    await link.toBeInstanceOf(CommandError);
+    await link.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that does not lead to a folder`,
+      problems: [`${folder}: make it lead to the folder, or put the folder itself in its place`],
+    });
+  });
+
+  it('lists a folder that is a link to another folder', async () => {
+    await mkdir(join(root, 'elsewhere'));
+    await writeFile(join(root, 'elsewhere', 'order-pricing.yaml'), 'x\n');
+    await symlink(join(root, 'elsewhere'), join(root, 'capabilities'), 'junction');
+
+    expect(await createDirectoryStore(root).list('capability')).toEqual(['order-pricing']);
   });
 });

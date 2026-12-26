@@ -1,0 +1,42 @@
+contextdoc: 1
+id: order-pricing
+title: Order price
+summary: How the price of a book order is computed.
+owners:
+  - marta@example.com
+paths:
+  - src/pricing.ts
+claims:
+  - id: clm-00000002
+    kind: rule
+    audience: both
+    text: Five or more copies of one title get 10% off that title.
+    status: inferred
+    anchors: []
+    sources:
+      - type: ticket
+        ref: SHOP-12
+    provenance:
+      recordedBy:
+        type: human
+        name: Pedro Example
+        email: pedro@example.com
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-00000001
+      atCommit: 0123456789abcdef0123456789abcdef01234567
+  - id: clm-00000004
+    kind: rule
+    audience: both
+    text: The tax is applied after the discount.
+    status: inferred
+    anchors: []
+    sources:
+      - type: ticket
+        ref: SHOP-12
+    provenance:
+      recordedBy:
+        type: human
+        name: juan@example.com
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-00000003
+      atCommit: 0123456789abcdef0123456789abcdef01234567

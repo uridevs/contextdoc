@@ -4,7 +4,6 @@ origin: manual
 actor:
   type: human
   name: Sample Author
-  email: author@example.com
 intent: Add a rule to order-pricing by hand.
 decisions: []
 rules: []
@@ -27,7 +26,6 @@ delta:
         recordedBy:
           type: human
           name: Sample Author
-          email: author@example.com
         recordedAt: 2026-12-17T10:00:00Z
         changeId: chg-00000003
         atCommit: 54dea85c22836bd0642b708d7e4460210794e63e

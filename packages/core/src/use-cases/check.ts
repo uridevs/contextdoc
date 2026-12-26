@@ -1,9 +1,9 @@
-import type { Anchor, TestRef } from '../model/schemas.js';
-import type { AnchorResolution, Anchoring, TestResolution } from '../ports/anchoring.js';
+import type { Anchor, AnchorMode, TestRef } from '../model/schemas.js';
+import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
-import { splitTarget } from './link.js';
+import { resolveAnchor, splitTarget } from './link.js';
 
 export interface CheckContext {
   store: Store;
@@ -27,12 +27,16 @@ export interface ClaimToReview {
 /**
  * Compares the stored fingerprint of every anchor and every test with the code as it is now
  * (ADR-0008). It only informs: no claim and no file changes, and no test is run. What is not found
- * or cannot be read is a reason to review its claim, and the rest are checked all the same.
+ * or cannot be read is a reason to review its claim, and so is a value that this version cannot
+ * compare, because it does not have its rules. The rest are checked all the same.
  */
 export async function checkClaims({ store, anchoring }: CheckContext): Promise<{ checked: number; toReview: ClaimToReview[] }> {
   let checked = 0;
   const toReview: ClaimToReview[] = [];
-  for (const id of await store.list('capability')) {
+  const listed = await store.list('capability');
+  // Only to refuse a store with a change record that would be left out: nothing is said to be well when part was not read.
+  await store.list('change');
+  for (const id of listed) {
     const capability = await readListedCapability(store, id);
     for (const claim of capability.claims) {
       const testRefs = claim.tests ?? [];
@@ -43,10 +47,10 @@ export async function checkClaims({ store, anchoring }: CheckContext): Promise<{
         const problem = await problemOf(anchoring, anchor);
         if (problem !== undefined) code.push({ target: anchor.target, problem });
       }
-      const codeIsTheSame = claim.anchors.length > 0 && code.length === 0;
+      const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
       const tests: Reason[] = [];
       for (const test of testRefs) {
-        const problem = await problemOfTest(anchoring, test, codeIsTheSame);
+        const problem = await problemOfTest(anchoring, test, same);
         if (problem !== undefined) tests.push({ target: test.target, problem });
       }
       if (code.length > 0 || tests.length > 0) {
@@ -57,25 +61,38 @@ export async function checkClaims({ store, anchoring }: CheckContext): Promise<{
   return { checked, toReview };
 }
 
-/** Why the code of an anchor has to be looked at, or undefined when it is as it was linked. */
-async function problemOf(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<string | undefined> {
-  // The schema has more modes than link writes. Their fingerprints are not of the body.
-  if (mode !== 'body') return `cannot be checked: its mode is ${mode}, and only body can be compared`;
-  const [path, symbol] = splitTarget(target);
-  if (symbol === '') return 'cannot be checked: it names no symbol';
-  return problemWith(anchoring.resolve({ path, symbol }), fingerprint, 'has changed since it was linked');
+const changedIn: Readonly<Record<AnchorMode, string>> = {
+  body: 'has changed since it was linked (the whole piece counts)',
+  signature: 'its signature has changed since it was linked',
+  file: 'something in the file has changed since it was linked',
+};
+
+/** Why the code of an anchor has to be looked at, or undefined when what counts of it is as it was linked. */
+function problemOf(anchoring: Anchoring, { target, mode, fingerprint }: Anchor): Promise<string | undefined> {
+  return problemWith(resolveAnchor(anchoring, target, mode, rulesOf(fingerprint)), fingerprint, changedIn[mode]);
+}
+
+/** What is known not to have changed when no anchor did: behind a signature, the code can be another. */
+function whatIsTheSame(anchors: readonly Anchor[]): string | undefined {
+  if (anchors.length === 0) return undefined;
+  return anchors.some(({ mode }) => mode === 'signature') ? 'the signature of the code' : 'the code';
 }
 
 /** The same for a test. One value covers its file without the other tests, so it cannot tell what changed in it (ADR-0021). */
-async function problemOfTest(anchoring: Anchoring, { target, fingerprint }: TestRef, codeIsTheSame: boolean): Promise<string | undefined> {
+async function problemOfTest(anchoring: Anchoring, { target, fingerprint }: TestRef, same: string | undefined): Promise<string | undefined> {
   const [path, title] = splitTarget(target);
   if (title === '') return 'cannot be checked: it names no test';
   const changed = 'the test, or something around it in its file, has changed since it was linked';
-  return problemWith(anchoring.resolveTest({ path, title }), fingerprint, codeIsTheSame ? `${changed}, and not the code` : changed);
+  return problemWith(anchoring.resolveTest({ path, title }, rulesOf(fingerprint)), fingerprint, same === undefined ? changed : `${changed}, and not ${same}`);
+}
+
+/** The rules that a value was made with, which are written before it. What they are, only who reads the code knows (ADR-0023). */
+function rulesOf(fingerprint: string): string {
+  return fingerprint.slice(0, Math.max(0, fingerprint.indexOf(':')));
 }
 
 async function problemWith(
-  resolving: Promise<AnchorResolution | TestResolution>,
+  resolving: Promise<{ ok: true; fingerprint: string } | { ok: false; problem: string }>,
   fingerprint: string,
   changed: string,
 ): Promise<string | undefined> {
