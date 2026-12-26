@@ -18,7 +18,7 @@ export const ownTerminal: Terminal = {
 
 /**
  * What was typed before the question was on the screen must not answer it, and neither must an Enter that sends it. So, in this
- * order (security-09): all is written; the terminal stops keeping lines; what had come is thrown away; and only then the
+ * order: all is written; the terminal stops keeping lines; what had come is thrown away; and only then the
  * question is written and read, without going back to lines in between. That starts after the text and not before
  * it, because from then on Ctrl-C is one more key, and a long text could not be stopped.
  */
@@ -79,7 +79,8 @@ function stoppedWhileThrowingAway(input: NodeJS.ReadStream): Promise<boolean> {
       input.off('data', read);
       resolve(stopped);
     };
-    const timer = setTimeout(end, settling, false);
+    // Without a turn during that time, what had come is still to be read when the timer ends it. Node reads it before the immediate.
+    const timer = setTimeout(() => setImmediate(end, false), settling);
     input.on('data', read);
   });
 }

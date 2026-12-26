@@ -3,10 +3,11 @@ import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from 'no
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-// How the answer is read (security-09, section 3), with the real program in a real terminal, which python3 opens: Node
+// How the answer is read (ADR-0024, "How a person answers"), with the real program in a real terminal, which python3 opens: Node
 // cannot, and it needs no dependency. Everything else of the command is in confirm.test.ts.
 // The tests run before the build, so the program is bundled here from its sources.
 
@@ -20,6 +21,7 @@ const repository = join(import.meta.dirname, '..', '..', '..');
 const app = 'fixtures/sample-app';
 const bulk = 'clm-00000002';
 const prompt = 'Only y or yes confirms it: ';
+const noTurn = pathToFileURL(join(import.meta.dirname, 'no-turn.mjs')).href;
 let folder: string;
 let workspace: string;
 let count = 0;
@@ -41,7 +43,7 @@ beforeAll(async () => {
   const compiler = createRequire(join(repository, 'packages', 'anchors', 'package.json')).resolve('typescript/package.json');
   await mkdir(join(folder, 'program', 'node_modules'));
   await symlink(dirname(compiler), join(folder, 'program', 'node_modules', 'typescript'), 'dir');
-}, 60_000);
+}, 120_000);
 
 afterAll(async () => {
   if (noTerminal === undefined) await rm(folder, { recursive: true, force: true });
@@ -71,13 +73,26 @@ function env(): Record<string, string | undefined> {
 
 interface Opened {
   /** Waits until the text is on the screen, so that nothing is proved by a command that never got there. */
-  seen: (text: string) => Promise<void>;
+  seen: (text: string, times?: number) => Promise<void>;
   type: (keys: string) => void;
   ended: Promise<{ code: number; asItWas: boolean; screen: string }>;
 }
 
-function open({ columns = 80, input = 'terminal', output = 'terminal' } = {}): Opened {
-  const child = spawn('python3', [join(import.meta.dirname, 'terminal.py'), String(columns), input, output, process.execPath, join(folder, 'program', 'bin.mjs'), 'confirm', bulk], { cwd: workspace, env: env() });
+interface Options {
+  columns?: number;
+  input?: string;
+  output?: string;
+  typedBefore?: string;
+  /** A module that Node loads before the program. */
+  load?: string | undefined;
+  /** What a shell does with the command, which is "$@". */
+  through?: string;
+}
+
+function open({ columns = 80, input = 'terminal', output = 'terminal', typedBefore = '', load, through }: Options = {}): Opened {
+  const command = [process.execPath, ...(load === undefined ? [] : ['--import', load]), join(folder, 'program', 'bin.mjs'), 'confirm', bulk];
+  const args = [String(columns), input, output, ...(through === undefined ? [] : ['bash', '-c', through, 'bash']), ...command];
+  const child = spawn('python3', [join(import.meta.dirname, 'terminal.py'), ...args], { cwd: workspace, env: { ...env(), TYPED_BEFORE: typedBefore } });
   let [screen, said] = ['', ''];
   let look = (): void => undefined;
   child.stdout.on('data', (data: Buffer) => {
@@ -95,17 +110,18 @@ function open({ columns = 80, input = 'terminal', output = 'terminal' } = {}): O
       }
     });
   });
+  const has = (text: string, times: number): boolean => screen.split(text).length > times;
   return {
-    seen: (text) =>
+    seen: (text, times = 1) =>
       Promise.race([
         new Promise<void>((resolve) => {
           look = () => {
-            if (screen.includes(text)) resolve();
+            if (has(text, times)) resolve();
           };
           look();
         }),
         ended.then((result) => {
-          if (!result.screen.includes(text)) throw new Error(`it ended without showing ${text}: ${JSON.stringify(result)}`);
+          if (!has(text, times)) throw new Error(`it ended without showing ${text}: ${JSON.stringify(result)}`);
         }),
       ]),
     type: (keys) => child.stdin.write(keys),
@@ -121,7 +137,8 @@ async function stored(): Promise<[string, string][]> {
 const isConfirmed = async (): Promise<boolean> =>
   (await readFile(join(workspace, '.contextdoc', 'capabilities', 'order-pricing.yaml'), 'utf8')).includes('status: confirmed');
 
-describe('the answer in a real terminal', () => {
+// Each one waits for what is on the screen, so the limit is only for a program that hangs, also in a very busy computer.
+describe('the answer in a real terminal', { timeout: 120_000 }, () => {
   it.each(['y\r', 'yes\r'])('confirms the claim, and leaves the terminal as it was: %j', async (keys) => {
     const terminal = open();
     await terminal.seen(prompt);
@@ -151,23 +168,29 @@ describe('the answer in a real terminal', () => {
     expect(await stored()).toEqual(before);
   });
 
+  // Typed before the program starts, so that nobody has to be in time.
   it.each([
-    ['y and Enter', 'y\r'],
-    ['y with no Enter', 'y'],
-  ])('does not count what was typed before the question: %s', async (_, early) => {
+    ['y and Enter', 'y\r', undefined],
+    ['y with no Enter', 'y', undefined],
+    ['y and Enter, and the process gets no turn', 'y\r', noTurn],
+    ['y with no Enter, and the process gets no turn', 'y', noTurn],
+  ])('does not count what was typed before the question: %s', async (_, typedBefore, load) => {
     const before = await stored();
-    const first = open();
-    first.type(early);
-    await first.seen(prompt);
-    first.type('\r');
-    expect((await first.ended).code).toBe(1);
+    const terminal = open({ typedBefore, load });
+    await terminal.seen(prompt);
+    terminal.type('\r');
+    expect((await terminal.ended).code).toBe(1);
     expect(await stored()).toEqual(before);
+  });
 
-    const second = open();
-    second.type(early);
-    await second.seen(prompt);
-    second.type('y\r');
-    expect((await second.ended).code).toBe(0);
+  it.each([
+    ['', undefined],
+    [', and the process gets no turn', noTurn],
+  ])('counts what is typed after the question, also when something was typed before%s', async (_, load) => {
+    const terminal = open({ typedBefore: 'y', load });
+    await terminal.seen(prompt);
+    terminal.type('y\r');
+    expect((await terminal.ended).code).toBe(0);
     expect(await isConfirmed()).toBe(true);
   });
 

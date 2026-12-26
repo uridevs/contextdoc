@@ -4,6 +4,8 @@ python3 terminal.py <columns> <input: terminal or a file> <output: terminal or a
 
 What comes in is typed in the terminal, and what is on it goes out as it is. At the end, one line of JSON in the
 errors: the exit code, or the signal, and whether the terminal was left as it was. It needs Linux or macOS.
+
+What the variable TYPED_BEFORE has is typed before the command starts.
 """
 import fcntl
 import json
@@ -26,6 +28,7 @@ def settings():
 
 
 before = settings()
+os.write(master, os.environ.pop("TYPED_BEFORE", "").encode())
 
 child = os.fork()
 if child == 0:
