@@ -8,6 +8,8 @@ import {
   InvalidStoreIdError,
   assertStoreId,
   documentPath,
+  everythingOfThem,
+  nameForText,
   sortIds,
   storeLayout,
   type Store,
@@ -47,13 +49,13 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
-        if (neverLeftOut.has(kind)) await refuseLinkToNoFolder(folderOf(kind), layout[kind].folder);
+        if (isNeverLeftOut(kind)) await refuseLinkToNoFolder(folderOf(kind), layout[kind].folder);
         if (isMissing(error)) {
           return [];
         }
         throw error;
       }
-      if (neverLeftOut.has(kind)) refuseLeftOut(kind, entries);
+      if (isNeverLeftOut(kind)) await refuseLeftOut(kind, folderOf(kind), entries);
       const ids = entries
         .filter((entry) => entry.isFile() && entry.name.endsWith(extension))
         .map((entry) => entry.name.slice(0, -extension.length))
@@ -165,7 +167,9 @@ function whyNotUtf8(bytes: Buffer): string {
 
 // A capability left out in silence takes its claims with it, and a change record the reason of a claim:
 // check would say that all is well.
-const neverLeftOut: ReadonlySet<StoreKind> = new Set<StoreKind>(['capability', 'change']);
+function isNeverLeftOut(kind: StoreKind): kind is 'capability' | 'change' {
+  return kind === 'capability' || kind === 'change';
+}
 
 /**
  * Refuses a link that does not lead to a folder, and says what to do. A folder that is not there is
@@ -195,10 +199,22 @@ export async function refuseLinkToNoFolder(path: string, folder: string): Promis
   if (code === 'ENOTDIR') refuse('that does not lead to a folder', 'make it lead to the folder');
 }
 
-function refuseLeftOut(kind: StoreKind, entries: readonly Dirent[]): void {
-  const { folder } = layout[kind];
-  const problems = entries.flatMap((entry) => {
-    const problem = whyLeftOut(kind, entry, entries);
+async function refuseLeftOut(kind: 'capability' | 'change', path: string, entries: readonly Dirent[]): Promise<void> {
+  const { folder, extension } = layout[kind];
+  const looked = await Promise.all(
+    entries
+      .filter(({ name }) => looksLikeOne(kind, name))
+      .map(async (entry) => {
+        const meant = meantId(entry.name);
+        if (isStoreId(kind, meant) || !entry.isFile()) return { entry, goodName: `${meant}${extension}` };
+        // Its name says nothing, so what it holds does.
+        const file = await readWhole(join(path, entry.name));
+        return { entry, goodName: file?.ok === true ? nameForText(kind, file.text) : undefined };
+      }),
+  );
+  const problems = looked.flatMap(({ entry, goodName }) => {
+    const others = looked.filter((other) => other.entry !== entry && goodName !== undefined && other.goodName === goodName);
+    const problem = whyLeftOut(kind, entry, goodName, sortIds(others.map((other) => other.entry.name)));
     return problem === undefined ? [] : [`${folder}/${entry.name}: ${problem}`];
   });
   if (problems.length > 0) {
@@ -225,35 +241,34 @@ function meantId(name: string): string {
   return name.replace(/(\.ya?ml)+$/i, '');
 }
 
-/** Why something that looks like a document of a kind is not read as one, or undefined when it is, or does not look like one. */
-function whyLeftOut(kind: StoreKind, entry: Dirent, entries: readonly Dirent[]): string | undefined {
+/** Why something that looks like a document of a kind is not read as one, or undefined when it is. */
+function whyLeftOut(kind: 'capability' | 'change', entry: Dirent, goodName: string | undefined, others: readonly string[]): string | undefined {
   const { folder, extension } = layout[kind];
   const { name } = entry;
-  if (!looksLikeOne(kind, name)) return undefined;
   const why = whyNotAPlainFile(entry);
   if (why !== undefined) return why;
+  // Several files for one name: to rename one could replace another, and nobody looked here at whether they hold the same.
+  const sameName =
+    others.length === 0 || goodName === undefined
+      ? undefined
+      : `${others.join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too; if they hold the same, compare them and keep one, ` +
+        `called ${goodName}, with ${everythingOfThem}; if they do not, ctxdoc lint says what to call each one`;
   const wellEnded = name.endsWith(extension);
-  const id = wellEnded ? name.slice(0, -extension.length) : meantId(name);
   try {
-    assertStoreId(kind, id);
+    assertStoreId(kind, wellEnded ? name.slice(0, -extension.length) : meantId(name));
   } catch (error) {
     if (!(error instanceof InvalidStoreIdError)) throw error;
-    const goodName =
+    const [what, byItsId] =
       kind === 'change'
-        ? 'if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml'
-        : 'if it is a capability, call it by its id, as in order-pricing.yaml';
-    return `${error.message}; ${goodName}; if not, take it out of ${folder}/`;
+        ? ['a change record', 'call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml, but not over another file']
+        : ['a capability', 'call it by its id, as in order-pricing.yaml, but not over another file'];
+    return `${error.message}; if it is ${what}, ${sameName ?? (goodName === undefined ? byItsId : `call it ${goodName}`)}; if not, take it out of ${folder}/`;
   }
   if (wellEnded) return undefined;
-
-  // Two files for one name: to rename one could replace the good one with an old one.
-  const others = entries.map((other) => other.name).filter((other) => other !== name && yamlEnding.test(other) && meantId(other) === id);
-  if (others.length > 0) {
-    return `${sortIds(others).join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too; compare them and keep one, called ${id}${extension}, with every claim that any of them has`;
-  }
+  if (sameName !== undefined) return sameName;
   // The name of a change record is long and nobody chose it, so it is written whole.
   return kind === 'change' || yamlEnding.test(name.replace(yamlEnding, ''))
-    ? `must be called ${id}${extension}`
+    ? `must be called ${meantId(name)}${extension}`
     : `must end in ${extension}, in lower case`;
 }
 

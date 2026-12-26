@@ -365,7 +365,7 @@ describe('lintStore', () => {
       },
       {
         file: 'capabilities/order-pricing.yaml',
-        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: leave it only once, as its change record says',
+        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: mend first capabilities/billing.yaml, which cannot be read whole, and then leave it only once, as its change record says, with every tie that any of them has',
       },
     ]);
   });
@@ -424,7 +424,7 @@ describe('lintStore', () => {
     expect(await lintStore(store)).toEqual([
       {
         file: 'capabilities/order-pricing.yaml',
-        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: leave it only once, as its change record says',
+        problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: leave it only once, as its change record says, with every tie that any of them has',
       },
     ]);
   });
@@ -438,7 +438,7 @@ describe('lintStore', () => {
       {
         file: 'changes/2026-12-18-chg-00000001.yaml',
         problem:
-          'change id chg-00000001 is also used in changes/2026-12-17-chg-00000001.yaml, which has the right name and counts: compare them and keep one, with that name and every claim that any of them has',
+          'change id chg-00000001 is also used in changes/2026-12-17-chg-00000001.yaml, which has the right name and counts: compare them and keep one, with that name and everything that any of them has: the claims, and of each one its ties to code and to tests',
       },
     ]);
   });
@@ -450,7 +450,7 @@ describe('lintStore', () => {
     await store.write('capability', 'invoices', text);
 
     expect(await lintStore(store)).toEqual([
-      { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices, and capabilities/billing.yaml is there too: give this one the id invoices, or compare them and keep one, called billing.yaml, with every claim that any of them has' },
+      { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices, and capabilities/billing.yaml is there too: give this one the id invoices, or compare them and keep one, called billing.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests' },
     ]);
   });
 

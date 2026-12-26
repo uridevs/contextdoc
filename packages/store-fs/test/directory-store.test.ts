@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandError } from '@contextdoc/core';
+import { CommandError, serializeDocument } from '@contextdoc/core';
 import { storeContract } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryStore } from '../src/index.js';
@@ -109,7 +109,7 @@ describe('directory store', () => {
       'bad..name.yaml',
       (path) => writeFile(path, 'x\n'),
       'invalid capability id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name' +
-        '; if it is a capability, call it by its id, as in order-pricing.yaml; if not, take it out of capabilities/',
+        '; if it is a capability, call it by its id, as in order-pricing.yaml, but not over another file; if not, take it out of capabilities/',
     ],
   ])('names what looks like a capability and is not read, and lists none: %s', async (_kind, name, make, problem) => {
     const store = createDirectoryStore(root);
@@ -169,7 +169,7 @@ describe('directory store', () => {
       'bad..name.yaml',
       (path) => writeFile(path, 'x\n'),
       'invalid change id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name' +
-        '; if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml; if not, take it out of changes/',
+        '; if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml, but not over another file; if not, take it out of changes/',
     ],
   ])('names what looks like a change record and is not read, and lists none: %s', async (_kind, name, make, problem) => {
     const store = createDirectoryStore(root);
@@ -208,7 +208,7 @@ describe('directory store', () => {
     await writeFile(join(root, folder, `${id}.yml`), 'old\n');
 
     await expect(store.list(kind)).rejects.toMatchObject({
-      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; compare them and keep one, called ${id}.yaml, with every claim that any of them has`],
+      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`],
     });
   });
 
@@ -219,9 +219,36 @@ describe('directory store', () => {
 
     await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject({
       problems: [
-        `${folder}/${id}.yaml.yml: ${id}.yml is there too; compare them and keep one, called ${id}.yaml, with every claim that any of them has`,
-        `${folder}/${id}.yml: ${id}.yaml.yml is there too; compare them and keep one, called ${id}.yaml, with every claim that any of them has`,
+        `${folder}/${id}.yaml.yml: ${id}.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
+        `${folder}/${id}.yml: ${id}.yaml.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
       ],
+    });
+  });
+
+  it('says that the file with the good name is there when a copy has a name that is not an id', async () => {
+    const store = createDirectoryStore(root);
+    const text = serializeDocument('capability', { contextdoc: 1, id: 'order-pricing', title: 'Order price', summary: 'The price.', owners: [], paths: [], claims: [] });
+    await mkdir(join(root, 'capabilities'));
+    await writeFile(join(root, 'capabilities', 'order-pricing (copy).yaml'), text);
+    const invalid = (name: string): string =>
+      `capabilities/${name}.yaml: invalid capability id "${name}": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name; if it is a capability, `;
+    const outside = '; if not, take it out of capabilities/';
+    await expect(store.list('capability')).rejects.toMatchObject({ problems: [`${invalid('order-pricing (copy)')}call it order-pricing.yaml${outside}`] });
+
+    const keepOne =
+      'if they hold the same, compare them and keep one, called order-pricing.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one';
+    await writeFile(join(root, 'capabilities', 'order-pricing (2).yaml'), text);
+    await expect(store.list('capability')).rejects.toMatchObject({
+      problems: [
+        `${invalid('order-pricing (2)')}order-pricing (copy).yaml is there too; ${keepOne}${outside}`,
+        `${invalid('order-pricing (copy)')}order-pricing (2).yaml is there too; ${keepOne}${outside}`,
+      ],
+    });
+
+    await store.write('capability', 'order-pricing', text);
+    await rm(join(root, 'capabilities', 'order-pricing (2).yaml'));
+    await expect(store.list('capability')).rejects.toMatchObject({
+      problems: [`${invalid('order-pricing (copy)')}order-pricing.yaml is there too; ${keepOne}${outside}`],
     });
   });
 

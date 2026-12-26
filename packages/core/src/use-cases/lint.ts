@@ -2,9 +2,10 @@ import * as z from 'zod';
 import { changeId, claimId, type Capability, type ChangeRecord, type Claim } from '../model/schemas.js';
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
-import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, sortIds, storeLayout, type Store, type StoreFile } from '../ports/store.js';
+import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { recordsByClaim, whyNotAsRecorded, type KeptRecord } from './as-recorded.js';
 import { CommandError } from './command-error.js';
+import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
 export interface LintProblem {
   /** The document, as a path inside the store: capabilities/order-pricing.yaml. */
@@ -49,7 +50,7 @@ async function readOnce(store: Store): Promise<StoreReading> {
   };
 
   await checkSettings(store, report);
-  const { records, changeFiles } = readRecords(await store.files('change'), report);
+  const { records, changeFiles, names } = readRecords(await store.files('change'), report);
   const capabilities = readCapabilities(await store.files('capability'), report);
 
   const byClaim = recordsByClaim(records);
@@ -61,13 +62,16 @@ async function readOnce(store: Store): Promise<StoreReading> {
       if (first === undefined) claimFiles.set(id, capability);
       // Two files that would take one name are said to be so, and not claim by claim.
       else if (first === capability || first.rightName !== capability.rightName) {
-        report(file, `claim id ${id} is also used in ${first.file}: leave it only once, as its change record says`);
+        // To leave it only in a file that is then put back or taken out would lose it.
+        const notRead = [...new Set([first, capability])].filter((one) => one.capability === undefined).map((one) => one.file);
+        const mend = notRead.length === 0 ? '' : `mend first ${notRead.join(' and ')}, which cannot be read whole, and then `;
+        report(file, `claim id ${id} is also used in ${first.file}: ${mend}leave it only once, as its change record says, with every tie that any of them has`);
       }
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
       if (provenance !== undefined && !changeFiles.has(provenance.changeId)) {
-        report(file, `claim ${id} refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance)}`);
+        report(file, `claim ${id} refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance, names)}`);
       }
       if (whole === undefined) continue;
       const its = byClaim.get(id);
@@ -102,7 +106,7 @@ async function readOnce(store: Store): Promise<StoreReading> {
     for (const file of files) {
       report(
         file,
-        `ties claim ${id}, which is in no capability and which no change record brings: put both back from git, or delete this record if the claim never was there`,
+        `ties claim ${id}, which is in no capability and which no change record brings: put both back from git, but not over another file, or delete this record if the claim never was there`,
       );
     }
   }
@@ -151,18 +155,22 @@ async function checkSettings(store: Store, report: Report): Promise<void> {
  * One with another name counts too. When the one with the right name is there, only what that one does not
  * have counts of the others, and when it is not, all of them do: nobody knows which one is good (ADR-0024).
  */
-function readRecords(files: readonly StoreFile[], report: Report): { records: KeptRecord[]; changeFiles: Map<string, string> } {
+function readRecords(files: readonly StoreFile[], report: Report): { records: KeptRecord[]; changeFiles: Map<string, string>; names: Names } {
   const pathOf = (name: string): string => `${storeLayout.change.folder}/${name}`;
   const putBack = `put it back from git as it was, or take it out of ${storeLayout.change.folder}/ if it never was one`;
   const read: { name: string; record: ChangeRecord }[] = [];
   const changeFiles = new Map<string, string>();
+  const named: NamedFile[] = [];
   for (const file of files) {
     const path = pathOf(file.name);
     const parsed = file.ok ? parseDocument('changeRecord', file.text) : undefined;
     if (parsed?.ok === true) {
-      read.push({ name: file.name, record: parsed.value });
+      const record = parsed.value;
+      read.push({ name: file.name, record });
+      named.push({ name: file.name, rightName: nameOfRecord(record), id: record.id, good: hasRightName(file.name, record) });
       continue;
     }
+    named.push({ name: file.name, rightName: nameMeantBy(file.name, storeLayout.change.extension), good: false });
     if (!file.ok) {
       report(path, file.problem);
     } else if (file.text.trim() === '') {
@@ -175,8 +183,12 @@ function readRecords(files: readonly StoreFile[], report: Report): { records: Ke
     if (idInName.success) changeFiles.set(idInName.data, path);
   }
 
-  const names = new Set(files.map(({ name }) => name));
-  const readNames = new Set(read.map(({ name }) => name));
+  const names = namesOf('change', named);
+  for (const file of named) {
+    const problem = file.id === undefined ? names.sameNameAs(file) : undefined;
+    if (problem !== undefined) report(pathOf(file.name), problem);
+  }
+
   const sameChange = new Map<string, typeof read>();
   for (const one of read) sameChange.set(one.record.id, [...(sameChange.get(one.record.id) ?? []), one]);
   const records: KeptRecord[] = [];
@@ -188,26 +200,37 @@ function readRecords(files: readonly StoreFile[], report: Report): { records: Ke
     changeFiles.set(record.id, pathOf(good?.name ?? name));
     if (one === good) continue;
     if (good !== undefined) {
-      report(pathOf(name), `change id ${record.id} is also used in ${pathOf(good.name)}, which has the right name and counts: ${keepOneWithThatName}`);
+      report(pathOf(name), `change id ${record.id} is also used in ${pathOf(good.name)}, which has the right name and counts: compare them and keep one, with that name and ${everythingOfThem}`);
       continue;
     }
-    const day = dayOf(record);
-    const rightName = `${day ?? '2026-12-17'}-${record.id}${storeLayout.change.extension}`;
-    const others = group.filter((other) => other !== one).map((other) => other.name);
-    const notRead = [...names].filter((other) => day !== undefined && !readNames.has(other) && nameMeantBy(other, storeLayout.change.extension) === rightName);
-    // The one with the right name may be there with the record of another change.
-    const inItsPlace = day !== undefined && names.has(rightName) ? [rightName] : [];
-    const all = sortIds(new Set([...others, ...notRead, ...inItsPlace]));
-    report(pathOf(name), mustBeCalled(day === undefined ? `by its day and its id, as in ${rightName}` : rightName, all.map(pathOf)));
+    const file = named.find((other) => other.name === name);
+    if (file !== undefined) report(pathOf(name), names.mustBeCalled(file, dayOf(record) === undefined ? 'by its day and its id, as in ' : undefined));
   }
-  return { records, changeFiles };
+  return { records, changeFiles, names };
 }
 
-/** What a record says of the claims that another one of the same change says nothing of. */
+/** What a record says that another one of the same change does not: of a claim that both speak of, the ties to other targets. */
 function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecord {
-  const keyOf = (operation: ChangeRecord['delta'][number]): string => `${operation.op} ${operation.op === 'add' ? operation.claim.id : operation.claim}`;
+  type Operation = ChangeRecord['delta'][number];
+  const claimOf = (operation: Operation): string => (operation.op === 'add' ? operation.claim.id : operation.claim);
+  const tiesOf = (operation: Operation): Pick<Claim, 'anchors' | 'tests'> => (operation.op === 'add' ? operation.claim : { ...operation, anchors: operation.anchors ?? [] });
+  const keyOf = (operation: Operation): string => `${operation.op} ${claimOf(operation)}`;
   const said = new Set(other.delta.map(keyOf));
-  return { ...record, delta: record.delta.filter((operation) => !said.has(keyOf(operation))) };
+  const tied = new Set(
+    other.delta.flatMap((operation) => {
+      const { anchors, tests = [] } = tiesOf(operation);
+      return [...anchors, ...tests].map(({ target }) => `${claimOf(operation)} ${target}`);
+    }),
+  );
+  const delta = record.delta.flatMap((operation): Operation[] => {
+    if (!said.has(keyOf(operation))) return [operation];
+    const claim = claimOf(operation);
+    const isNew = ({ target }: { target: string }): boolean => !tied.has(`${claim} ${target}`);
+    const { anchors, tests = [] } = tiesOf(operation);
+    const recordedAt = operation.op === 'add' ? operation.claim.provenance.recordedAt : operation.recordedAt;
+    return [{ op: 'link', claim, anchors: anchors.filter(isNew), tests: tests.filter(isNew), recordedAt }];
+  });
+  return { ...record, delta };
 }
 
 /** Change records are kept as <date>-<id>, the layout of docs/architecture.md. */
@@ -215,29 +238,6 @@ function hasRightName(name: string, record: ChangeRecord): boolean {
   const day = dayOf(record);
   const rest = `-${record.id}${storeLayout.change.extension}`;
   return day === undefined ? name.endsWith(rest) && /^\d{4}-\d\d-\d\d$/.test(name.slice(0, -rest.length)) : name === `${day}${rest}`;
-}
-
-/** The day of a record is in what it did. One that did nothing has none. */
-function dayOf({ delta: [first] }: ChangeRecord): string | undefined {
-  if (first === undefined) return undefined;
-  return (first.op === 'add' ? first.claim.provenance.recordedAt : first.recordedAt).slice(0, 10);
-}
-
-const everyClaim = 'every claim that any of them has';
-const keepOneWithThatName = `compare them and keep one, with that name and ${everyClaim}`;
-
-/** Never tells to give a file the name of another one, or one that another is told to take: what is in one of them would be lost. */
-function mustBeCalled(name: string, others: readonly string[]): string {
-  return others.length === 0 ? `must be called ${name}` : `must be called ${name}, and ${areThereToo(others)}: ${keepOneWithThatName}`;
-}
-
-function areThereToo(others: readonly string[]): string {
-  return `${others.join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too`;
-}
-
-/** The name that a file which cannot be read is meant to have, whatever its ending in YAML, or its endings. */
-function nameMeantBy(name: string, extension: string): string {
-  return `${name.replace(/(\.ya?ml)+$/i, '')}${extension}`;
 }
 
 interface CapabilityFile {
@@ -256,12 +256,21 @@ function readCapabilities(files: readonly StoreFile[], report: Report): Capabili
   const { folder, extension } = storeLayout.capability;
   const all = files.map((file) => {
     const read = file.ok ? parseDocument('capability', file.text) : undefined;
-    return { file, read, rightName: read?.ok === true ? `${read.value.id}${extension}` : nameMeantBy(file.name, extension) };
+    const rightName = read?.ok === true ? nameOfCapability(read.value) : nameMeantBy(file.name, extension);
+    const named: NamedFile = { name: file.name, rightName, ...(read?.ok === true && { id: read.value.id }), good: file.name === rightName };
+    return { file, read, named };
   });
-  return all.map(({ file, read, rightName }): CapabilityFile => {
+  const names = namesOf('capability', all.map(({ named }) => named));
+  return all.map(({ file, read, named }): CapabilityFile => {
     const path = `${folder}/${file.name}`;
+    const { rightName } = named;
+    const reportSameName = (): void => {
+      const problem = names.sameNameAs(named);
+      if (problem !== undefined) report(path, problem);
+    };
     if (!file.ok || file.text.trim() === '') {
       report(path, file.ok ? 'is empty: put it back from git' : file.problem);
+      reportSameName();
       return { file: path, rightName, claims: [], readWhole: false };
     }
     if (read?.ok !== true) {
@@ -269,22 +278,11 @@ function readCapabilities(files: readonly StoreFile[], report: Report): Capabili
       if (!isNewer(file.text)) {
         report(path, `cannot be read as a capability: correct that, or put it back from git as it was, or take it out of ${folder}/ if it never was one`);
       }
+      reportSameName();
       return { file: path, rightName, ...readableClaims(file.text) };
     }
     const capability = read.value;
-    const others = all.filter((other) => other.file !== file && (other.rightName === rightName || other.file.name === rightName)).map((other) => `${folder}/${other.file.name}`);
-    if (!isListed(file.name)) {
-      report(path, mustBeCalled(rightName, others));
-    } else if (file.name !== rightName) {
-      const name = file.name.slice(0, -extension.length);
-      const wrong = `id ${capability.id} is not the file name ${name}`;
-      report(
-        path,
-        others.length === 0
-          ? `${wrong}: change one of the two`
-          : `${wrong}, and ${areThereToo(others)}: give this one the id ${name}, or compare them and keep one, called ${rightName}, with ${everyClaim}`,
-      );
-    }
+    if (!named.good) report(path, isListed(file.name) ? names.isNotItsId(named, capability.id) : names.mustBeCalled(named));
     const claims = capability.claims.map((claim) => ({ ...claim, whole: claim }));
     return { file: path, rightName, capability, claims, readWhole: true };
   });
@@ -304,9 +302,10 @@ function isListed(name: string): boolean {
 }
 
 /** To be read after the id of a change that has no record. */
-function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }): string {
-  if (recordedAt === undefined) return ': put it back, for example from git';
-  return `: put back ${documentPath('change', `${recordedAt.slice(0, 10)}-${id}`)}, for example from git`;
+function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names): string {
+  if (recordedAt === undefined) return ': put it back, for example from git but not over another file';
+  const name = `${recordedAt.slice(0, 10)}-${id}`;
+  return `: put back ${documentPath('change', name)}, for example from git${names.ifTaken(`${name}${storeLayout.change.extension}`)}`;
 }
 
 /** Why the change that a claim names did not bring it. When the record of that change cannot be read, nobody knows. */

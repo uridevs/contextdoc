@@ -49,25 +49,28 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
  * there can tell: one that is missing is said apart. This is the only place that decides it.
  */
 export function whyNotAsRecorded(claim: Claim, { added, linked }: ClaimRecords = { added: [], linked: [] }): string[] {
-  const [first = [], ...others] = (added.length === 0 ? [undefined] : added).map((one) => whyNotAs(claim, one, linked));
-  return others.reduce((fewest, reasons) => (reasons.length < fewest.length ? reasons : fewest), first);
+  const [first = [], ...others] = added.map((one) => whyNotBroughtSo(claim, one));
+  const fewest = others.reduce((least, reasons) => (reasons.length < least.length ? reasons : least), first);
+  // The ties count of all of them: when they are made one, that one has the ties of each.
+  const ties = added.map(({ file, claim: { anchors, tests = [] } }) => ({ file, anchors, tests }));
+  return [...fewest, ...whyNotTiedAsRecorded(claim, [...ties, ...linked])];
 }
 
-function whyNotAs(claim: Claim, added: ClaimRecords['added'][number] | undefined, linked: ClaimRecords['linked']): string[] {
+function whyNotBroughtSo(claim: Claim, { file, claim: before }: ClaimRecords['added'][number]): string[] {
   const reasons: string[] = [];
-  if (added !== undefined) {
-    const { file, claim: before } = added;
-    for (const field of ['text', 'kind', 'audience', 'status'] as const) {
-      if (claim[field] !== before[field]) reasons.push(`has another ${field} than ${file}, which brought it: put back "${before[field]}"`);
-    }
-    for (const field of ['alternatives', 'sources'] as const) {
-      if (!same(claim[field] ?? [], before[field] ?? [])) {
-        reasons.push(`has other ${field} than ${file}, which brought it: put back those of that record`);
-      }
+  for (const field of ['text', 'kind', 'audience', 'status'] as const) {
+    if (claim[field] !== before[field]) reasons.push(`has another ${field} than ${file}, which brought it: put back "${before[field]}"`);
+  }
+  for (const field of ['alternatives', 'sources'] as const) {
+    if (!same(claim[field] ?? [], before[field] ?? [])) {
+      reasons.push(`has other ${field} than ${file}, which brought it: put back those of that record`);
     }
   }
+  return reasons;
+}
 
-  const records = added === undefined ? linked : [{ file: added.file, anchors: added.claim.anchors, tests: added.claim.tests ?? [] }, ...linked];
+function whyNotTiedAsRecorded(claim: Claim, records: ClaimRecords['linked']): string[] {
+  const reasons: string[] = [];
   const code = whyNotTiedSo(claim.anchors, records.flatMap(({ file, anchors }) => anchors.map((tie) => ({ file, tie }))));
   const tests = whyNotTiedSo(claim.tests ?? [], records.flatMap(({ file, tests: ties }) => ties.map((tie) => ({ file, tie }))));
   reasons.push(...code.reasons, ...tests.reasons);
@@ -75,7 +78,7 @@ function whyNotAs(claim: Claim, added: ClaimRecords['added'][number] | undefined
   if (inNone.length > 0) {
     reasons.push(
       `is tied to ${inNone.join('; ')}, and no change record that can be read says so: ` +
-        'put back the one that is missing, for example from git, or take those ties out and make them again with ctxdoc link',
+        'put back the one that is missing, for example from git but not over another file, or take those ties out and make them again with ctxdoc link',
     );
   }
   return reasons;

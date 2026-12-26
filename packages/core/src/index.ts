@@ -53,4 +53,5 @@ export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
 export { lintStore, type LintProblem } from './use-cases/lint.js';
+export { everythingOfThem, nameForText } from './use-cases/names.js';
 export { renderStoreViews } from './use-cases/render-views.js';

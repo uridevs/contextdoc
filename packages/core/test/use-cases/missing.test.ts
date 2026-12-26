@@ -105,7 +105,9 @@ async function problems(checked = 2): Promise<LintProblem[]> {
   return said;
 }
 
-const keepOne = 'compare them and keep one, with that name and every claim that any of them has';
+const keepOne = 'compare them and keep one, with that name and everything that any of them has: the claims, and of each one its ties to code and to tests';
+const sameNameAs = (name: string, others: string): string => `would take the same name, ${name}, as ${others}: compare them before you take one out`;
+const cannotBeRead = (file: string): string => `But ${file} is there and cannot be read: do first what its line says, and then run ctxdoc lint again`;
 const putBack = 'put it back from git as it was, or take it out of changes/ if it never was one';
 
 describe('a claim that its record brought and is in no capability', () => {
@@ -125,7 +127,7 @@ describe('a claim that its record brought and is in no capability', () => {
     expect(await problems(1)).toEqual([
       {
         file: linkedFile,
-        problem: `ties claim ${bulk}, which is in no capability and which no change record brings: put both back from git, or delete this record if the claim never was there`,
+        problem: `ties claim ${bulk}, which is in no capability and which no change record brings: put both back from git, but not over another file, or delete this record if the claim never was there`,
       },
     ]);
   });
@@ -198,7 +200,7 @@ describe('a change record that is not there or cannot be read', () => {
     expect(await problems()).toEqual([
       {
         file: pricing,
-        problem: `claim ${bulk} is tied to ${code}; ${test}, and no change record that can be read says so: put back the one that is missing, for example from git, or take those ties out and make them again with ctxdoc link`,
+        problem: `claim ${bulk} is tied to ${code}; ${test}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or take those ties out and make them again with ctxdoc link`,
       },
     ]);
   });
@@ -301,7 +303,8 @@ describe('a file with another name', () => {
     instead.set(`change/${good}`, { name: good, ok: true, text: '' }).set(`change/${added}.yml`, { name: `${added}.yml`, ok: true, text: all });
     expect(await problems()).toEqual([
       { file: addedFile, problem: `is empty: ${putBack}` },
-      { file: `changes/${added}.yml`, problem: `must be called ${good}, and ${addedFile} is there too: ${keepOne}` },
+      { file: addedFile, problem: sameNameAs(good, `changes/${added}.yml`) },
+      { file: `changes/${added}.yml`, problem: `must be called ${good}. ${cannotBeRead(addedFile)}` },
     ]);
   });
 
@@ -357,15 +360,25 @@ describe('two files that would take the same name', () => {
     const all = await read('capability', 'order-pricing');
     instead.set('capability/order-pricing.yaml', undefined).set(`capability/${yml}`, { name: yml, ok: false, problem: 'cannot be opened' }).set(`capability/${upper}`, file(upper, all));
     expect(await problems()).toEqual([
-      { file: `capabilities/${upper}`, problem: together('order-pricing.yaml', `capabilities/${yml}`) },
+      { file: `capabilities/${upper}`, problem: `must be called order-pricing.yaml. ${cannotBeRead(`capabilities/${yml}`)}` },
       { file: `capabilities/${yml}`, problem: 'cannot be opened' },
+      { file: `capabilities/${yml}`, problem: sameNameAs('order-pricing.yaml', `capabilities/${upper}`) },
+    ]);
+  });
+
+  it('are both named with the other one when neither can be read', async () => {
+    instead.set('capability/order-pricing.yaml', undefined).set(`capability/${yml}`, file(yml, '')).set(`capability/${upper}`, file(upper, 'a: [\n'));
+    const said = (await problems(0)).filter(({ problem }) => problem.startsWith('would take'));
+    expect(said).toEqual([
+      { file: `capabilities/${upper}`, problem: sameNameAs('order-pricing.yaml', `capabilities/${yml}`) },
+      { file: `capabilities/${yml}`, problem: sameNameAs('order-pricing.yaml', `capabilities/${upper}`) },
     ]);
   });
 
   it('are not told to change their name for the one of their id, when it is the same id', async () => {
     const all = await read('capability', 'order-pricing');
     const either = (name: string, other: string): string =>
-      `id order-pricing is not the file name ${name}, and capabilities/${other}.yaml is there too: give this one the id ${name}, or compare them and keep one, called order-pricing.yaml, with every claim that any of them has`;
+      `id order-pricing is not the file name ${name}, and capabilities/${other}.yaml is there too: give this one the id ${name}, or compare them and keep one, called order-pricing.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests`;
     instead.set('capability/order-pricing.yaml', undefined).set('capability/billing.yaml', file('billing.yaml', without(tax)(all))).set('capability/invoices.yaml', file('invoices.yaml', without(bulk)(all)));
     expect(await problems()).toEqual([
       { file: 'capabilities/billing.yaml', problem: either('billing', 'invoices') },
@@ -401,6 +414,92 @@ describe('two files that would take the same name', () => {
       { file: `changes/${added}.YAML`, problem: together(`${added}.yaml`, `changes/${added}.yml`) },
       { file: `changes/${added}.yml`, problem: together(`${added}.yaml`, `changes/${added}.YAML`) },
     ]);
+  });
+});
+
+describe('a name that a file with another thing has', () => {
+  const file = (name: string, all: string): StoreFile => ({ name, ok: true, text: all });
+  const [one, three, five] = [1, 3, 5].map((id) => `2026-12-17-chg-0000000${String(id)}`) as [string, string, string];
+  const first = (path: string, what: string): string => `But ${path} holds another ${what}: give that one its own name first, as its line says`;
+  const round = (path: string, what: string, name: string): string =>
+    `But ${path} holds another ${what}, and their names go round: call this one aside-${name} first, which no file has, and ${name} when that name is free`;
+
+  /** Gives each record the name of another one. */
+  async function deal(names: Record<string, string>): Promise<void> {
+    for (const id of [one, three, five]) instead.set(`change/${id}.yaml`, undefined);
+    for (const [name, id] of Object.entries(names)) instead.set(`change/${name}`, file(name, await read('change', id)));
+  }
+
+  it('is not to be taken before that one has its own: a record in the place of another one', async () => {
+    await deal({ [`${three}.yml`]: three, [`${three}.yaml`]: one, [`${five}.yaml`]: five });
+    expect(await problems()).toEqual([
+      { file: `changes/${three}.yaml`, problem: `must be called ${one}.yaml` },
+      { file: `changes/${three}.yml`, problem: `must be called ${three}.yaml. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}` },
+    ]);
+  });
+
+  it('is given with one that goes aside first when two records have each the name of the other', async () => {
+    await deal({ [`${one}.yaml`]: three, [`${three}.yaml`]: one, [`${five}.yaml`]: five });
+    expect(await problems()).toEqual([
+      { file: `changes/${one}.yaml`, problem: `must be called ${three}.yaml. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}` },
+      { file: `changes/${three}.yaml`, problem: `must be called ${one}.yaml. ${round(`changes/${one}.yaml`, 'change, chg-00000003', `${one}.yaml`)}` },
+    ]);
+  });
+
+  it('is given with one that goes aside first when three records are in a ring', async () => {
+    await deal({ [`${one}.yaml`]: three, [`${three}.yaml`]: five, [`${five}.yaml`]: one, [`aside-${one}.yaml`]: five });
+    const said = await problems();
+    expect(said.filter(({ problem }) => problem.includes('go round'))).toEqual([
+      {
+        file: `changes/${five}.yaml`,
+        problem: `must be called ${one}.yaml. ${round(`changes/${one}.yaml`, 'change, chg-00000003', `${one}.yaml`).replace('call this one aside-', 'call this one aside-2-')}`,
+      },
+    ]);
+    expect(said).toHaveLength(4);
+  });
+
+  it('is not to be taken by a record that is put back from git', async () => {
+    await deal({ [`${three}.yaml`]: one, [`${five}.yaml`]: five });
+    expect(await problems()).toEqual([
+      { file: `changes/${three}.yaml`, problem: `must be called ${one}.yaml` },
+      {
+        file: pricing,
+        problem: `claim ${tax} refers to change chg-00000003, which has no change record: put back changes/${three}.yaml, for example from git. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}`,
+      },
+    ]);
+  });
+
+  it('is said of two capabilities too, and neither is told to take the id of the other', async () => {
+    const all = await read('capability', 'order-pricing');
+    const billing = without(tax)(without(bulk)(all)).replace('id: order-pricing', 'id: billing');
+    instead.set('capability/order-pricing.yaml', file('order-pricing.yaml', billing)).set('capability/billing.yaml', file('billing.yaml', all));
+    expect(await problems()).toEqual([
+      {
+        file: 'capabilities/billing.yaml',
+        problem: `id order-pricing is not the file name billing: call it order-pricing.yaml. ${first(pricing, 'capability, billing')}`,
+      },
+      {
+        file: pricing,
+        problem: `id billing is not the file name order-pricing: call it billing.yaml. ${round('capabilities/billing.yaml', 'capability, order-pricing', 'billing.yaml')}`,
+      },
+    ]);
+    instead.delete('capability/billing.yaml');
+    instead.set('capability/order-pricing.yml', file('order-pricing.yml', all));
+    expect(await problems()).toEqual([
+      { file: pricing, problem: 'id billing is not the file name order-pricing: call it billing.yaml' },
+      { file: 'capabilities/order-pricing.yml', problem: `must be called order-pricing.yaml. ${first(pricing, 'capability, billing')}` },
+    ]);
+  });
+});
+
+describe('the ties of two files of one change record', () => {
+  const other = 'src/pricing.ts#roundPrice';
+  it.each([linked, 'a copy'])('all count, whichever file has them: the record %s', async (name) => {
+    const all = await read('change', linked);
+    await edit('capability', 'order-pricing', (text) => text.replace(/( {6}- target: src[^\n]*\n(?: {8}.*\n)+)/, (tie) => tie + tie.replace(code, other)));
+    if (name !== linked) instead.set(`change/${linked}.yaml`, undefined).set(`change/${name}.yaml`, { name: `${name}.yaml`, ok: true, text: all });
+    instead.set(`change/${linked}.yml`, { name: `${linked}.yml`, ok: true, text: all.replace(code, other) });
+    expect((await problems()).filter(({ file }) => file === pricing)).toEqual([]);
   });
 });
 

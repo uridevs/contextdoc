@@ -952,6 +952,7 @@ describe('ctxdoc check', () => {
   it('says in its help all that it warns of', async () => {
     const { stdout } = await run(['check', '--help']);
     expect(stdout.replace(/\s+/g, ' ')).toContain('exit 1 when some of it changed, is no longer there, or cannot be read or compared');
+    expect(stdout.replace(/\s+/g, ' ')).toContain('When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2');
   });
 
   it.each([
