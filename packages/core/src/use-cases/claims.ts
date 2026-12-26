@@ -27,8 +27,8 @@ export interface AddClaimInput {
 }
 
 // ADR-0017: a claim typed by a person still enters through a change record, of origin
-// manual, applied at once. The record is written first: if the second write fails, lint
-// finds a record without its claim instead of a claim without its record.
+// manual, applied at once. The record is written first: if the second write fails, check and
+// lint name a record without its claim, which has all that is needed to put the claim back.
 export async function addClaim(
   context: ClaimContext,
   input: AddClaimInput,

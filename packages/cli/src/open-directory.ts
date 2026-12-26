@@ -16,6 +16,7 @@ export function openDirectory(
   const store = createDirectoryStore(folder, { stop: stop.signal, ...(waitLimit === undefined ? {} : { waitLimit }) });
   return {
     list: (kind) => reportingIo(store.list(kind)),
+    files: (kind) => reportingIo(store.files(kind)),
     read: (kind, id) => reportingIo(store.read(kind, id)),
     write: (kind, id, text) => reportingIo(store.write(kind, id, text)),
     async exclusively(change) {
@@ -48,7 +49,7 @@ export async function reportingIo<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-function reported(error: unknown): unknown {
+export function reported(error: unknown): unknown {
   // Node names the system call only in errors that come from the operating system.
   return error instanceof Error && 'syscall' in error ? new CommandError(error.message) : error;
 }

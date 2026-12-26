@@ -354,12 +354,18 @@ describe('a store that already has every kind of character, in every field', () 
     await writeFile(file, `${await readFile(file, 'utf8')}${JSON.stringify(with_('key'))}: 1\n`);
     const line = `${shown('key')}: unknown key`;
 
-    expect(await run(['lint'])).toEqual({ code: 1, stdout: `capabilities/order-pricing.yaml: ${line}\n`, stderr: '' });
+    const todo = 'cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one';
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: `capabilities/order-pricing.yaml: ${line}\ncapabilities/order-pricing.yaml: ${todo}\n`, stderr: '' });
     expect(JSON.parse((await run(['lint', '--json'])).stdout)).toEqual([
       { file: 'capabilities/order-pricing.yaml', problem: `${with_('key')}: unknown key` },
+      { file: 'capabilities/order-pricing.yaml', problem: todo },
     ]);
     expect((await run(['lint', '--json'])).stdout).not.toMatch(unseen);
-    for (const args of [['show'], ['check'], ['render'], ['show', '--file', 'src/pricing.ts']]) {
+    const checked = await run(['check']);
+    expect(checked).toMatchObject({ code: 1, stderr: '' });
+    expect(checked.stdout.split('\n')[0]).toBe(`capabilities/order-pricing.yaml: ${line}`);
+    expect(checked.stdout).not.toMatch(unseen);
+    for (const args of [['show'], ['render'], ['show', '--file', 'src/pricing.ts']]) {
       expect(await run(args)).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: capabilities/order-pricing.yaml cannot be read\n  ${line}\n` });
     }
   });

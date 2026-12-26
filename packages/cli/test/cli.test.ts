@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
@@ -952,6 +952,7 @@ describe('ctxdoc check', () => {
   it('says in its help all that it warns of', async () => {
     const { stdout } = await run(['check', '--help']);
     expect(stdout.replace(/\s+/g, ' ')).toContain('exit 1 when some of it changed, is no longer there, or cannot be read or compared');
+    expect(stdout.replace(/\s+/g, ' ')).toContain('When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2');
   });
 
   it.each([
@@ -1039,12 +1040,16 @@ describe('ctxdoc check', () => {
     });
   });
 
-  it('exits 2 for a store that cannot be read', async () => {
+  it('names what lint names, says which claims it could not check, and exits 1', async () => {
     await writeFile(store('capabilities', 'order-pricing.yaml'), 'contextdoc: 1\n');
-    const result = await run(['check']);
-    expect(result.code).toBe(2);
-    expect(result.stdout).toBe('');
-    expect(result.stderr).toMatch(/^ctxdoc: capabilities\/order-pricing\.yaml cannot be read\n/);
+    const linted = await run(['lint']);
+    expect(linted).toMatchObject({ code: 1, stderr: '' });
+    const { code: exit, stdout, stderr } = await run(['check']);
+    expect({ exit, stderr }).toEqual({ exit: 1, stderr: '' });
+    expect(stdout.startsWith(linted.stdout)).toBe(true);
+    expect(stdout).toContain('The claims of capabilities/order-pricing.yaml were not checked, because it cannot be read.\n');
+    expect(stdout).toMatch(/\d+ problems in the store, named above\.\n$/);
+    expect(stdout).not.toContain('Nothing to review');
   });
 });
 
@@ -1301,7 +1306,8 @@ describe('ctxdoc lint', () => {
         'capabilities/billing.yaml: owners: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
         '',
       ].join('\n'),
       stderr: '',
@@ -1318,7 +1324,8 @@ describe('ctxdoc lint', () => {
       code: 1,
       stdout: [
         'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record',
+        'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
         '',
       ].join('\n'),
       stderr: '',
@@ -1331,7 +1338,20 @@ describe('ctxdoc lint', () => {
     const result = await run(['lint', '--json']);
 
     expect(result.code).toBe(1);
-    expect(JSON.parse(result.stdout)).toEqual([{ file: 'contextdoc.yaml', problem: 'owner: unknown key' }]);
+    expect(JSON.parse(result.stdout)).toEqual([
+      { file: 'contextdoc.yaml', problem: 'owner: unknown key' },
+      { file: 'contextdoc.yaml', problem: 'cannot be read as the settings of the store: correct that, or put it back from git as it was' },
+    ]);
+  });
+
+  // Windows has no such permission, and root needs none.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says what to do when contextdoc.yaml cannot be opened, as check does, which is refused', async () => {
+    await initWithCapability();
+    await chmod(store('contextdoc.yaml'), 0o000);
+    const problem = 'cannot be opened: there is no permission to read it. Give that permission back';
+
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: `contextdoc.yaml: ${problem}\n`, stderr: '' });
+    expect(await run(['check'])).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: contextdoc.yaml cannot be read\n  ${problem}\n` });
   });
 });
 
@@ -1341,7 +1361,7 @@ describe('something in capabilities/ that looks like a capability and is not rea
     stdout: '',
     stderr: `ctxdoc: the store cannot be read: part of capabilities/ would be left out\n  ${problem}\n`,
   });
-  const reading = [['check'], ['lint'], ['lint', '--json'], ['show'], ['show', '--json'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'], ['render'], ['render', 'order-pricing']];
+  const reading = [['show'], ['show', '--json'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'], ['render'], ['render', 'order-pricing']];
   const addAgain = ['capability', 'add', 'order-pricing', '--title', 'T', '--summary', 'S.'];
   const writing = [bulkRule, addAgain, ['link', 'clm-00000002', 'src/pricing.ts#priceOrder']];
 
@@ -1352,7 +1372,7 @@ describe('something in capabilities/ that looks like a capability and is not rea
     await writeFile(join(workspace, 'src', 'pricing.ts'), 'export function priceOrder() {}\n');
   });
 
-  it('is named by every command, with exit code 2, and nothing is written', async () => {
+  it('is named by every command, with exit code 2 but for check and lint, which go on, and nothing is written', async () => {
     await rename(store('capabilities', 'order-pricing.yaml'), store('capabilities', 'order-pricing.yml'));
     const before = await everyFile();
 
@@ -1361,6 +1381,9 @@ describe('something in capabilities/ that looks like a capability and is not rea
         refused('capabilities/order-pricing.yml: must end in .yaml, in lower case'),
       );
     }
+    const line = 'capabilities/order-pricing.yml: must be called order-pricing.yaml\n';
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: line, stderr: '' });
+    expect(await run(['check'])).toEqual({ code: 1, stdout: `${line}No claim was checked.\n1 problem in the store, named above.\n`, stderr: '' });
     expect(await everyFile()).toEqual(before);
   });
 
@@ -1376,8 +1399,83 @@ describe('something in capabilities/ that looks like a capability and is not rea
         refused('capabilities/order-pricing.yaml: is a symbolic link; put the file itself in its place'),
       );
     }
+    for (const command of ['lint', 'check']) {
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 1, stderr: '' });
+      expect(result.stdout).toContain('capabilities/order-pricing.yaml: is a symbolic link; put the file itself in its place\n');
+    }
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect([await readFile(real, 'utf8'), await everyFile()]).toEqual(before);
+  });
+});
+
+describe('a .contextdoc that cannot be used, in a folder whose parent has a store', () => {
+  const inner = (): string => join(workspace, 'inner');
+  const here = (): string => join(inner(), '.contextdoc');
+  const noPermissions = process.platform === 'win32' || process.getuid?.() === 0;
+
+  beforeEach(async () => {
+    await initWithCapability();
+    expect((await run(bulkRule)).code).toBe(0);
+    await mkdir(inner());
+  });
+
+  const commands = [
+    ['init'], ['check'], ['lint'], ['lint', '--json'], ['show'], ['show', 'order-pricing'], ['show', '--file', 'src/pricing.ts'],
+    ['render'], bulkRule, ['capability', 'add', 'billing', '--title', 'T', '--summary', 'S.'], ['link', 'clm-00000002', 'src/pricing.ts'],
+  ];
+
+  async function expectRefused(message: string, todo: string): Promise<void> {
+    const before = await everyFile();
+    const refusal = (shown: string): Run => ({
+      code: 2,
+      stdout: '',
+      stderr: `ctxdoc: the store cannot be read: ${message.replace('<it>', shown)}\n  ${shown}: ${todo}\n`,
+    });
+    for (const command of commands) {
+      expect(await run(command, { cwd: inner() }), command.join(' ')).toEqual(refusal('.contextdoc'));
+      expect(await run([...command, '--store', 'inner/.contextdoc']), `${command.join(' ')} --store`).toEqual(refusal('inner/.contextdoc'));
+      if (command[0] === 'init') continue;
+      expect(await run(command, { env: { CONTEXTDOC_STORE: here() } }), `${command.join(' ')} by the variable`).toEqual(refusal('inner/.contextdoc'));
+    }
+    expect(await everyFile()).toEqual(before);
+    expect(await readdir(inner())).toEqual(['.contextdoc']);
+    expect((await readdir(workspace)).sort()).toEqual(['.contextdoc', 'inner']);
+  }
+
+  it('is refused by every command when it is a link that leads nowhere', async () => {
+    await symlink(join(workspace, 'gone'), here(), 'junction');
+    await expectRefused('<it>/ is a symbolic link that leads nowhere', 'put back the folder it leads to, or put the folder itself in its place');
+  });
+
+  it('is refused by every command when it is a link in a loop', async () => {
+    await symlink(here(), here(), 'junction');
+    await expectRefused('<it>/ is a symbolic link in a loop, so it leads nowhere', 'make it lead to the folder, or put the folder itself in its place');
+  });
+
+  it('is refused by every command when it is a file', async () => {
+    await writeFile(here(), 'x\n');
+    await expectRefused('<it> is not a folder', 'take it out of there, or put the folder of the store in its place');
+  });
+
+  it.skipIf(noPermissions).each([
+    ['read', 'none at all', 0o000],
+    ['read', 'only to enter', 0o300],
+    ['enter', 'only to read', 0o600],
+  ])('is refused by every command when there is no permission to %s it: %s', async (what, _given, mode) => {
+    await mkdir(here());
+    await chmod(here(), mode);
+    try {
+      await expectRefused(`there is no permission to ${what} <it>/`, 'give that permission back');
+    } finally {
+      await chmod(here(), 0o700);
+    }
+  });
+
+  it('is used when it is a link to a store', async () => {
+    await run(['init', '--store', 'other']);
+    await symlink(join(workspace, 'other'), here(), 'junction');
+    expect(await run(['show'], { cwd: inner() })).toEqual({ code: 0, stdout: 'No capabilities yet.\n', stderr: '' });
   });
 });
 
@@ -1415,23 +1513,51 @@ describe('a store that cannot be read whole', () => {
     expect(await readdir(workspace)).not.toContain('gone');
   });
 
-  it('is refused by check and lint when a change record ends in .yml, until it has its name back', async () => {
+  // Latin-1 has one byte for that letter, which is not UTF-8. Read as text, it would be saved as another character.
+  const withLatinByte = async (path: string): Promise<Buffer> => {
+    const bytes = Buffer.from((await readFile(path, 'utf8')).replace('copies', 'c\u00f3pies'), 'latin1');
+    await writeFile(path, bytes);
+    return bytes;
+  };
+  const later = { ids: { next: (prefix: 'clm' | 'chg') => encodeId(prefix, [0, 0, 0, 0, 20]) } };
+  const linkFile = ['link', 'clm-00000002', 'src/pricing.ts'];
+  const addBilling = ['capability', 'add', 'billing', '--title', 'T', '--summary', 'S.'];
+
+  it('has a capability that is not UTF-8 left as it is, and refuses what would write it or leave it out', async () => {
+    const path = store('capabilities', 'order-pricing.yaml');
+    const bytes = await withLatinByte(path);
+    for (const command of [bulkRule, linkFile, ['render']]) {
+      const { code, stderr } = await run(command, { replace: later });
+      expect({ code, stderr }, command[0]).toMatchObject({ code: 2, stderr: expect.stringMatching(/^ctxdoc: capabilities\/order-pricing\.yaml cannot be read\n {2}line \d+: the file is not UTF-8; /) as string });
+    }
+    expect(await readdir(store('changes'))).toHaveLength(2);
+    expect((await run(addBilling)).code).toBe(0);
+    expect(await readFile(path)).toEqual(bytes);
+  });
+
+  it('has a change record that is not UTF-8 left as it is by the commands that write', async () => {
+    const path = store('changes', '2026-12-17-chg-00000001.yaml');
+    const bytes = await withLatinByte(path);
+    for (const command of [bulkRule, linkFile, addBilling, ['render']]) {
+      expect(await run(command, { replace: later }), command[0]).toMatchObject({ code: 0, stderr: '' });
+    }
+    expect(await readFile(path)).toEqual(bytes);
+  });
+
+  it('is named by check and lint, which go on, when a change record ends in .yml, until it has its name back', async () => {
     const record = store('changes', '2026-12-17-chg-00000001.yaml');
     const misnamed = store('changes', '2026-12-17-chg-00000001.yml');
     await rename(record, misnamed);
     const before = await everyFile();
 
-    for (const command of [['check'], ['lint'], ['lint', '--json']]) {
-      expect(await run(command), command.join(' ')).toEqual({
-        code: 2,
-        stdout: '',
-        stderr: [
-          'ctxdoc: the store cannot be read: part of changes/ would be left out',
-          '  changes/2026-12-17-chg-00000001.yml: must be called 2026-12-17-chg-00000001.yaml',
-          '',
-        ].join('\n'),
-      });
-    }
+    const [file, problem] = ['changes/2026-12-17-chg-00000001.yml', 'must be called 2026-12-17-chg-00000001.yaml'];
+    expect(await run(['check'])).toEqual({
+      code: 1,
+      stdout: `${file}: ${problem}\n1 claim checked, and no code or test of it has changed.\n1 problem in the store, named above.\n`,
+      stderr: '',
+    });
+    expect(await run(['lint'])).toEqual({ code: 1, stdout: `${file}: ${problem}\n`, stderr: '' });
+    expect(JSON.parse((await run(['lint', '--json'])).stdout)).toEqual([{ file, problem }]);
     expect(await everyFile()).toEqual(before);
 
     await rename(misnamed, record);

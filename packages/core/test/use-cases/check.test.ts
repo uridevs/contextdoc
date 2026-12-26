@@ -149,7 +149,7 @@ const bulkToReview = (target: string, problem: string): object => ({
 
 describe('checkClaims', () => {
   it('finds nothing to review while the code is as it was linked, and counts only the claims tied to code', async () => {
-    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 3, toReview: [] });
+    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 3, toReview: [], problems: [], notRead: [] });
   });
 
   it('names the claim whose code changed and only the piece that did', async () => {
@@ -157,6 +157,8 @@ describe('checkClaims', () => {
     expect(await checkClaims({ store, anchoring })).toEqual({
       checked: 3,
       toReview: [bulkToReview(quantity, pieceChanged)],
+      problems: [],
+      notRead: [],
     });
   });
 
@@ -226,11 +228,20 @@ describe('checkClaims', () => {
     await expect(checkClaims({ store, anchoring })).rejects.toThrow(TypeError);
   });
 
-  it('refuses a store with an anchor whose target is not of its mode, instead of saying that it is as it was', async () => {
+  it('names a capability with an anchor whose target is not of its mode, instead of saying that it is as it was', async () => {
     const text = (await store.read('capability', 'customer-notice')) ?? '';
     expect(text).toContain(retry);
     await store.write('capability', 'customer-notice', text.replace(retry, 'src/notice.ts'));
-    await expect(checkClaims({ store, anchoring })).rejects.toThrow('capabilities/customer-notice.yaml cannot be read');
+    const file = 'capabilities/customer-notice.yaml';
+    expect(await checkClaims({ store, anchoring })).toEqual({
+      checked: 2,
+      toReview: [],
+      problems: [
+        { file, problem: 'claims[0].anchors[0].target: must be <path>#<symbol> when its mode is body' },
+        { file, problem: 'cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one' },
+      ],
+      notRead: [file],
+    });
   });
 
   it('writes nothing', async () => {
@@ -240,15 +251,22 @@ describe('checkClaims', () => {
     expect((await checkClaims({ store: readOnly, anchoring })).toReview).toHaveLength(2);
   });
 
-  it('refuses a store with a change record that would be left out, instead of saying that all is well', async () => {
-    const refusal = new CommandError('part of changes/ would be left out');
-    const leavingOut: Store = { ...store, list: (kind) => (kind === 'change' ? Promise.reject(refusal) : store.list(kind)) };
-    await expect(checkClaims({ store: leavingOut, anchoring })).rejects.toBe(refusal);
+  it('refuses a store whose change records cannot be reached, instead of saying that all is well', async () => {
+    const refusal = new CommandError('changes/ is a symbolic link that leads nowhere');
+    const notReached: Store = { ...store, files: (kind) => (kind === 'change' ? Promise.reject(refusal) : store.files(kind)) };
+    await expect(checkClaims({ store: notReached, anchoring })).rejects.toBe(refusal);
   });
 
-  it('refuses a store with a capability that cannot be read, instead of leaving its claims out', async () => {
+  it('names a capability that cannot be read, and checks the claims of the others all the same', async () => {
     await store.write('capability', 'customer-notice', 'contextdoc: 1\n');
-    await expect(checkClaims({ store, anchoring })).rejects.toThrow('capabilities/customer-notice.yaml cannot be read');
+    code.set(quantity, '6');
+    const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring });
+    expect({ checked, toReview, notRead }).toEqual({
+      checked: 2,
+      toReview: [bulkToReview(quantity, pieceChanged)],
+      notRead: ['capabilities/customer-notice.yaml'],
+    });
+    expect(problems).toContainEqual({ file: 'capabilities/customer-notice.yaml', problem: 'title: Invalid input: expected string, received undefined' });
   });
 });
 
@@ -279,7 +297,7 @@ describe('checkClaims with tests', () => {
     (await checkClaims({ store, anchoring })).toReview.map(({ claim, code: pieces, tests }) => ({ claim, code: pieces, tests }));
 
   it('counts a claim that has tests and no code', async () => {
-    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 4, toReview: [] });
+    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 4, toReview: [], problems: [], notRead: [] });
   });
 
   it('says that it is the test that changed, and not the code', async () => {

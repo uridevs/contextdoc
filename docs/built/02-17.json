@@ -1,0 +1,35 @@
+{
+  "kind": "change",
+  "part": "Check",
+  "summary": "The check says what is missing from what was saved, and what cannot be read, in time to get it back.",
+  "can": [
+    "Know that a claim is missing when its change record is still there, and the other way round.",
+    "Know that a claim was changed by hand, and what to put back.",
+    "Know which file cannot be read, why, and what to do."
+  ],
+  "rules": [
+    "The check and the review of the files name the same things, each with its file and the way out. They end with 1, and the rest of the claims are checked. When the settings file of the store is not valid or cannot be opened, the check is refused, with 2: it names that file alone, and the review of the files names the rest too.",
+    "A change record is named when it is empty, cannot be opened, is not valid or was written by a newer version, each with its own words.",
+    "A change record with another name counts, and the name that it must have is said. When the one with the right name is there too, that one counts.",
+    "When two files would take the same name, records or capabilities, each one is named with the others. If they are the same one, they are to be compared, to keep one with the claims of all and their ties to code and to tests. Those claims are checked, and none is said to be missing.",
+    "No file is sent to a name that another record or capability has without saying so: that one gets its own name first, and when their names go round, one goes aside first.",
+    "A claim is named when its text, its kind or a tie is not the one that its records say, and when a tie is there twice.",
+    "A file of the store that is not in UTF-8 is named, and no command writes it again.",
+    "When the folder of the store is a link to nowhere, a file or a folder with no permission, every command is refused and names it. None uses the store of a folder above.",
+    "A deleted record that nothing names or needs is not seen, and neither is a tie that a command cut short left only in its record.",
+    "Nothing is put back by itself, and no file changes."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store into a project of its own, to leave it as it is. Run: mkdir try-02-17 && cp -R fixtures/sample-store try-02-17/.contextdoc",
+    "Take the change record of a claim away. It prints nothing. Run: mv try-02-17/.contextdoc/changes/2026-12-17-chg-00000001.yaml try-02-17/kept.yaml",
+    "Check. It names the claim and the record to put back, and checks the nine claims. Run: node packages/cli/dist/bin.js check --store try-02-17/.contextdoc",
+    "Put the record back, and take its claim out by hand. It prints nothing. Run: mv try-02-17/kept.yaml try-02-17/.contextdoc/changes/2026-12-17-chg-00000001.yaml && sed '10,54d' fixtures/sample-store/capabilities/order-pricing.yaml > try-02-17/.contextdoc/capabilities/order-pricing.yaml",
+    "Check. It names the record, the claim that is missing with its text, and the two ways out, and checks the other eight. Run: node packages/cli/dist/bin.js check --store try-02-17/.contextdoc",
+    "Put the claim back with another text. It prints nothing. Run: sed 's/Five or more/Six or more/' fixtures/sample-store/capabilities/order-pricing.yaml > try-02-17/.contextdoc/capabilities/order-pricing.yaml",
+    "Review the files. It says that the text is not the one of its record, and the text to put back. Run: node packages/cli/dist/bin.js lint --store try-02-17/.contextdoc",
+    "Make a folder inside whose store is a link to nowhere. It prints nothing. Run: mkdir try-02-17/app && ln -s nowhere try-02-17/app/.contextdoc",
+    "Ask for the capabilities there. It is refused and names the link, and does not show those of the folder above. Run: (cd try-02-17/app && node ../../packages/cli/dist/bin.js show)",
+    "Leave the clone as it was. Run: rm -r try-02-17"
+  ]
+}

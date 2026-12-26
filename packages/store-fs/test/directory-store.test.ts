@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandError } from '@contextdoc/core';
+import { CommandError, serializeDocument } from '@contextdoc/core';
 import { storeContract } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryStore } from '../src/index.js';
@@ -109,7 +109,7 @@ describe('directory store', () => {
       'bad..name.yaml',
       (path) => writeFile(path, 'x\n'),
       'invalid capability id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name' +
-        '; if it is a capability, call it by its id, as in order-pricing.yaml; if not, take it out of capabilities/',
+        '; if it is a capability, call it by its id, as in order-pricing.yaml, but not over another file; if not, take it out of capabilities/',
     ],
   ])('names what looks like a capability and is not read, and lists none: %s', async (_kind, name, make, problem) => {
     const store = createDirectoryStore(root);
@@ -169,7 +169,7 @@ describe('directory store', () => {
       'bad..name.yaml',
       (path) => writeFile(path, 'x\n'),
       'invalid change id "bad..name": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name' +
-        '; if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml; if not, take it out of changes/',
+        '; if it is a change record, call it by its date and its id, as in 2026-12-17-chg-0000000a.yaml, but not over another file; if not, take it out of changes/',
     ],
   ])('names what looks like a change record and is not read, and lists none: %s', async (_kind, name, make, problem) => {
     const store = createDirectoryStore(root);
@@ -208,7 +208,7 @@ describe('directory store', () => {
     await writeFile(join(root, folder, `${id}.yml`), 'old\n');
 
     await expect(store.list(kind)).rejects.toMatchObject({
-      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; compare them and keep one`],
+      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`],
     });
   });
 
@@ -219,9 +219,36 @@ describe('directory store', () => {
 
     await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject({
       problems: [
-        `${folder}/${id}.yaml.yml: ${id}.yml is there too; compare them and keep one`,
-        `${folder}/${id}.yml: ${id}.yaml.yml is there too; compare them and keep one`,
+        `${folder}/${id}.yaml.yml: ${id}.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
+        `${folder}/${id}.yml: ${id}.yaml.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
       ],
+    });
+  });
+
+  it('says that the file with the good name is there when a copy has a name that is not an id', async () => {
+    const store = createDirectoryStore(root);
+    const text = serializeDocument('capability', { contextdoc: 1, id: 'order-pricing', title: 'Order price', summary: 'The price.', owners: [], paths: [], claims: [] });
+    await mkdir(join(root, 'capabilities'));
+    await writeFile(join(root, 'capabilities', 'order-pricing (copy).yaml'), text);
+    const invalid = (name: string): string =>
+      `capabilities/${name}.yaml: invalid capability id "${name}": use up to 128 letters, digits, ".", "_" and "-", no ".." and no device name; if it is a capability, `;
+    const outside = '; if not, take it out of capabilities/';
+    await expect(store.list('capability')).rejects.toMatchObject({ problems: [`${invalid('order-pricing (copy)')}call it order-pricing.yaml${outside}`] });
+
+    const keepOne =
+      'if they hold the same, compare them and keep one, called order-pricing.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one';
+    await writeFile(join(root, 'capabilities', 'order-pricing (2).yaml'), text);
+    await expect(store.list('capability')).rejects.toMatchObject({
+      problems: [
+        `${invalid('order-pricing (2)')}order-pricing (copy).yaml is there too; ${keepOne}${outside}`,
+        `${invalid('order-pricing (copy)')}order-pricing (2).yaml is there too; ${keepOne}${outside}`,
+      ],
+    });
+
+    await store.write('capability', 'order-pricing', text);
+    await rm(join(root, 'capabilities', 'order-pricing (2).yaml'));
+    await expect(store.list('capability')).rejects.toMatchObject({
+      problems: [`${invalid('order-pricing (copy)')}order-pricing.yaml is there too; ${keepOne}${outside}`],
     });
   });
 
@@ -277,5 +304,80 @@ describe('directory store', () => {
     await symlink(join(root, 'elsewhere'), join(root, 'capabilities'), 'junction');
 
     expect(await createDirectoryStore(root).list('capability')).toEqual(['order-pricing']);
+  });
+
+  it.each(folders)('gives every file that is or looks like one, with why it cannot be read: %s', async (kind, folder, id) => {
+    const store = createDirectoryStore(root);
+    expect(await store.files(kind)).toEqual([]);
+    await store.write(kind, id, 'good\n');
+    const path = (name: string): string => join(root, folder, name);
+    await writeFile(path(`${id}.yml`), 'other\n');
+    await writeFile(path('bad..name.YAML'), '');
+    await writeFile(path('latin.yaml'), Buffer.from('a: b\nc: caf\xe9\n', 'latin1'));
+    await mkdir(path('folder.yaml'));
+    await symlink(path(`${id}.yaml`), path('link.yaml'), 'file');
+    await writeFile(path('notes.txt'), 'x\n');
+    await writeFile(path(`._${id}.yaml`), 'x\n');
+
+    expect(await store.files(kind)).toEqual(
+      [
+        { name: `${id}.yaml`, ok: true, text: 'good\n' },
+        { name: `${id}.yml`, ok: true, text: 'other\n' },
+        { name: 'bad..name.YAML', ok: true, text: '' },
+        { name: 'folder.yaml', ok: false, problem: `is not a file; take it out of ${folder}/` },
+        { name: 'latin.yaml', ok: false, problem: notUtf8(2) },
+        { name: 'link.yaml', ok: false, problem: 'is a symbolic link; put the file itself in its place' },
+      ].sort((a, b) => (a.name < b.name ? -1 : 1)),
+    );
+  });
+
+  const notUtf8 = (line: number): string =>
+    `line ${String(line)}: the file is not UTF-8; put it back from git, or save it in UTF-8 and correct the characters that are wrong`;
+
+  it.each(folders)('refuses to read one that is not UTF-8, so that no command writes it again with another character: %s', async (kind, folder, id) => {
+    const store = createDirectoryStore(root);
+    await store.write(kind, id, 'x\n');
+    await writeFile(join(root, folder, `${id}.yaml`), Buffer.from('caf\xe9\n', 'latin1'));
+
+    const refused = expect(store.read(kind, id)).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({ message: `${folder}/${id}.yaml cannot be read`, problems: [notUtf8(1)] });
+    expect(await store.list(kind)).toEqual([id]);
+  });
+
+  // Windows has no such permission, and root needs none.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says that there is no permission to read a file', async () => {
+    const store = createDirectoryStore(root);
+    await store.write('change', record, 'x\n');
+    await chmod(join(root, 'changes', `${record}.yaml`), 0o000);
+
+    expect(await store.files('change')).toEqual([
+      { name: `${record}.yaml`, ok: false, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
+    ]);
+    await expect(store.read('change', record)).rejects.toMatchObject({
+      message: `changes/${record}.yaml cannot be read`,
+      problems: ['cannot be opened: there is no permission to read it. Give that permission back'],
+    });
+  });
+
+  it.each(folders)('gives no file when the folder is a link to nowhere, and says so: %s', async (kind, folder) => {
+    await symlink(join(root, 'gone'), join(root, folder), 'junction');
+    await expect(createDirectoryStore(root).files(kind)).rejects.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`,
+    });
+  });
+
+  it.each(['capabilities', 'changes', 'views'])('starts no change while %s/ is a link to nowhere, and lets go of the store', async (folder) => {
+    await symlink(join(root, 'gone'), join(root, folder), 'junction');
+    let started = false;
+    const change = (): Promise<void> => {
+      started = true;
+      return Promise.resolve();
+    };
+    await expect(createDirectoryStore(root).exclusively(change)).rejects.toMatchObject({
+      message: `the store cannot be read: ${folder}/ is a symbolic link that leads nowhere`,
+    });
+    expect(started).toBe(false);
+    expect(await readdir(root)).toEqual([folder]);
   });
 });

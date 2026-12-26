@@ -1,9 +1,9 @@
 import type { Anchor, AnchorMode, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
-import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
+import { readWholeStore, type LintProblem } from './lint.js';
 
 export interface CheckContext {
   store: Store;
@@ -24,20 +24,28 @@ export interface ClaimToReview {
   tests: Reason[];
 }
 
+export interface CheckResult {
+  /** How many claims were compared with their code and their tests. */
+  checked: number;
+  toReview: ClaimToReview[];
+  /** What is wrong or missing in the store itself: the same that lint names. */
+  problems: LintProblem[];
+  /** The files of the capabilities that could not be read, whose claims were not checked. */
+  notRead: string[];
+}
+
 /**
  * Compares the stored fingerprint of every anchor and every test with the code as it is now
  * (ADR-0008). It only informs: no claim and no file changes, and no test is run. What is no longer
  * there or cannot be read is a reason to review its claim, and so is a value that this version
- * cannot compare, because it does not have its rules. The rest are checked all the same.
+ * cannot compare, because it does not have its rules. The rest are checked all the same, and so are
+ * they when something of the store is missing or cannot be read, which is named too (ADR-0024).
  */
-export async function checkClaims({ store, anchoring }: CheckContext): Promise<{ checked: number; toReview: ClaimToReview[] }> {
+export async function checkClaims({ store, anchoring }: CheckContext): Promise<CheckResult> {
   let checked = 0;
   const toReview: ClaimToReview[] = [];
-  const listed = await store.list('capability');
-  // Only to refuse a store with a change record that would be left out: nothing is said to be well when part was not read.
-  await store.list('change');
-  for (const id of listed) {
-    const capability = await readListedCapability(store, id);
+  const { problems, capabilities, notRead } = await readWholeStore(store);
+  for (const capability of capabilities) {
     for (const claim of capability.claims) {
       const testRefs = claim.tests ?? [];
       if (claim.anchors.length === 0 && testRefs.length === 0) continue;
@@ -58,7 +66,7 @@ export async function checkClaims({ store, anchoring }: CheckContext): Promise<{
       }
     }
   }
-  return { checked, toReview };
+  return { checked, toReview, problems, notRead };
 }
 
 const changedIn: Readonly<Record<AnchorMode, string>> = {

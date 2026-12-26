@@ -6,8 +6,8 @@
     "Know which file or folder of the store could not be read, and what to do."
   ],
   "rules": [
-    "When something of the store would be left out, the check names it and ends with 2.",
-    "That is so for a folder of the store that is a link to nowhere, and for a change record whose name does not end as it must.",
+    "When something of the store cannot be read as it is, the check names it and does not end well: it ends with 1 when it goes on with the rest of the claims, and with 2 when it cannot.",
+    "It cannot go on when a folder of the store is a link to nowhere. A change record whose name does not end as it must counts all the same, and the check says the name that it must have.",
     "Nothing is repaired or renamed, and no file changes.",
     "A project with no capabilities yet ends well."
   ],
@@ -15,7 +15,7 @@
     "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
     "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-02-01",
     "Give a change record a name that ends in another way. It prints nothing. Run: mv try-02-01/changes/2026-12-17-chg-00000001.yaml try-02-01/changes/2026-12-17-chg-00000001.yml",
-    "Check. It names that file and says the name it must have. Run: node packages/cli/dist/bin.js check --store try-02-01",
+    "Check. It names that file, says the name it must have, and checks the nine claims. Run: node packages/cli/dist/bin.js check --store try-02-01",
     "Give it its name back, and put a link to nowhere in the place of the capabilities. It prints nothing. Run: mv try-02-01/changes/2026-12-17-chg-00000001.yml try-02-01/changes/2026-12-17-chg-00000001.yaml && mv try-02-01/capabilities try-02-01/kept && ln -s nowhere try-02-01/capabilities",
     "Check. It names the folder and says what to do. Run: node packages/cli/dist/bin.js check --store try-02-01",
     "Leave the clone as it was. Run: rm -r try-02-01"

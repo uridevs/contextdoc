@@ -118,6 +118,16 @@ export const storeContract: readonly StoreContractCase[] = [
     },
   },
   {
+    name: 'gives the files of the capabilities and of the change records, with their names and their texts',
+    async run(store) {
+      for (const kind of ['capability', 'change'] as const) {
+        same(await store.files(kind), [], `files(${kind}) of an empty store`);
+        await store.write(kind, idFor[kind], text);
+        same(await store.files(kind), [{ name: `${idFor[kind]}.yaml`, ok: true, text }], `files(${kind})`);
+      }
+    },
+  },
+  {
     name: 'keeps kinds apart, even for the same id',
     async run(store) {
       await store.write('capability', 'order-pricing', 'capability\n');
