@@ -32,10 +32,15 @@ export interface Recorded {
   /** The file of every change, also of one whose record cannot be read. */
   changeFiles: Map<string, string>;
   /** What is wrong in each one that cannot be read. What it says nobody knows, so nobody can answer (ADR-0024). */
-  notRead: LintProblem[];
+  notRead: NotRead[];
   names: Names;
   /** Who can answer. */
   people: People;
+}
+
+export interface NotRead extends LintProblem {
+  /** When the file itself may be good: a newer version wrote it, or the system does not let it be opened. */
+  because?: 'newer' | 'not-opened';
 }
 
 export async function lintStore(store: Store): Promise<LintProblem[]> {
@@ -274,9 +279,9 @@ function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded
   const putBack = `put it back from git as it was, or take it out of ${storeLayout.change.folder}/ if it never was one`;
   const read: { name: string; record: ChangeRecord }[] = [];
   const changeFiles = new Map<string, string>();
-  const notRead: LintProblem[] = [];
-  const cannotBeRead: Report = (file, problem) => {
-    notRead.push({ file, problem });
+  const notRead: NotRead[] = [];
+  const cannotBeRead = (file: string, problem: string, because?: NotRead['because']): void => {
+    notRead.push({ file, problem, ...(because !== undefined && { because }) });
     report(file, problem);
   };
   const named: NamedFile[] = [];
@@ -291,13 +296,14 @@ function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded
     }
     named.push({ name: file.name, rightName: nameMeantBy(file.name, storeLayout.change.extension), good: false });
     if (!file.ok) {
-      cannotBeRead(path, file.problem);
+      cannotBeRead(path, file.problem, file.notOpened === true ? 'not-opened' : undefined);
     } else if (file.text.trim() === '') {
       cannotBeRead(path, `is empty: ${putBack}`);
     } else {
-      parsed?.problems.forEach((problem) => { cannotBeRead(path, problem); });
-      if (parsed?.onlyUnknown === true) cannotBeRead(path, 'has a field or an operation that this version does not know: update ContextDoc to read it');
-      else if (!isNewer(file.text)) cannotBeRead(path, `cannot be read as a change record: ${putBack}`);
+      const because = isOfNewerVersion(file.text) ? 'newer' : undefined;
+      parsed?.problems.forEach((problem) => { cannotBeRead(path, problem, because); });
+      if (parsed?.ok === false && parsed.onlyUnknown === true) cannotBeRead(path, 'has a field or an operation that this version does not know: update ContextDoc to read it', because);
+      else if (because === undefined) cannotBeRead(path, `cannot be read as a change record: ${putBack}`);
     }
     const idInName = changeId.safeParse(/chg-[0-9a-z]{8}/.exec(file.name)?.[0]);
     if (idInName.success) changeFiles.set(idInName.data, path);
@@ -359,7 +365,7 @@ function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecor
 }
 
 /** Change records are kept as <date>-<id>, the layout of docs/architecture.md. */
-function hasRightName(name: string, record: ChangeRecord): boolean {
+export function hasRightName(name: string, record: ChangeRecord): boolean {
   const day = dayOf(record);
   const rest = `-${record.id}${storeLayout.change.extension}`;
   return day === undefined ? name.endsWith(rest) && /^\d{4}-\d\d-\d\d$/.test(name.slice(0, -rest.length)) : name === `${day}${rest}`;
@@ -470,6 +476,12 @@ function readableClaims(text: string): Pick<CapabilityFile, 'claims' | 'readWhol
   if (!capability.success || isNewer(text)) return { claims: [], readWhole: false };
   const read = capability.data.claims.map((claim) => readableClaim.safeParse(claim));
   return { claims: read.flatMap((claim) => (claim.success ? [claim.data] : [])), readWhole: read.every(({ success }) => success) };
+}
+
+/** Whether all that is wrong in a change record can be that a newer version wrote it. */
+export function isOfNewerVersion(text: string): boolean {
+  const parsed = parseDocument('changeRecord', text);
+  return !parsed.ok && (parsed.onlyUnknown === true || isNewer(text));
 }
 
 function isNewer(text: string): boolean {

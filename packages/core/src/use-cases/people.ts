@@ -24,7 +24,8 @@ export interface People {
   differ?: LintProblem;
 }
 
-interface OfPeople {
+/** What a record says of the list, with the file that it is in. */
+export interface OfPeople {
   file: string;
   after: readonly string[];
   list: readonly string[];
@@ -33,18 +34,30 @@ interface OfPeople {
 }
 
 /** By change. One has several only when it is in several files with wrong names, and nobody knows which one is good. */
-type ByChange = ReadonlyMap<string, readonly OfPeople[]>;
+export type ByChange = ReadonlyMap<string, readonly OfPeople[]>;
+
+/** The records of the list. */
+export function peopleByChange(records: readonly KeptRecord[]): ByChange {
+  const byChange = new Map<string, OfPeople[]>();
+  for (const one of records) {
+    const its = whatItSaysOfPeople(one);
+    if (its !== undefined) byChange.set(one.record.id, [...(byChange.get(one.record.id) ?? []), its]);
+  }
+  return byChange;
+}
+
+export function whatItSaysOfPeople({ file, record }: KeptRecord): OfPeople | undefined {
+  for (const operation of record.delta) {
+    if (operation.op !== 'people') continue;
+    const { after = [], list, add = [], remove = [] } = operation;
+    return { file, after, list, add, remove };
+  }
+  return undefined;
+}
 
 /** This is the only place that says who is on the list. */
 export function peopleOf(records: readonly KeptRecord[]): People {
-  const byChange = new Map<string, OfPeople[]>();
-  for (const { file, record } of records) {
-    for (const operation of record.delta) {
-      if (operation.op !== 'people') continue;
-      const { after = [], list, add = [], remove = [] } = operation;
-      byChange.set(record.id, [...(byChange.get(record.id) ?? []), { file, after, list, add, remove }]);
-    }
-  }
+  const byChange = peopleByChange(records);
   const all = [...byChange.values()].flat();
   const comesBefore = new Set(all.flatMap(({ after }) => after));
   // By what each one comes after, and never by its date: a clock can be wrong.
@@ -125,9 +138,7 @@ function whyWrong({ file, after, list, add, remove }: OfPeople, byChange: ByChan
   // Without one of them nobody knows what the list was.
   if (after.some((change) => !byChange.has(change))) return [];
   const before = after.flatMap((change) => byChange.get(change) ?? []);
-  const left = new Set([...inAllOf(before), ...add].filter((name) => !remove.includes(name)));
-  const tooMany = list.filter((name) => !left.has(name));
-  const lacks = sortIds(left).filter((name) => !list.includes(name));
+  const { tooMany, lacks } = notWhatItLeft({ list, add, remove }, before);
   if (tooMany.length + lacks.length === 0) return [];
   const wrong = [
     ...(tooMany.length > 0 ? [`${together(tooMany)} should not be on it`] : []),
@@ -135,6 +146,12 @@ function whyWrong({ file, after, list, add, remove }: OfPeople, byChange: ByChan
   ].join(', and ');
   const orBefore = before.length === 0 ? '' : `. If it is as it was there, look at ${together(before.map((one) => one.file))}, which it comes after`;
   return [{ file, problem: `does not have the list that its change left: ${wrong}. ${putBack}${orBefore}` }];
+}
+
+/** Who is on a list and should not be, and who should be and is not, by what its change did to the records before it. */
+export function notWhatItLeft({ list, add, remove }: Pick<OfPeople, 'list' | 'add' | 'remove'>, before: readonly OfPeople[]): { tooMany: string[]; lacks: string[] } {
+  const left = new Set([...inAllOf(before), ...add].filter((name) => !remove.includes(name)));
+  return { tooMany: list.filter((name) => !left.has(name)), lacks: sortIds(left).filter((name) => !list.includes(name)) };
 }
 
 /** The records that come after themselves. None of a ring is a last one, so without this the list would look empty. */
@@ -154,19 +171,21 @@ function whyInRings(byChange: ByChange): LintProblem[] {
     }
   }
   // What is left is in a ring, or after one.
-  const comesAfterItself = (change: string): boolean => {
-    const seen = new Set<string>();
-    const toSee = beforeOf(change);
-    for (let one = toSee.pop(); one !== undefined; one = toSee.pop()) {
-      if (one === change) return true;
-      if (seen.has(one)) continue;
-      seen.add(one);
-      toSee.push(...beforeOf(one));
-    }
-    return false;
-  };
   return [...waitsFor.keys()]
-    .filter(comesAfterItself)
+    .filter((change) => comesAfterItself(change, beforeOf(change), byChange))
     .flatMap((change) => byChange.get(change) ?? [])
     .map(({ file }) => ({ file, problem: `comes after itself, so nobody can tell which record ${ofTheList} is the last one. ${putBack}` }));
+}
+
+/** Whether a change comes after itself, by one step or by several, if it comes after those. */
+export function comesAfterItself(change: string, after: readonly string[], byChange: ByChange): boolean {
+  const seen = new Set<string>();
+  const toSee = [...after];
+  for (let one = toSee.pop(); one !== undefined; one = toSee.pop()) {
+    if (one === change) return true;
+    if (seen.has(one)) continue;
+    seen.add(one);
+    toSee.push(...(byChange.get(one) ?? []).flatMap((its) => its.after));
+  }
+  return false;
 }

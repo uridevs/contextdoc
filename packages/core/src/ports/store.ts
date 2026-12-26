@@ -23,7 +23,11 @@ export function documentPath(kind: StoreKind, id: string): string {
 export const SETTINGS_ID = 'contextdoc';
 
 /** A file that is, or looks like, a document of a kind, whatever its name: its text, or why it cannot be read and what to do. */
-export type StoreFile = { name: string } & ({ ok: true; text: string } | { ok: false; problem: string });
+export type StoreFile = { name: string } & (
+  | { ok: true; text: string }
+  /** notOpened when the system does not let it be opened, such as for lack of permission: nobody knows what is in it. */
+  | { ok: false; problem: string; notOpened?: true }
+);
 
 export interface Store {
   /**

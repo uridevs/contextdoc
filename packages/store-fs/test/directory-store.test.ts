@@ -422,7 +422,7 @@ describe('directory store', () => {
     await chmod(join(root, 'changes', `${record}.yaml`), 0o000);
 
     expect(await store.files('change')).toEqual([
-      { name: `${record}.yaml`, ok: false, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
+      { name: `${record}.yaml`, ok: false, notOpened: true, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
     ]);
     await expect(store.read('change', record)).rejects.toMatchObject({
       message: `changes/${record}.yaml cannot be read`,

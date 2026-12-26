@@ -1,0 +1,306 @@
+import { execFileSync } from 'node:child_process';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { lintStore, waysOut, type WayOut } from '@contextdoc/core';
+import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
+import { createDirectoryStore } from '@contextdoc/store-fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { systemEnvironment } from '../src/index.js';
+
+// What git has of a file that stops the commands (ADR-0024), with the real git, each test in a repository of its own. What
+// it gives is then done in a copy, where nothing may be wrong after it.
+
+const [ada, marta, pedro] = ['Ada Example', 'Marta Example', 'Pedro Example'];
+const keyOf = (id: string): string => `2026-12-17-chg-${id.padStart(8, '0')}`;
+const fileOf = (id: string): string => `changes/${keyOf(id)}.yaml`;
+const first = { id: 'a1', list: [ada] };
+const second = { id: 'a2', after: ['a1'], list: [ada, pedro], add: [pedro] };
+const third = { id: 'a3', after: ['a2'], list: [ada, marta, pedro], add: [marta] };
+const without = (text: string, name: string): string => text.replace(`      - ${name}\n`, '');
+
+let folder: string;
+/** The repository, with a space and a $ in its path. */
+let root: string;
+
+beforeEach(async () => {
+  folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-way-out-')));
+  root = join(folder, 'my $HOME project');
+  await mkdir(join(root, '.contextdoc', 'changes'), { recursive: true });
+  await writeFile(join(root, '.contextdoc', 'contextdoc.yaml'), 'contextdoc: 1\nproject: sample-app\n');
+  git('init', '--quiet', '--initial-branch=main');
+  expect(git('rev-parse', '--show-toplevel')).toBe(root);
+  commit();
+});
+
+afterEach(async () => {
+  await rm(folder, { recursive: true, force: true });
+});
+
+// Without the git of whoever runs the tests: no global settings, and no repository above.
+const env = (extra: Record<string, string> = {}): Record<string, string | undefined> => ({
+  ...process.env,
+  ...{ GIT_CONFIG_GLOBAL: join(folder, 'no-such-config'), GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: folder },
+  ...{ GIT_AUTHOR_NAME: ada, GIT_AUTHOR_EMAIL: 'ada@example.com', GIT_COMMITTER_NAME: ada, GIT_COMMITTER_EMAIL: 'ada@example.com' },
+  ...extra,
+});
+
+function gitAt(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, env: env(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+const git = (...args: string[]): string => gitAt(root, ...args);
+
+function commit(): string {
+  git('add', '--all');
+  git('commit', '--quiet', '--allow-empty', '--message', 'Change');
+  return git('rev-parse', 'HEAD');
+}
+
+const pathOf = (id: string, at = root): string => join(at, '.contextdoc', fileOf(id));
+async function write(id: string, text: string): Promise<void> {
+  // git takes a folder away with its last file.
+  await mkdir(join(root, '.contextdoc', 'changes'), { recursive: true });
+  await writeFile(pathOf(id), text);
+}
+async function made(one: PeopleRecordCase): Promise<string> {
+  const { text } = peopleRecord(one);
+  await write(one.id, text);
+  return text;
+}
+
+const waysAt = (at = root, cwd = at, extra: Record<string, string> = {}): Promise<WayOut[]> => {
+  const store = join(at, '.contextdoc');
+  return waysOut({ store: createDirectoryStore(store), history: systemEnvironment(cwd, env(extra)).git.history(store) });
+};
+
+/** Every file of a repository but its objects, byte by byte: also the index, which only looking must not write. */
+async function everything(at: string): Promise<Record<string, string>> {
+  const all: Record<string, string> = {};
+  for (const entry of await readdir(at, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (!entry.isFile()) continue;
+    all[path.slice(at.length)] = await readFile(path, 'latin1').catch(() => 'cannot be opened');
+  }
+  return all;
+}
+
+/** The ways out, once it is sure that to look for them changed nothing. */
+async function ways(): Promise<WayOut[]> {
+  const before = await everything(root);
+  const given = await waysAt();
+  expect(await everything(root)).toEqual(before);
+  return given;
+}
+
+/** Does what was given, in a copy, where nothing is wrong after it. */
+async function works(given: readonly WayOut[]): Promise<void> {
+  const copy = join(folder, 'copy');
+  await rm(copy, { recursive: true, force: true });
+  await cp(root, copy, { recursive: true });
+  for (const way of given) {
+    const path = `.contextdoc/${way.file}`;
+    if (way.do === 'restore') gitAt(copy, 'restore', ...(way.from === 'commit' ? [`--source=${way.commit}`, '--staged'] : []), '--worktree', '--', path);
+    else if (way.do === 'take-out') await rm(join(copy, path));
+    else throw new Error(`it cannot be done here: ${way.do}`);
+  }
+  expect(await lintStore(createDirectoryStore(join(copy, '.contextdoc')))).toEqual([]);
+}
+
+const restore = (id: string, commitId: string): WayOut => ({ file: fileOf(id), do: 'restore', from: 'commit', commit: commitId });
+
+describe('the way out in git', () => {
+  it.each<[string, () => void]>([
+    ['changed and not committed', () => undefined],
+    ['added with git add', () => { git('add', '--all'); }],
+    ['in a commit', () => { commit(); }],
+  ])('is the commit that has it good: %s', async (_what, then) => {
+    const text = await made(first);
+    const good = commit();
+    await write('a1', text.replace('list:\n', `list:\n      - Aaron\n`));
+    then();
+    const given = await ways();
+    expect(given).toEqual([restore('a1', good)]);
+    await works(given);
+  });
+
+  it('is the merge commit, when the file was added in it', async () => {
+    await made(first);
+    commit();
+    git('switch', '--quiet', '--create', 'other');
+    await writeFile(join(root, 'other.txt'), 'other');
+    commit();
+    git('switch', '--quiet', 'main');
+    await writeFile(join(root, 'main.txt'), 'main');
+    commit();
+    git('merge', '--quiet', '--no-commit', '--no-ff', 'other');
+    const text = await made(second);
+    const merge = commit();
+    expect(git('rev-list', '--parents', '--max-count=1', merge).split(' ')).toHaveLength(3);
+    await write('a2', without(text, ada));
+    commit();
+    const given = await ways();
+    expect(given).toEqual([restore('a2', merge)]);
+    await works(given);
+  });
+
+  it('is first to get the whole history, in a clone that has a part', async () => {
+    const text = await made(first);
+    commit();
+    await write('a1', '');
+    commit();
+    const clone = join(folder, 'clone');
+    gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
+    expect(await waysAt(clone)).toEqual([{ file: fileOf('a1'), do: 'get-history' }]);
+    gitAt(clone, 'fetch', '--quiet', '--unshallow');
+    const [way] = await waysAt(clone);
+    expect(way).toMatchObject({ do: 'restore', from: 'commit' });
+    expect(gitAt(clone, 'show', `${way?.do === 'restore' && way.from === 'commit' ? way.commit : ''}:.contextdoc/${fileOf('a1')}`)).toBe(text.trim());
+  });
+
+  it('is the one that mended it, when it was added wrong and changed again', async () => {
+    const { text } = peopleRecord(first);
+    await write('a1', '');
+    commit();
+    await write('a1', text);
+    const mended = commit();
+    await write('a1', without(text, ada));
+    commit();
+    const given = await ways();
+    expect(given).toEqual([restore('a1', mended)]);
+    await works(given);
+  });
+
+  it('is of each one, when the last one and the one before it were both changed', async () => {
+    await made(first);
+    const before = await made(second);
+    const good = commit();
+    const last = await made(third);
+    const goodLast = commit();
+    await write('a2', without(before, ada));
+    await write('a3', without(last, marta));
+    commit();
+    const given = await ways();
+    expect(given).toEqual([restore('a2', good), restore('a3', goodLast)]);
+    await works(given);
+  });
+
+  it.each<[string, () => void, object]>([
+    ['not added', () => undefined, { added: false, inCommits: false }],
+    ['added', () => { git('add', '--all'); }, { added: true, inCommits: false }],
+    ['in a commit', () => { commit(); }, { added: true, inCommits: true }],
+    ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `.contextdoc/${fileOf('a2')}`); }, { added: false, inCommits: true }],
+  ])('is to take it out, when git never had it good: %s', async (_what, then, how) => {
+    await made(first);
+    commit();
+    await write('a2', 'nothing');
+    then();
+    const given = await ways();
+    expect(given).toEqual([{ file: fileOf('a2'), do: 'take-out', ...how }]);
+    await works(given);
+  });
+
+  it('is what was added, when only that is good', async () => {
+    const text = await made(first);
+    git('add', '--all');
+    await write('a1', without(text, ada));
+    const given = await ways();
+    expect(given).toEqual([{ file: fileOf('a1'), do: 'restore', from: 'added' }]);
+    await works(given);
+  });
+
+  it('is the commit of another branch, when this one never had it good', async () => {
+    const text = await made(first);
+    git('switch', '--quiet', '--create', 'other');
+    const good = commit();
+    git('switch', '--quiet', 'main');
+    await write('a1', without(text, ada));
+    commit();
+    const given = await ways();
+    expect(given).toEqual([restore('a1', good)]);
+    await works(given);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is to let it be opened, when there is no permission', async () => {
+    await made(first);
+    commit();
+    await chmod(pathOf('a1'), 0o000);
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'let-open' }]);
+  });
+
+  it('is to update, when it is of a newer version', async () => {
+    const text = await made(first);
+    commit();
+    await write('a1', text.replace('contextdoc: 1', 'contextdoc: 2'));
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'update' }]);
+  });
+
+  it('leaves alone another record that is changed and not committed', async () => {
+    const text = await made(first);
+    const link = text.replace(/delta:[^]*status/, 'delta: []\nstatus').replace('000000a1', '000000b1');
+    await write('b1', link);
+    const good = commit();
+    await write('b1', link.replace(/intent: .*/, 'intent: Another.'));
+    await write('a1', '');
+    const given = await ways();
+    expect(given).toEqual([restore('a1', good)]);
+    await works(given);
+    expect(await readFile(pathOf('b1', join(folder, 'copy')), 'utf8')).toContain('Another.');
+  });
+
+  it('is the same in a file that is not UTF-8, and one side of a merge that is not finished', async () => {
+    const text = await made(first);
+    const good = commit();
+    await writeFile(pathOf('a1'), Buffer.from([0x61, 0xff, 0x0a]));
+    commit();
+    expect(await ways()).toEqual([restore('a1', good)]);
+    git('switch', '--quiet', '--create', 'other', good);
+    await write('a1', without(text, ada));
+    commit();
+    expect(() => git('merge', '--quiet', 'main')).toThrow();
+    expect(await ways()).toEqual([restore('a1', good)]);
+  });
+});
+
+describe('when git cannot say', () => {
+  it('is to take it out in a folder with no repository, where there is nothing to put back', async () => {
+    await write('a1', '');
+    await rm(join(root, '.git'), { recursive: true });
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
+  });
+
+  it('is to mend git when there is no git, or when the repository is broken, and never to take it out', async () => {
+    await write('a1', '');
+    const others = Object.keys(process.env).filter((name) => name.toUpperCase() === 'PATH').map((name) => [name, folder]);
+    expect(await waysAt(root, root, { ...(Object.fromEntries(others) as Record<string, string>), PATH: folder })).toEqual([
+      { file: fileOf('a1'), do: 'mend-git', why: ['cannot read git: the git command was not found. Install git, or add it to PATH'] },
+    ]);
+    await rm(join(root, '.git'), { recursive: true });
+    await writeFile(join(root, '.git'), `gitdir: ${join(folder, 'gone')}\n`);
+    expect(await waysAt()).toMatchObject([{ do: 'mend-git', why: [expect.stringContaining('git says "fatal: ') as string] }]);
+  });
+});
+
+describe('git is asked in the repository of the store', () => {
+  it('from any folder, in a hook, and whatever the person has set in git', async () => {
+    await made(first);
+    const good = commit();
+    await write('a1', '');
+    const expected = [restore('a1', good)];
+    expect(await waysAt(root, folder)).toEqual(expected);
+    expect(await waysAt(root, join(root, '.contextdoc', 'changes'))).toEqual(expected);
+    // What git gives to a hook.
+    expect(await waysAt(root, root, { GIT_DIR: '.git', GIT_INDEX_FILE: '.git/index' })).toEqual(expected);
+    for (const [key, value] of [['log.follow', 'true'], ['color.ui', 'always'], ['diff.renames', 'copies'], ['core.quotePath', 'true'], ['log.showSignature', 'true']] as const) git('config', key, value);
+    expect(await ways()).toEqual(expected);
+  });
+
+  it('with a name that git could read as a pattern', async () => {
+    // The pattern would find this one, which is older.
+    await writeFile(join(root, '.contextdoc', 'changes', 'a 1 $copy.yaml'), peopleRecord(first).text);
+    commit();
+    await writeFile(join(root, '.contextdoc', 'changes', 'a [1] $copy.yaml'), peopleRecord(second).text);
+    const good = commit();
+    await writeFile(join(root, '.contextdoc', 'changes', 'a [1] $copy.yaml'), '');
+    expect(await ways()).toEqual([{ file: 'changes/a [1] $copy.yaml', do: 'restore', from: 'commit', commit: good }]);
+  });
+});

@@ -1,0 +1,22 @@
+/** What git has of the files of the store. It only reads: neither the files nor what was added with git add change. */
+export interface History {
+  /**
+   * What git has of one file, given by its path in the store, or undefined when the store is in no repository. Rejects with a
+   * CommandError when git cannot be read: then nobody knows what it has.
+   */
+  of(file: string): Promise<FileHistory | undefined>;
+}
+
+export interface FileHistory {
+  /** False in a clone that has only the last part of the history: a good version can be in the part that is missing. */
+  whole: boolean;
+  /** Each version that a commit has: first those of the commits before this one, then those of the others, each time the oldest first. */
+  versions: readonly ({ commit: string } & VersionText)[];
+  /** What git add left. None when the file is not added. */
+  added?: VersionText;
+}
+
+export interface VersionText {
+  /** None when it is not text in UTF-8, or when git cannot take one version from there, as while a merge is not finished. */
+  text?: string;
+}

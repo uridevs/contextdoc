@@ -47,6 +47,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
     config: (key) => (key === 'user.name' ? Promise.resolve(git[key]) : Promise.reject(new Error(`asked for ${key}`))),
     head: () => Promise.resolve(git.head),
     root: () => Promise.resolve(git.root ?? workspace),
+    history: () => ({ of: () => Promise.resolve(undefined) }),
   };
   const environment: CliEnvironment = {
     cwd: options.cwd ?? workspace,

@@ -1,7 +1,7 @@
-import type { Clock, IdSource } from '@contextdoc/core';
+import type { Clock, History, IdSource } from '@contextdoc/core';
 
 /**
- * What a git repository can tell the command line: the author, the current commit and its root folder.
+ * What a git repository can tell the command line: the author, the current commit, its root folder and what it has of a store.
  * When git cannot be read, all reject with a CommandError that says why.
  */
 export interface GitReader {
@@ -10,6 +10,8 @@ export interface GitReader {
   head(): Promise<string>;
   /** The folder that the paths of the store are relative to. */
   root(): Promise<string>;
+  /** What git has of the files of a store, given by its folder, in the repository that the folder is in. */
+  history(store: string): History;
 }
 
 /** What a person did when they were asked: typed a line, left without one, or stopped the command with Ctrl-C. */

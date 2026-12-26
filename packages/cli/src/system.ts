@@ -1,7 +1,9 @@
+import { isUtf8 } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { CommandError, encodeId } from '@contextdoc/core';
+import { CommandError, encodeId, type FileHistory, type VersionText } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
 import { nonEmpty } from './locate-store.js';
 import { ownTerminal } from './terminal.js';
@@ -121,6 +123,77 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
         throw gitProblem('the root of the repository', error);
       }
     },
+    history: (store) => ({
+      async of(file) {
+        try {
+          return await historyOf(join(store, file), cwd, env);
+        } catch (error) {
+          // Not the message of a repository that is broken, which says where it was looked for.
+          if (exitOf(error).stderr.includes('not a git repository (or any')) return undefined;
+          throw gitProblem('the history of the store', error);
+        }
+      },
+    }),
+  };
+}
+
+/** Reads only: none of these commands writes the index, not even to bring it up to date, as git status does. */
+async function historyOf(path: string, cwd: string, env: CliEnvironment['env']): Promise<FileHistory> {
+  const [folder, name] = [dirname(path), basename(path)];
+  const options = { cwd: folder, env: { ...env, ...repositoryFrom(cwd, env), LC_ALL: 'C' }, encoding: 'buffer', maxBuffer: 2 ** 28 } as const;
+  const git = async (args: string[], input = ''): Promise<Buffer> => {
+    // A name is never read as a pattern.
+    const running = run('git', ['--literal-pathspecs', ...args], options);
+    // When git ends before it reads all, how it ended says why.
+    running.child.stdin?.on('error', () => undefined).end(input);
+    return (await running).stdout;
+  };
+  const lines = async (args: string[], input?: string): Promise<string[]> => (await git(args, input)).toString('utf8').split('\n').filter((line) => line !== '');
+  const textOf = async (blob: string): Promise<VersionText> => {
+    const bytes = await git(['cat-file', 'blob', blob]);
+    return isUtf8(bytes) ? { text: bytes.toString('utf8') } : {};
+  };
+
+  const [isPart] = await lines(['rev-parse', '--is-shallow-repository']);
+  const hasCommits = await lines(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).then(() => true, (error: unknown) => {
+    // It ends so, and in silence, when the branch has no commits yet.
+    if (exitOf(error).code === 1) return false;
+    throw error;
+  });
+  // The full history also has what a merge left out, and the changes that a merge itself made.
+  const commitsOf = (...which: string[]): Promise<string[]> => lines(['rev-list', '--full-history', '--topo-order', '--reverse', ...which, '--', name]);
+  const commits = hasCommits ? [...(await commitsOf('HEAD')), ...(await commitsOf('--all', '--not', 'HEAD'))] : await commitsOf('--all');
+  // For each commit, its id and then ":<mode> <mode> <blob> <blob> <what>" for the file, once for each parent.
+  const changes = commits.length === 0 ? [] : await lines(['diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '--', name], `${commits.join('\n')}\n`);
+  const blobs = new Map<string, string>();
+  let commit = '';
+  for (const line of changes) {
+    const blob = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(line)?.[1];
+    if (blob === undefined) commit = line;
+    // All zeros where the commit took it out.
+    else if (!/^0+$/.test(blob) && !blobs.has(blob)) blobs.set(blob, commit);
+  }
+  const versions: ({ commit: string } & VersionText)[] = [];
+  for (const [blob, its] of blobs) versions.push({ commit: its, ...(await textOf(blob)) });
+
+  // "<mode> <blob> <stage>", then a tab and the name. While a merge is not finished there are several, none with stage 0.
+  const added = (await git(['ls-files', '--stage', '-z', '--', name])).toString('utf8').split('\0').filter((entry) => entry !== '');
+  const blob = /^\d+ ([0-9a-f]+) 0\t/.exec(added[0] ?? '')?.[1];
+  return { whole: isPart !== 'true', versions, ...(added.length > 0 && { added: blob === undefined ? {} : await textOf(blob) }) };
+}
+
+/**
+ * What git gives to a hook says which repository it is, from the folder where the command runs. The files are asked for
+ * from their own folder, so it is said whole.
+ */
+function repositoryFrom(cwd: string, env: CliEnvironment['env']): Record<string, string> {
+  const folder = env['GIT_DIR'];
+  if (folder === undefined || folder === '') return {};
+  const index = env['GIT_INDEX_FILE'];
+  return {
+    GIT_DIR: resolve(cwd, folder),
+    GIT_WORK_TREE: resolve(cwd, env['GIT_WORK_TREE'] ?? '.'),
+    ...(index !== undefined && { GIT_INDEX_FILE: resolve(cwd, index) }),
   };
 }
 
@@ -158,5 +231,5 @@ function gitProblem(what: string, error: unknown, needed = ''): CommandError {
 /** How a command ended: its exit code or the signal that stopped it, or the system's code when it could not be started. */
 function exitOf(error: unknown): { code: unknown; signal: unknown; stderr: string } {
   const { code, signal, stderr } = error as { code?: unknown; signal?: unknown; stderr?: unknown };
-  return { code, signal, stderr: typeof stderr === 'string' ? stderr : '' };
+  return { code, signal, stderr: typeof stderr === 'string' ? stderr : Buffer.isBuffer(stderr) ? stderr.toString('utf8') : '' };
 }

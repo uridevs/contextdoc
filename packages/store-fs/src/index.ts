@@ -151,7 +151,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
 }
 
 /** The text of a file, or why it cannot be read, or undefined when it is not there. */
-async function readWhole(path: string): Promise<{ ok: true; text: string } | { ok: false; problem: string } | undefined> {
+async function readWhole(path: string): Promise<{ ok: true; text: string } | { ok: false; problem: string; notOpened?: true } | undefined> {
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
@@ -159,7 +159,7 @@ async function readWhole(path: string): Promise<{ ok: true; text: string } | { o
     if (isMissing(error)) return undefined;
     // Node names the system call only in errors that come from the operating system.
     if (!(error instanceof Error && 'syscall' in error)) throw error;
-    return { ok: false, problem: isDenied(error) ? noPermission : `cannot be opened: ${error.message}` };
+    return { ok: false, notOpened: true, problem: isDenied(error) ? noPermission : `cannot be opened: ${error.message}` };
   }
   return isUtf8(bytes) ? { ok: true, text: bytes.toString('utf8') } : { ok: false, problem: whyNotUtf8(bytes) };
 }

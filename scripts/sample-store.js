@@ -151,6 +151,7 @@ export async function writeSampleStore(storeFolder) {
         config: () => Promise.resolve(undefined),
         head: () => Promise.resolve(sampleAppCommit),
         root: () => Promise.resolve(repository),
+        history: () => ({ of: () => Promise.resolve(undefined) }),
       },
     });
     if (code !== 0) {
