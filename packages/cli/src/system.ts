@@ -26,13 +26,15 @@ const CHECK_GIT = 'Check that git --version works, or install git again';
 
 function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
   // LC_ALL: the reasons below are read from git's own messages, so they must be in English.
-  const git = async (args: string[]): Promise<string> =>
-    (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout.trim();
+  const answer = async (args: string[]): Promise<string> => (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout;
+  const git = async (args: string[]): Promise<string> => (await answer(args)).trim();
 
   return {
     async config(key) {
       try {
-        return nonEmpty(await git(['config', '--get', key]));
+        // git ends the value with one line feed. Any other is part of it.
+        const value = (await answer(['config', '--get', key])).replace(/\n$/, '');
+        return nonEmpty(value) === undefined ? undefined : value;
       } catch (error) {
         // git config exits 1 when the key is not set.
         if (exitOf(error).code === 1) return undefined;

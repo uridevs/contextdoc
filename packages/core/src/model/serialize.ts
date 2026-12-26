@@ -32,7 +32,8 @@ export function parseDocument<K extends DocumentKind>(kind: K, text: string): Va
 /** The plain data of a YAML text, before any schema, or its syntax error with its line. */
 export function parseYaml(text: string): Validation<unknown> {
   try {
-    return { ok: true, value: parse(text, { prettyErrors: true, uniqueKeys: true }) as unknown };
+    // 'error': the errors are thrown, and the library prints nothing by itself. With 'silent' it would not throw them.
+    return { ok: true, value: parse(text, { prettyErrors: true, uniqueKeys: true, logLevel: 'error' }) as unknown };
   } catch (error) {
     if (error instanceof YAMLParseError) {
       return { ok: false, problems: [describeYamlError(error)] };

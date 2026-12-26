@@ -56,6 +56,18 @@ node packages/cli/dist/bin.js lint
 
 Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. The author of a claim or a link is `git config user.name`, or `CONTEXTDOC_ACTOR_NAME` when it is set. Of the author, only that name is stored; when it holds an e-mail, both commands exit 2, write nothing and ask for a name and surname. A store written by an earlier version may also have the e-mail of an author in the field `email`: it is still read and stays as it is, and `show --json` leaves that field out. When git cannot be read, `claim add`, `link`, `check` and `show --file` exit 2 and say why and what to do next: not a git repository, git not found or not working, or git's own words. Only `claim add` needs a commit: it exits 2 too when the repository has none yet. Something in `capabilities/` that looks like a capability and is not a plain file called `<id>.yaml`, such as a symbolic link, a folder or a file ending in `.yml`, is never left out in silence: every command that reads or writes capabilities names it, exits 2 and writes nothing. They do the same when `capabilities/` is a symbolic link that leads nowhere or to something that is not a folder; a project with no `capabilities/` yet is a new one, and `check` exits 0. `check` and `lint` refuse in the same way what looks like a change record in `changes/` and is not read, such as a file ending in `.yml`, and say the name it must have, or that the file with that name is there too, so that you compare them and keep one; and also when `changes/` itself is such a link. What Emacs and macOS put beside a file, called `.#<name>` and `._<name>`, is left aside, and in `capabilities/` so is anything else that starts with a dot: no id does. Nothing is repaired or renamed for you. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one. `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
 
+### Texts
+
+A text is one line, and it is shown as what it is.
+
+| Text | What happens |
+|---|---|
+| Accents, quotes, and the letters of any alphabet | Stored and shown as they are. |
+| Invisible characters, those that change the direction of reading, and those with no meaning of their own, also those inside some emoji and some words, such as in Persian | Stored as they are, because some languages need them, and shown marked with their code: `{U+200B}`. |
+| Line breaks and control characters, a tab included | Accepted in no new text: a claim, its sources and its alternatives, a title, a summary, an owner, a path, the name of an author or the target of a tie. The command exits 2, says the field and the character where the first one is, and writes nothing. |
+
+A store that already has any of them is read, and stays as it is. Every command, every message and every view shows each text on one line with those characters marked, and `--json` gives the same data with them written as `\uXXXX`. In the views, which are read as Markdown, the marks of Markdown in a text are written so that they are read as text.
+
 ## Repository layout
 
 | Path | Contents |
