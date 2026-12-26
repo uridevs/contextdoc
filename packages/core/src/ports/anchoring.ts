@@ -88,6 +88,8 @@ export type TestResolution =
 /**
  * All of them reject with a CommandError when the file is there and cannot be read.
  *
+ * However many things of one file are asked for at the same time, the file is read once for all of them.
+ *
  * A fingerprint is "<rules>:<value>" (ADR-0023). To compare a stored one, the value is asked for
  * under its own rules: with others it would differ with no change in the code. When there is no
  * reader with those rules, the answer is that it cannot be compared, whatever is there now.

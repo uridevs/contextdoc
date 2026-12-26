@@ -49,26 +49,32 @@ async function edit(path: string, from: string, to: string): Promise<void> {
   await writeFile(at(path), before.replace(from, to));
 }
 
-/** The claims of the price in doubt, once it is sure that every command says the same ones. */
-async function inDoubt(file = pricing): Promise<string[]> {
-  const ofLines = (text: string): string[] => [...text.matchAll(/^- (clm-\w+) \[in-doubt\]/gm)].map(([, id = '']) => id);
-  const ofJson = (claims: readonly ShownClaim[]): string[] => claims.filter(({ status }) => status === 'in-doubt').map(({ id }) => id);
-  const ids = ofLines((await run('show', 'order-pricing')).stdout);
-  expect(ofJson((JSON.parse((await run('show', 'order-pricing', '--json')).stdout) as ShownCapability).claims)).toEqual(ids);
+/** How each claim of the price is shown, once it is sure that every command says the same. */
+async function statuses(file = pricing): Promise<[id: string, status: string][]> {
+  const ofLines = (text: string): [string, string][] => [...text.matchAll(/^- (clm-\w+) \[([\w-]+)\]/gm)].map(([, id = '', status = '']) => [id, status]);
+  const ofJson = (claims: readonly ShownClaim[]): [string, string][] => claims.map(({ id, status }) => [id, status]);
+  const all = ofLines((await run('show', 'order-pricing')).stdout);
+  expect(ofJson((JSON.parse((await run('show', 'order-pricing', '--json')).stdout) as ShownCapability).claims)).toEqual(all);
   const check = await run('check');
-  expect([...check.stdout.matchAll(/^capabilities\/order-pricing\.yaml: (clm-\w+): .*\n {2}Status: in doubt$/gm)].map(([, id]) => id)).toEqual(ids);
-  expect(check.code).toBe(ids.length > 0 ? 1 : check.code);
+  const wrong = all.filter(([, status]) => status === 'in-doubt' || status === 'not-checked');
+  const named = [...check.stdout.matchAll(/^capabilities\/order-pricing\.yaml: (clm-\w+): .*\n {2}Status: (.*)$/gm)];
+  expect(named.map(([, id, status = '']) => [id, status.replace(' ', '-')])).toEqual(wrong);
+  expect(check.code).toBe(wrong.length > 0 ? 1 : check.code);
   const ofFile = JSON.parse((await run('show', '--file', file, '--json')).stdout) as ShownCapability[];
-  const claims = ofFile.filter(({ id }) => id === 'order-pricing').flatMap((one) => one.claims);
-  expect(ofJson(claims)).toEqual(ids.filter((id) => claims.some((claim) => claim.id === id)));
-  expect(ofLines((await run('show', '--file', file)).stdout).filter((id) => ids.includes(id))).toEqual(ofJson(claims));
+  const claims = ofJson(ofFile.filter(({ id }) => id === 'order-pricing').flatMap((one) => one.claims));
+  expect(claims).toEqual(all.filter(([id]) => claims.some(([its]) => its === id)));
+  expect(ofLines((await run('show', '--file', file)).stdout).filter(([id]) => all.some(([its]) => its === id))).toEqual(claims);
   expect((await run('render')).code).toBe(0);
   for (const view of ['product', 'technical']) {
     const text = await readFile(at(`.contextdoc/views/order-pricing.${view}.md`), 'utf8');
-    expect([...text.matchAll(/^- .* _\(in-doubt, (clm-\w+)\)_$/gm)].map(([, id]) => id)).toEqual(ids);
+    expect([...text.matchAll(/^- .* _\(([\w-]+), (clm-\w+)\)_$/gm)].map(([, status, id]) => [id, status])).toEqual(all);
     expect(text).not.toContain('The code was not looked at');
   }
-  return ids;
+  return all;
+}
+
+async function inDoubt(file = pricing): Promise<string[]> {
+  return (await statuses(file)).filter(([, status]) => status === 'in-doubt').map(([id]) => id);
 }
 
 const view = (audience = 'product'): Promise<string> => readFile(at(`.contextdoc/views/order-pricing.${audience}.md`), 'utf8');
@@ -130,13 +136,13 @@ describe('a claim in doubt', () => {
     expect(await view()).toContain(`  - To review: ${test}\\#applies the tax after the discount: the test is no longer there\n`);
   });
 
-  it('is the one of a constant that is now a let, and not of one that is not exported any more, which is told', async () => {
+  it('is the one of a constant that is now a let, and the one of a constant that is not exported any more is not checked', async () => {
     await edit(pricing, 'export const BULK_QUANTITY', 'export let BULK_QUANTITY');
     expect(await inDoubt()).toEqual([bulk]);
     await edit(pricing, 'export let BULK_QUANTITY', 'const BULK_QUANTITY');
-    expect(await inDoubt()).toEqual([]);
+    expect(await statuses()).toEqual([[bulk, 'not-checked'], [tax, 'inferred'], [rounding, 'inferred']]);
     expect((await run('check')).code).toBe(1);
-    expect((await run('show', 'order-pricing')).stdout).toContain(`  - To review: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} is a constant that is not exported`);
+    expect((await run('show', 'order-pricing')).stdout).toContain(`  - Not checked: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} is a constant that is not exported`);
   });
 
   it('is one whose text was changed by hand, or whose record or the one of a tie is not there', async () => {
@@ -160,32 +166,130 @@ describe('a claim in doubt', () => {
   });
 });
 
-it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('show goes on past a file that the system does not let read, and puts no claim in doubt for it', async () => {
-  await chmod(at(pricing), 0o000);
-  expect(await run('show', 'order-pricing')).toMatchObject({ code: 0, stderr: '' });
-  expect(await inDoubt(`${app}/src/money.ts`)).toEqual([]);
-  expect((await run('show', 'order-pricing')).stdout).toContain(`  - To review: ${pricing}#priceOrder: EACCES: permission denied`);
-  // The views go into the repository: nothing of this computer is written in them.
-  expect(await view('technical')).toContain('EACCES: permission denied');
-  expect(await view('technical')).not.toContain(workspace);
+describe('a claim that is not checked', () => {
+  const broken = 'export function free() { return ; ) }\n';
+  const breakPricing = async (): Promise<void> => { await writeFile(at(pricing), `${await readFile(at(pricing), 'utf8')}\n${broken}`); };
+  const [notChecked, asStored] = [[[bulk, 'not-checked'], [tax, 'not-checked'], [rounding, 'not-checked']], [[bulk, 'inferred'], [tax, 'inferred'], [rounding, 'inferred']]];
+
+  /** The claim as it is after a person confirms it: no command does it yet. */
+  async function confirmBulk(): Promise<void> {
+    const capability = '.contextdoc/capabilities/order-pricing.yaml';
+    await edit(capability, 'status: inferred', 'status: confirmed');
+    await edit(capability, '      changeId: chg-00000001\n', '      changeId: chg-00000001\n      confirmedBy:\n        type: human\n        name: Marta Example\n      confirmedAt: 2026-12-20T09:00:00Z\n');
+    await edit('.contextdoc/changes/2026-12-17-chg-00000001.yaml', 'status: inferred', 'status: confirmed');
+  }
+
+  it('is each one tied to a file with an error, and no other, until the file is mended', async () => {
+    const source = await readFile(at(pricing), 'utf8');
+    const before = await stored();
+    await breakPricing();
+    expect(await statuses()).toEqual(notChecked);
+    const reason = new RegExp(`^ {2}- Not checked: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} cannot be read: line \\d+: `, 'm');
+    expect((await run('show', 'order-pricing')).stdout).toMatch(reason);
+    for (const text of [await view(), await view('technical')]) expect(text.replaceAll('\\', '')).toMatch(reason);
+    expect((await run('show')).stdout).toMatch(/^customer-notice: .* \(3 claims: 3 inferred\)\norder-placement: .* \(3 claims: 3 inferred\)\norder-pricing: .* \(3 claims: 3 not-checked\)\n$/);
+    expect((await run('check')).stdout).toMatch(/\n3 of 9 claims to review\.\n$/);
+
+    await writeFile(at(pricing), source);
+    expect(await statuses()).toEqual(asStored);
+    expect((await run('check')).code).toBe(0);
+    expect(await stored()).toEqual(before);
+    await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+    expect(await inDoubt()).toEqual([bulk]);
+  });
+
+  it('is in doubt when another piece of its code changed, and both are told', async () => {
+    await breakPricing();
+    await edit(`${app}/src/money.ts`, 'export function percentOf', 'export function percentageOf');
+    expect(await statuses()).toEqual([[bulk, 'in-doubt'], [tax, 'not-checked'], [rounding, 'in-doubt']]);
+    const { stdout } = await run('show', 'order-pricing');
+    expect(stdout).toContain(`  - In doubt: ${app}/src/money.ts#percentOf: the code is no longer there\n`);
+    expect(stdout).toContain(`  - Not checked: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} cannot be read: line `);
+  });
+
+  it('is one with a value of a newer version, and it says to update', async () => {
+    // Its record too, or the claim would not be what it says.
+    for (const [file, text] of await stored()) {
+      if (text.includes('#BULK_QUANTITY')) await writeFile(file, text.replaceAll(/(#BULK_QUANTITY\n +mode: body\n +fingerprint: )ts1:/g, '$1ts9:'));
+    }
+    expect(await statuses()).toEqual([[bulk, 'not-checked'], [tax, 'inferred'], [rounding, 'inferred']]);
+    expect((await run('show', 'order-pricing')).stdout).toContain('(ts9) that this version does not have. Update ContextDoc to check it\n');
+  });
+
+  it('is never said to be confirmed, and says who did it last', async () => {
+    await confirmBulk();
+    expect(await statuses()).toEqual([[bulk, 'confirmed'], [tax, 'inferred'], [rounding, 'inferred']]);
+    expect((await run('check')).code).toBe(0);
+    await breakPricing();
+    expect(await statuses()).toEqual(notChecked);
+    const last = 'Last confirmed by Marta Example on 2026-12-20, which says nothing of its code as it is now';
+    expect((await run('check')).stdout).toContain(`\n  ${last}\n`);
+    for (const text of [(await run('show', 'order-pricing')).stdout, (await run('show', '--file', pricing)).stdout, await view(), await view('technical')]) {
+      expect(text).toContain(`\n  - ${last}\n`);
+      expect(text.replaceAll(last, '')).not.toMatch(/confirmed/i);
+    }
+    await rm(at('.git'), { recursive: true });
+    expect((await run('show')).stdout).not.toContain('confirmed');
+    expect((await run('show', 'order-pricing')).stdout).toContain(`- ${bulk} [not-checked]`);
+    expect((await run('render')).code).toBe(0);
+    expect(await view()).toContain(`_(not-checked, ${bulk})_\n  - ${last}\n`);
+  });
+
+  it('is none when only a test cannot be read, which is told', async () => {
+    const test = `${app}/test/pricing.test.ts`;
+    await writeFile(at(test), broken);
+    expect(await statuses(test)).toEqual(asStored);
+    expect((await run('check')).code).toBe(1);
+    expect((await run('show', 'order-pricing')).stdout).toContain(`  - To review: ${test}#applies the tax after the discount: "applies the tax after the discount" in ${test} cannot be read: line 1: `);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is each one tied to a file that the system does not let read, and the rest are shown', async () => {
+    await chmod(at(pricing), 0o000);
+    expect(await run('show', 'order-pricing')).toMatchObject({ code: 0, stderr: '' });
+    expect(await statuses(`${app}/src/money.ts`)).toEqual(notChecked);
+    expect((await run('show', 'order-pricing')).stdout).toContain(`  - Not checked: ${pricing}#priceOrder: EACCES: permission denied`);
+    // The views go into the repository: nothing of this computer is written in them.
+    expect(await view('technical')).toContain('EACCES: permission denied');
+    expect(await view('technical')).not.toContain(workspace);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is each one when the system does not let the root of the repository be read, and no view has a path of this computer', async () => {
+    const paths = [['.', 'the root of the repository'], [app, `'${app}'`]] as const;
+    for (const [folder, said] of paths) {
+      await chmod(at(folder), 0o300);
+      try {
+        expect((await run('render')).code).toBe(0);
+        const { stdout } = await run('show', 'order-pricing');
+        expect(stdout).toContain(`  - Not checked: ${pricing}#priceOrder: EACCES: permission denied, scandir ${said}\n`);
+        for (const text of [stdout, await view(), await view('technical')]) {
+          expect(text.match(/not-checked/g)).toHaveLength(3);
+          expect(text).not.toContain(workspace);
+        }
+      } finally {
+        await chmod(at(folder), 0o700);
+      }
+    }
+  });
 });
 
-it('show works without a git repository, with what is stored and a line that says that the code was not looked at', async () => {
+it('without a git repository, show says that every claim tied to code is not checked, and why', async () => {
   await rm(at('.git'), { recursive: true });
   await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
-  const why = 'The code was not looked at, so a claim can be in doubt and not be shown so: cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one\n';
+  const why = 'The code was not looked at, so no claim that is tied to code was checked: cannot read the root of the repository: this folder is not in a git repository. Run ctxdoc inside one\n';
   for (const args of [['show'], ['show', 'order-pricing']]) {
     const { code, stdout, stderr } = await run(...args);
     expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
     expect(stdout.endsWith(`\n${why}`)).toBe(true);
-    expect(stdout).not.toContain('in-doubt');
+    expect(stdout).not.toMatch(/in-doubt|inferred/);
+    expect(stdout).toContain('not-checked');
     const json = await run(...args, '--json');
     expect(json).toMatchObject({ code: 0, stderr: `ctxdoc: ${why}` });
     expect(() => JSON.parse(json.stdout) as unknown).not.toThrow();
   }
   await edit('.contextdoc/capabilities/order-pricing.yaml', 'text: Five or more', 'text: Six or more');
   expect((await run('show', 'order-pricing')).stdout).toContain(`- ${bulk} [in-doubt]`);
-  expect((await run('show', 'order-pricing')).stdout).toContain(`- ${rounding} [inferred]`);
+  expect((await run('show', 'order-pricing')).stdout).toContain(`- ${rounding} [not-checked]`);
+  expect((JSON.parse((await run('show', 'order-pricing', '--json')).stdout) as ShownCapability).claims.map(({ status }) => status)).toEqual(['in-doubt', 'not-checked', 'not-checked']);
 });
 
 it('render works without a git repository, and it and the views say that the code was not looked at', async () => {
@@ -193,10 +297,10 @@ it('render works without a git repository, and it and the views say that the cod
   await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
   const { code, stdout, stderr } = await run('render');
   expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
-  expect(stdout).toMatch(/\nWrote views\/order-pricing\.technical\.md\nThe code was not looked at, so a claim can be in doubt and not be shown so: cannot read the root of the repository: .*\n$/);
+  expect(stdout).toMatch(/\nWrote views\/order-pricing\.technical\.md\nThe code was not looked at, so no claim that is tied to code was checked: cannot read the root of the repository: .*\n$/);
   for (const text of [await view(), await view('technical')]) {
-    expect(text).toContain('\n\nThe code was not looked at, so a claim can be in doubt and not be shown so.\n\n## Rules\n');
-    expect(text).not.toContain('in-doubt');
+    expect(text).toContain('\n\nThe code was not looked at, so no claim that is tied to code was checked.\n\n## Rules\n');
+    expect(text.match(/_\(not-checked, /g)).toHaveLength(3);
   }
   await edit('.contextdoc/capabilities/order-pricing.yaml', 'text: Five or more', 'text: Six or more');
   expect((await run('render', 'order-pricing')).code).toBe(0);

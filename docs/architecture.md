@@ -154,6 +154,8 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 | `in-doubt` | `confirmed` | A person reaffirms or corrects it |
 | `confirmed`, `in-doubt` | `retired` | It no longer applies |
 
+A claim is also shown as `not-checked`, which is never stored, while some of its code cannot be read or compared and nothing puts it in doubt, whatever it was before. Without the repository, that is every claim tied to code.
+
 Only a person confirms a claim. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
 
 ## Policy profiles

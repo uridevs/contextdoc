@@ -48,7 +48,7 @@ async function followed(path: string): Promise<string | undefined> {
 }
 
 /** Whether a real path is under a real folder. Between two drives of Windows it stays absolute. */
-function isInside(folder: string, path: string): boolean {
+export function isInside(folder: string, path: string): boolean {
   const way = relative(folder, path);
   return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }

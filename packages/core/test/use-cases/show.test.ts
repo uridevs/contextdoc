@@ -8,6 +8,7 @@ import {
   createMemoryStore,
   encodeId,
   initStore,
+  linesOfWhy,
   linkClaim,
   listCapabilities,
   showCapability,
@@ -19,7 +20,7 @@ import {
   type Unresolved,
 } from '../../src/index.js';
 
-// ADR-0025, "What is shown". What is not checked is told apart in another story: until then it leaves the status as it is.
+// ADR-0025, "What is shown".
 
 const ada = { type: 'human', name: 'Ada Lovelace' } as const;
 const [quantity, price, notice] = ['src/pricing.ts#BULK_QUANTITY', 'src/pricing.ts#priceOrder', 'src/notice.ts#sendNotice'];
@@ -150,12 +151,66 @@ describe('what is shown of a claim', () => {
     ['cannot be read', { ok: false, reason: 'cannot-be-read', problem: 'it is not exported' }, 'it is not exported'],
     ['cannot be compared', { ok: false, reason: 'cannot-be-compared', problem: 'other rules' }, 'other rules'],
     ['is in a file that the system does not let read', new CommandError('EACCES: permission denied'), 'EACCES: permission denied'],
-  ])('is not in doubt when the code %s, and it is told', async (_, now, problem) => {
+  ])('is not checked when the code %s, which is told, and as it was when it is again as before', async (_, now, problem) => {
     code.set(price, now);
-    expect(await shown(tax)).toEqual({ status: 'inferred', why: { records: [], code: [{ target: price, problem, inDoubt: false }], tests: [] } });
+    expect(await shown(tax)).toEqual({ status: 'not-checked', why: { records: [], code: [{ target: price, problem, inDoubt: false }], tests: [] } });
     // The rest are looked at all the same.
     code.set(quantity, '6');
     expect((await shown(bulk)).status).toBe('in-doubt');
+    expect(await shown(euros)).toEqual({ status: 'inferred', why: undefined });
+    code.set(price, 'sum');
+    expect(await shown(tax)).toEqual({ status: 'inferred', why: undefined });
+    code.set(price, 'another sum');
+    expect((await shown(tax)).status).toBe('in-doubt');
+  });
+
+  it('is in doubt when one of its ties changed and another one cannot be read, and both are told', async () => {
+    code.set(quantity, new CommandError('EACCES: permission denied'));
+    code.set(notice, 'three times');
+    expect(await shown(bulk)).toEqual({
+      status: 'in-doubt',
+      why: {
+        records: [],
+        code: [{ target: quantity, problem: 'EACCES: permission denied', inDoubt: false }, { target: notice, problem: changed, inDoubt: true }],
+        tests: [],
+      },
+    });
+  });
+
+  it('is in doubt when it is not what its records say, also when its code cannot be read', async () => {
+    code.set(price, new CommandError('EACCES: permission denied'));
+    await edit('capability', 'order-pricing', 'The tax goes after the discount.', 'The tax goes first.');
+    expect(await shown(tax)).toMatchObject({ status: 'in-doubt', why: { code: [{ target: price, inDoubt: false }] } });
+  });
+
+  it('is not checked when it was confirmed and its code cannot be read, and says who confirmed it last only when that is stored', async () => {
+    await edit('capability', 'order-pricing', 'status: inferred', 'status: confirmed');
+    await edit('change', '2026-12-17-chg-00000001', 'status: inferred', 'status: confirmed');
+    code.set(quantity, new CommandError('EACCES: permission denied'));
+    const reason = `Not checked: ${quantity}: EACCES: permission denied`;
+    const lines = async (reading: { store: Store; anchoring?: Anchoring }): Promise<string[]> => {
+      const [claim] = (await showCapability(reading, 'order-pricing')).claims;
+      if (claim === undefined) throw new Error('nothing is shown');
+      expect(claim.status).toBe('not-checked');
+      return linesOfWhy(claim);
+    };
+    expect(await lines(context)).toEqual([reason]);
+    expect((await checkClaims(context)).toReview[0]).not.toHaveProperty('lastConfirmed');
+
+    const change = '      changeId: chg-00000001\n';
+    await edit('capability', 'order-pricing', change, `${change}      confirmedBy:\n        type: human\n        name: Marta Example\n`);
+    const last = 'Last confirmed by Marta Example, which says nothing of its code as it is now';
+    expect(await lines(context)).toEqual([reason, last]);
+    await edit('capability', 'order-pricing', change, `${change}      confirmedAt: 2026-12-20T09:00:00Z\n`);
+    const onItsDay = last.replace(',', ' on 2026-12-20,');
+    expect(await lines(context)).toEqual([reason, onItsDay]);
+    expect(await lines({ store })).toEqual([onItsDay]);
+    expect((await checkClaims(context)).toReview[0]).toMatchObject({ claim: bulk, status: 'not-checked', lastConfirmed: onItsDay });
+    // While its code is the one of its ties, who confirmed it is not said.
+    code.set(quantity, '5');
+    const [claim] = (await showCapability(context, 'order-pricing')).claims;
+    expect(claim).toMatchObject({ status: 'confirmed' });
+    expect(claim && linesOfWhy(claim)).toEqual([]);
   });
 
   it('is not in doubt when only a test changed, is gone or cannot be read, and it is told', async () => {
@@ -188,12 +243,20 @@ describe('what is shown of a claim', () => {
     expect((await shown(tax, withoutRecord(linkedFile))).status).toBe('inferred');
   });
 
+  it('is as it was when it has no code and its test cannot be read', async () => {
+    await linkClaim(context, { claim: euros, targets: [], tests: [{ target: bulkTest, strength: 'none' }], actor: ada });
+    code.set(bulkTest, { ok: false, reason: 'cannot-be-read', problem: 'line 2' });
+    expect(await shown(euros)).toEqual({ status: 'inferred', why: { records: [], code: [], tests: [{ target: bulkTest, problem: 'line 2' }] } });
+    expect((await showCapability({ store }, 'order-pricing')).claims[2]?.status).toBe('inferred');
+  });
+
   it('is retired before anything else, and its code is not looked at', async () => {
     await edit('capability', 'order-pricing', 'status: inferred', 'status: retired');
     code.set(quantity, '6');
     asked = [];
     expect(await shown(bulk)).toEqual({ status: 'retired', why: undefined });
     expect(asked).not.toContain('src/notice.ts');
+    expect((await showCapability({ store }, 'order-pricing')).claims[0]?.status).toBe('retired');
   });
 
   it('is in doubt when that is stored, whatever its code says', async () => {
@@ -211,13 +274,15 @@ describe('what is shown of a claim', () => {
 });
 
 describe('what is shown when the code cannot be looked at', () => {
-  it('is what is stored, and in doubt when it is not what its records say', async () => {
+  it('is not checked when it is tied to code, what is stored when it is not, and in doubt when it is not what its records say', async () => {
     code.clear();
     await edit('capability', 'order-pricing', 'Prices are in euros.', 'Prices are in dollars.');
     const { claims } = await showCapability({ store }, 'order-pricing');
-    expect(claims.map(({ id, status }) => [id, status])).toEqual([[bulk, 'inferred'], [tax, 'inferred'], [euros, 'in-doubt']]);
+    expect(claims.map(({ id, status }) => [id, status])).toEqual([[bulk, 'not-checked'], [tax, 'not-checked'], [euros, 'in-doubt']]);
     expect(claims[0]).not.toHaveProperty('why');
-    expect((await listCapabilities({ store }))[0]?.claims).toMatchObject({ inferred: 2, 'in-doubt': 1 });
+    expect((await listCapabilities({ store }))[0]?.claims).toMatchObject({ inferred: 0, 'in-doubt': 1, 'not-checked': 2 });
+    await edit('capability', 'order-pricing', 'Prices are in dollars.', 'Prices are in euros.');
+    expect((await showCapability({ store }, 'order-pricing')).claims[2]?.status).toBe('inferred');
   });
 });
 
@@ -230,6 +295,24 @@ describe('how the code is asked for', () => {
       expect(asked).toHaveLength(6);
       expect(asked.filter((path, index) => path !== asked[index - 1])).toHaveLength(3);
     }
+  });
+
+  it('asks at once for all that is in one file, and for the next one when those are answered', async () => {
+    await linkClaim(context, { claim: euros, targets: [quantity], actor: ada });
+    let waiting: string[] = [];
+    const together: string[][] = [];
+    const slow: Anchoring = {
+      ...anchoring,
+      resolve: async (target) => {
+        waiting.push(target.path);
+        for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+        if (waiting.length > 0) together.push(waiting);
+        waiting = [];
+        return anchoring.resolve(target);
+      },
+    };
+    await showCapability({ store, anchoring: slow }, 'order-pricing');
+    expect(together).toEqual([['src/pricing.ts', 'src/pricing.ts', 'src/pricing.ts'], ['src/notice.ts']]);
   });
 
   it('is only for the claims that show gives', async () => {

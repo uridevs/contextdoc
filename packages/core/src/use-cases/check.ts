@@ -1,8 +1,7 @@
-import type { Claim } from '../model/schemas.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readWholeStore, type LintProblem } from './lint.js';
-import { shownClaims, type Why } from './shown.js';
+import { lastConfirmed, shownClaims, type ShownStatus, type Why } from './shown.js';
 
 export interface CheckContext {
   store: Store;
@@ -14,8 +13,10 @@ export interface ClaimToReview extends Why {
   capability: string;
   claim: string;
   text: string;
-  /** The one that is shown: a test that changed does not put its claim in doubt. */
-  status: Claim['status'];
+  /** The one that is shown: a test that changed, or that cannot be read, does not change it. */
+  status: ShownStatus;
+  /** Who confirmed last a claim that is not checked, as a person reads it, when that is stored. */
+  lastConfirmed?: string;
 }
 
 export interface CheckResult {
@@ -41,12 +42,21 @@ export async function checkClaims({ store, anchoring }: CheckContext): Promise<C
   const { problems, capabilities, notRead, recorded } = await readWholeStore(store);
   const claims = capabilities.flatMap((capability) => capability.claims.map((claim) => ({ capability: capability.id, claim })));
   const shown = await shownClaims(claims.map(({ claim }) => claim), recorded, anchoring);
-  for (const [index, { id, text, status, anchors, tests = [], why }] of shown.entries()) {
+  for (const [index, one] of shown.entries()) {
+    const { id, text, status, anchors, tests = [], why } = one;
     if (status === 'retired') continue;
     const isToReview = status === 'in-doubt' || why !== undefined;
     if (isToReview || anchors.length + tests.length > 0) checked += 1;
     if (!isToReview) continue;
-    toReview.push({ capability: claims[index]?.capability ?? '', claim: id, text, status, ...(why ?? { records: [], code: [], tests: [] }) });
+    const last = lastConfirmed(one);
+    toReview.push({
+      capability: claims[index]?.capability ?? '',
+      claim: id,
+      text,
+      status,
+      ...(last !== undefined && { lastConfirmed: last }),
+      ...(why ?? { records: [], code: [], tests: [] }),
+    });
   }
   return { checked, toReview, problems, notRead };
 }

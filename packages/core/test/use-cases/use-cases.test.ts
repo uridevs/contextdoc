@@ -281,12 +281,12 @@ describe('listCapabilities', () => {
       {
         id: 'billing',
         title: 'Billing',
-        claims: { proposed: 0, inferred: 0, confirmed: 0, 'in-doubt': 0, retired: 0 },
+        claims: { proposed: 0, inferred: 0, confirmed: 0, 'in-doubt': 0, 'not-checked': 0, retired: 0 },
       },
       {
         id: 'order-pricing',
         title: 'Order pricing',
-        claims: { proposed: 0, inferred: 2, confirmed: 0, 'in-doubt': 0, retired: 0 },
+        claims: { proposed: 0, inferred: 2, confirmed: 0, 'in-doubt': 0, 'not-checked': 0, retired: 0 },
       },
     ]);
   });

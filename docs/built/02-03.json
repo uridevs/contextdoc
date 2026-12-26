@@ -4,16 +4,15 @@
   "summary": "A claim whose code changed is shown as in doubt, with why, wherever the claim is shown.",
   "can": [
     "See which claims are in doubt, and why, in the check, in a capability, in the claims of a file and in the documents.",
-    "Tell a claim in doubt from one that only has to be reviewed, because a test of it changed or something of it cannot be read."
+    "Tell a claim in doubt from one that only has to be reviewed, because a test of it changed or cannot be read."
   ],
   "rules": [
     "A claim is in doubt when some of its code changed, is no longer there or has its name on something that a claim cannot be tied to.",
     "It is also in doubt when it is not what its change records say, or when one that it needs is missing.",
     "With several pieces of code, one that changed is enough, also when it is in another file than the one that was asked for.",
-    "A change of layout or comments puts no claim in doubt. A test that changed, or code that cannot be read, is told and by that alone puts none.",
+    "A change of layout or comments puts no claim in doubt. A test that changed is told, and by that alone puts none.",
     "The doubt is worked out each time and never stored: when the code is again as it was, the claim is no longer in doubt.",
-    "The documents say what was so when they were written, until they are written again.",
-    "Without a git repository, the claims are shown and the documents written with what is stored, and both say that the code was not looked at."
+    "The documents say what was so when they were written, until they are written again."
   ],
   "try": [
     "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",

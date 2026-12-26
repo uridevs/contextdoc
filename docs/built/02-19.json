@@ -1,0 +1,30 @@
+{
+  "kind": "new",
+  "part": "Check",
+  "summary": "A claim whose code could not be read is shown as not checked, with why, and never as confirmed.",
+  "can": [
+    "Tell the claims that were checked from the ones whose code could not be read or compared, in the check, in a capability, in the claims of a file and in the documents.",
+    "Know which piece of code could not be read or compared, and why."
+  ],
+  "rules": [
+    "A claim is not checked when some of its code is in a file with an error or that cannot be opened, is a constant that is not exported any more, or was tied by a newer version. For the last one, the message says to update the tool.",
+    "A claim with a piece of code that changed and another that cannot be read is in doubt, and both are named.",
+    "The claims whose code could be read are shown as always.",
+    "When only a test of a claim cannot be read, it is told, and the claim is shown as it was.",
+    "The check does not end well while a claim is not checked.",
+    "Without a git repository, the claims are shown and the documents written, and every claim tied to code is not checked. One with no code is shown as it was.",
+    "Nothing is stored: when the code can be read again, the claim is shown as it was before, or in doubt if its code is another.",
+    "When it is stored who confirmed the claim last, it is said, and that it says nothing of the code as it is now."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-02-19",
+    "Put an error at the end of the file of the price. It prints nothing. Run: echo \"function (\" >> fixtures/sample-app/src/pricing.ts",
+    "Check. The three rules of the price have \"Status: not checked\", with the line and the reason, and they are the only ones of the 9 claims to review. Run: node packages/cli/dist/bin.js check --store try-02-19",
+    "See the three capabilities. Only the one of the price has claims that are not checked. Run: node packages/cli/dist/bin.js show --store try-02-19",
+    "Write the documents of the price and read the one for product. It says the same of the three rules. Run: node packages/cli/dist/bin.js render order-pricing --store try-02-19 && cat try-02-19/views/order-pricing.product.md",
+    "Mend the file, and check. There is nothing to review. Run: git restore fixtures && node packages/cli/dist/bin.js check --store try-02-19",
+    "Mend it with another discount, from six copies, and check. Only the rule of the five copies is to review, and it is in doubt. Run: perl -pi -e 's/BULK_QUANTITY = 5/BULK_QUANTITY = 6/' fixtures/sample-app/src/pricing.ts && node packages/cli/dist/bin.js check --store try-02-19",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-02-19"
+  ]
+}

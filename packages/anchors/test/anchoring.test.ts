@@ -408,12 +408,12 @@ async function askedInTheFourWays(path: string, rules: string | undefined): Prom
 }
 
 describe('a value made with other rules', () => {
-  const problem = (which: string): string => `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`;
+  const problem = (which: string): string => `cannot be compared with how it was linked: ${which}`;
 
   it.each([
-    ['ts9', 'it was made with rules (ts9) that this version does not have'],
-    ['py1', 'it was made with rules (py1) that this version does not have'],
-    ['', 'it does not say with which rules it was made'],
+    ['ts9', 'it was made with rules (ts9) that this version does not have. Update ContextDoc to check it'],
+    ['py1', 'it was made with rules (py1) that this version does not have. Update ContextDoc to check it'],
+    ['', 'it does not say with which rules it was made. ContextDoc may have to be updated'],
   ])('is not compared, and never said to be another: "%s"', async (rules, which) => {
     // Not valid here, and it can be for the version that has those rules.
     await resolveIn('src/code.ts', 'export function plain( {', 'plain');
@@ -433,8 +433,8 @@ describe('a value made with other rules', () => {
 
   // What the target names is for the version that has the rules to say: in it, a folder may be good.
   describe.each([
-    ['ts9', 'it was made with rules (ts9) that this version does not have'],
-    ['', 'it does not say with which rules it was made'],
+    ['ts9', 'it was made with rules (ts9) that this version does not have. Update ContextDoc to check it'],
+    ['', 'it does not say with which rules it was made. ContextDoc may have to be updated'],
   ])('with the rules "%s", is not compared either', (rules, which) => {
     it.each([
       ['when nothing is there', 'db/none'],

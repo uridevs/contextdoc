@@ -189,7 +189,7 @@ describe('renderCapabilityViews', () => {
     const lines = [
       '  - In doubt: it has another text: put back "\\*Five\\*"',
       '  - In doubt: src/a.ts\\#A\\_B: has changed',
-      '  - To review: src/b.ts: cannot be read',
+      '  - Not checked: src/b.ts: cannot be read',
       '  - To review: test/a.test.ts\\#one: the test is no longer there',
       '',
     ];
@@ -198,7 +198,7 @@ describe('renderCapabilityViews', () => {
   });
 
   it('says that the code was not looked at only when it was not, and in a view that has claims', () => {
-    const line = 'The code was not looked at, so a claim can be in doubt and not be shown so.';
+    const line = 'The code was not looked at, so no claim that is tied to code was checked.';
     const [product, technical] = renderCapabilityViews(capability([ruleTech]), { codeLookedAt: false });
     expect(technical?.text).toContain(`Owners: Ada, Grace\n\n${line}\n\n## Rules\n`);
     expect(product?.text).not.toContain(line);
@@ -295,5 +295,34 @@ describe('renderCapabilityViews', () => {
       ...['## Decisions', '', `- ${written} _(confirmed, clm-00000008)_`, `  - Alternative: ${written}`],
       ...[`  - Source: page: ${written} — ${written}`, ''],
     ]);
+  });
+});
+
+describe('an address in a text', () => {
+  const written = (texts: string[]): string[] =>
+    views(capability([{ ...decision, alternatives: texts }])).product.text.split('\n').flatMap((line) => line.split('  - Alternative: ')[1] ?? []);
+
+  it('has a mark at each place that has a \\ further on in its word, in every text of up to five pieces', () => {
+    const pieces = ['\\', ':', '//', 'WWW', '.', '_', 'a', ' '];
+    let texts = [''];
+    const all: string[] = [];
+    for (let length = 1; length <= 5; length += 1) {
+      texts = texts.flatMap((text) => pieces.map((piece) => text + piece));
+      all.push(...texts.filter((text) => text.trim() !== ''));
+    }
+    // The rule in one expression, which looks to the end of the word each time: it is right, and slow.
+    const marked = all.map((text) =>
+      text.trim().replace(/[\\_]/g, '\\$&').replace(/:(?=[\w+-]+:)/g, '\\$&').replace(/(?::(?=\/\/)|(?<=www)\.)(?=[^ ]*\\)/gi, '\\$&'),
+    );
+    const got = written(all);
+    expect(got).toHaveLength(all.length);
+    expect(got.filter((text, index) => text !== marked[index])).toEqual([]);
+  });
+
+  it('takes no longer for each piece of a very long text with no spaces', () => {
+    const start = Date.now();
+    expect(written(['://'.repeat(40_000)])).toEqual(['://'.repeat(40_000)]);
+    expect(written([`${'://'.repeat(40_000)}_`])).toEqual([`${'\\://'.repeat(40_000)}\\_`]);
+    expect(Date.now() - start).toBeLessThan(500);
   });
 });

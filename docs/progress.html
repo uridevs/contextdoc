@@ -130,7 +130,7 @@
           "try": "docs/adr/0021-a-test-as-a-target.md"
         },
         {
-          "text": "The code is read with the TypeScript compiler. A file with a syntax error is refused with its line, and never read by halves. When a claim was tied with other rules than the ones of this version, `ctxdoc check` says that it cannot be compared, and not that the code changed.",
+          "text": "The code is read with the TypeScript compiler. A file with a syntax error is refused with its line, and never read by halves. When a claim was tied with other rules than the ones of this version, `ctxdoc check` says that it cannot be compared and that the tool has to be updated, and not that the code changed.",
           "try": "docs/adr/0023-one-reader-for-each-language.md"
         },
         {
@@ -139,6 +139,10 @@
         },
         {
           "text": "A claim is shown as in doubt when its code changed or is no longer there, or when it is not what its change records say. `ctxdoc check`, `ctxdoc show` and the views that `ctxdoc render` writes all say it, with the reason. The doubt is worked out each time and never stored: when the code is again as it was, the claim is no longer in doubt. A test that changed is told, and by that alone puts no claim in doubt.",
+          "try": "docs/adr/0025-a-doubt-is-worked-out.md"
+        },
+        {
+          "text": "A claim whose code cannot be read or compared is shown as not checked, with which code and why, and never as confirmed. The claims whose code could be read are shown as always. Without a git repository, `ctxdoc show` and `ctxdoc render` go on, and every claim tied to code is not checked. Nothing is stored: with the code mended, the claim is shown as it was, or in doubt if its code is another.",
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
@@ -165,7 +169,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
-        "`ctxdoc` says which claims are in doubt and why, but there is no command yet to confirm, correct or retire one."
+        "`ctxdoc` says which claims are in doubt or not checked, and why, but there is no command yet to confirm, correct or retire one."
       ]
     },
     "explain": {
@@ -372,6 +376,10 @@
           {
             "text": "See that a claim is in doubt, and why",
             "status": "done"
+          },
+          {
+            "text": "See that a claim is not checked, because its code could not be read",
+            "status": "done"
           }
         ]
       },
@@ -502,7 +510,7 @@
           "try": "docs/adr/0021-a-test-as-a-target.md"
         },
         {
-          "text": "El código se lee con el compilador de TypeScript. Un fichero con un error de sintaxis se rechaza indicando su línea, y nunca se lee a medias. Cuando una afirmación se ató con otras reglas que las de esta versión, `ctxdoc check` dice que no se puede comparar, y no que el código ha cambiado.",
+          "text": "El código se lee con el compilador de TypeScript. Un fichero con un error de sintaxis se rechaza indicando su línea, y nunca se lee a medias. Cuando una afirmación se ató con otras reglas que las de esta versión, `ctxdoc check` dice que no se puede comparar y que hay que actualizar la herramienta, y no que el código ha cambiado.",
           "try": "docs/adr/0023-one-reader-for-each-language.md"
         },
         {
@@ -511,6 +519,10 @@
         },
         {
           "text": "Una afirmación se muestra en duda cuando su código ha cambiado o ya no está, o cuando no es lo que dicen sus registros de cambio. Lo dicen `ctxdoc check`, `ctxdoc show` y las vistas que escribe `ctxdoc render`, con el motivo. La duda se calcula cada vez y nunca se guarda: cuando el código vuelve a estar como antes, la afirmación deja de estar en duda. Si cambia un test se avisa, pero solo por eso ninguna afirmación queda en duda.",
+          "try": "docs/adr/0025-a-doubt-is-worked-out.md"
+        },
+        {
+          "text": "Una afirmación cuyo código no se puede leer o comparar se muestra sin comprobar, con qué código y por qué, y nunca como confirmada. Las afirmaciones cuyo código sí se ha podido leer se muestran como siempre. Sin repositorio de git, `ctxdoc show` y `ctxdoc render` siguen adelante, y toda afirmación ligada a código queda sin comprobar. No se guarda nada: con el código arreglado, la afirmación se muestra como estaba, o en duda si el código es otro.",
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
@@ -537,7 +549,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
-        "`ctxdoc` dice qué afirmaciones están en duda y por qué, pero todavía no hay un comando para confirmar, corregir o retirar una."
+        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, pero todavía no hay un comando para confirmar, corregir o retirar una."
       ]
     },
     "explain": {
@@ -743,6 +755,10 @@
           },
           {
             "text": "Ver que una afirmación está en duda, y por qué",
+            "status": "done"
+          },
+          {
+            "text": "Ver que una afirmación está sin comprobar, porque no se ha podido leer su código",
             "status": "done"
           }
         ]

@@ -1,13 +1,13 @@
-import type { Capability, Claim } from '../model/schemas.js';
+import type { Capability } from '../model/schemas.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readCapability, readListedCapability } from './capabilities.js';
 import { readRecorded } from './lint.js';
-import { shownClaims, type ShownClaim } from './shown.js';
+import { shownClaims, type ShownClaim, type ShownStatus } from './shown.js';
 
 export interface ShowContext {
   store: Store;
-  /** Without it the code is not looked at, and only the records can put a claim in doubt. */
+  /** Without it the code is not looked at, and no claim that is tied to code is checked. */
   anchoring?: Anchoring;
 }
 
@@ -20,7 +20,7 @@ export interface CapabilitySummary {
   id: string;
   title: string;
   /** How many are shown with each status. */
-  claims: Record<Claim['status'], number>;
+  claims: Record<ShownStatus, number>;
 }
 
 export async function showCapability(context: ShowContext, id: string): Promise<ShownCapability> {
@@ -33,7 +33,7 @@ export async function listCapabilities(context: ShowContext): Promise<Capability
   const capabilities: Capability[] = [];
   for (const id of await context.store.list('capability')) capabilities.push(await readListedCapability(context.store, id));
   return (await shownIn(context, capabilities)).map(({ id, title, claims }) => {
-    const counts: CapabilitySummary['claims'] = { proposed: 0, inferred: 0, confirmed: 0, 'in-doubt': 0, retired: 0 };
+    const counts: CapabilitySummary['claims'] = { proposed: 0, inferred: 0, confirmed: 0, 'in-doubt': 0, 'not-checked': 0, retired: 0 };
     for (const { status } of claims) counts[status] += 1;
     return { id, title, claims: counts };
   });
