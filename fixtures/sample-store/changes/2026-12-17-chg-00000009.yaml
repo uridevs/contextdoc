@@ -1,0 +1,32 @@
+contextdoc: 1
+id: chg-00000009
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Link clm-00000006 of order-pricing to its code and its tests by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: link
+    claim: clm-00000006
+    anchors:
+      - target: fixtures/sample-app/src/money.ts#divideRoundingHalfUp
+        mode: body
+        fingerprint: ts1:4ff97fe13fe24f756f464b192b10e8f6821bd2307425f901ee4f8021e6868d88
+      - target: fixtures/sample-app/src/money.ts#percentOf
+        mode: body
+        fingerprint: ts1:e9cd2dd249a3ef077506dcc85b0c8ad33fff9f016679270586b7163e756fcaac
+      - target: fixtures/sample-app/src/pricing.ts#priceOrder
+        mode: body
+        fingerprint: ts1:c6ee91a52b9c93c61ac7a57194e8180a305a2b13482bd40378b3c2cde8ea53ba
+    tests:
+      - target: fixtures/sample-app/test/pricing.test.ts#rounds half a cent up
+        fingerprint: ts1:bef6dafdbb68e3647315fe50ae2fd6e3960494350aabb2ef55fce8525b20dec1
+        strength: asserts-real
+        strengthSource: person
+    recordedAt: 2026-12-17T10:00:00Z
+status: applied

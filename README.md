@@ -42,6 +42,8 @@ node packages/cli/dist/bin.js render
 node packages/cli/dist/bin.js lint
 ```
 
+To see a complete example first, run `node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store`: it prints the rules of the [sample app](fixtures/sample-app/README.md), each with its code and its tests. The other two capabilities are `order-placement` and `customer-notice`.
+
 | Command | What it does |
 |---|---|
 | `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. |
@@ -68,6 +70,21 @@ A text is one line, and it is shown as what it is.
 
 A store that already has any of them is read, and stays as it is. Every command, every message and every view shows each text on one line with those characters marked, and `--json` gives the same data with them written as `\uXXXX`. In the views, which are read as Markdown, the marks of Markdown in a text are written so that they are read as text.
 
+### How often `check` is right
+
+Measured on 43 small changes of the [sample app](fixtures/sample-app/README.md), made one at a time. On 2026-12-26:
+
+| | Figure | Target |
+|---|---|---|
+| Changes of what the code does that `check` detects | 20 of 23, 87.0% | at least 95% |
+| Other changes that `check` warns of all the same | 10 of 20, 50.0% | at most 5% |
+
+- **Neither target is reached yet.** The three changes that are missed are in code that the claim is not tied to.
+- `check` stays quiet with comments, layout, and pieces that change places or are added. It warns of the ten that write the code in another way with the same result: another local name, the same sum in other words, a function that goes to another file.
+- Half of the second list is of that hard kind on purpose, so the figure is of this list, and not of the changes of a normal week.
+
+A change of what the code does is detected when `check` names the claim that has to be looked at again, and not only another one. CI shows both figures and the whole list on every pull request, which fails when a change that was detected is not any more. To see them here: `pnpm build`, then `pnpm check-accuracy`. The changes are in [`scripts/check-accuracy-cases.js`](scripts/check-accuracy-cases.js).
+
 ## Repository layout
 
 | Path | Contents |
@@ -77,8 +94,8 @@ A store that already has any of them is read, and stays as it is. Every command,
 | `packages/anchors` | `@contextdoc/anchors`: finds a symbol or a test in the code and takes its fingerprint, with one reader for each language. |
 | `packages/cli` | `contextdoc`: the `ctxdoc` command line. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
-| `fixtures/sample-store` | A store for the sample app, written by the commands: `order-pricing` and its three rules. A test rewrites it and compares the bytes; after changing the commands, regenerate it with `pnpm build` and `pnpm sample-store`. |
-| `scripts/` | `sample-store.js` writes the sample store; `demo.sh` is the demo CI runs after the build. |
+| `fixtures/sample-store` | A store for the whole sample app, written by the commands: three capabilities with three rules each, tied to their code and, all but one, to their tests. A test rewrites it and compares the bytes, and CI runs `check` on it; after changing the commands, or the code or the tests of the sample app, regenerate it with `pnpm build` and `pnpm sample-store`. |
+| `scripts/` | `sample-store.js` writes the sample store; `check-accuracy.js` measures how often `check` is right, with the changes of `check-accuracy-cases.js`; `demo.sh` is the demo CI runs after the build. |
 | `docs/` | Architecture and decision records. |
 
 ## License

@@ -1,0 +1,26 @@
+contextdoc: 1
+id: chg-0000000g
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Link clm-0000000b of order-placement to its code and its tests by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: link
+    claim: clm-0000000b
+    anchors:
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#reserves stock before charging
+        fingerprint: ts1:1ac1965f89cf238c3fa831cbb7fe95c762c943d9afe2972cbae77f0c9b3f59bc
+        strength: asserts-with-fakes
+        strengthSource: person
+    recordedAt: 2026-12-17T10:00:00Z
+status: applied

@@ -1,0 +1,80 @@
+contextdoc: 1
+id: order-placement
+title: Order placement
+summary: "What happens when a book order is placed: stock, charge and repeated requests."
+owners: []
+paths:
+  - fixtures/sample-app/src/placement.ts
+claims:
+  - id: clm-0000000b
+    kind: rule
+    audience: both
+    text: Stock is reserved before charging.
+    status: inferred
+    anchors:
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#reserves stock before charging
+        fingerprint: ts1:1ac1965f89cf238c3fa831cbb7fe95c762c943d9afe2972cbae77f0c9b3f59bc
+        strength: asserts-with-fakes
+        strengthSource: person
+    sources:
+      - type: page
+        ref: fixtures/sample-app/README.md
+    provenance:
+      recordedBy:
+        type: human
+        name: Sample Author
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-0000000a
+      atCommit: 54dea85c22836bd0642b708d7e4460210794e63e
+  - id: clm-0000000d
+    kind: rule
+    audience: both
+    text: A failed charge releases the reservation.
+    status: inferred
+    anchors:
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#releases the reservation when the charge fails
+        fingerprint: ts1:2b49fd6026e56627c1d803a0cd52668607ef07da02b4ff0eacd306ce948606cc
+        strength: asserts-with-fakes
+        strengthSource: person
+    sources:
+      - type: page
+        ref: fixtures/sample-app/README.md
+    provenance:
+      recordedBy:
+        type: human
+        name: Sample Author
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-0000000c
+      atCommit: 54dea85c22836bd0642b708d7e4460210794e63e
+  - id: clm-0000000f
+    kind: rule
+    audience: both
+    text: Placing the same order id twice does not create a second order.
+    status: inferred
+    anchors:
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#does not create a second order for the same id
+        fingerprint: ts1:fc4e879705e973a6650de97c7dfee10b1fb7ecec45654ba858de62992efa7ba4
+        strength: asserts-with-fakes
+        strengthSource: person
+    sources:
+      - type: page
+        ref: fixtures/sample-app/README.md
+    provenance:
+      recordedBy:
+        type: human
+        name: Sample Author
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-0000000e
+      atCommit: 54dea85c22836bd0642b708d7e4460210794e63e

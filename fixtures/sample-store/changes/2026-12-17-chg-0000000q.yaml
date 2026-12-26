@@ -1,0 +1,32 @@
+contextdoc: 1
+id: chg-0000000q
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Add a rule to customer-notice by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: add
+    claim:
+      id: clm-0000000r
+      kind: rule
+      audience: both
+      text: A failed notice never fails the placement.
+      status: inferred
+      anchors: []
+      sources:
+        - type: page
+          ref: fixtures/sample-app/README.md
+      provenance:
+        recordedBy:
+          type: human
+          name: Sample Author
+        recordedAt: 2026-12-17T10:00:00Z
+        changeId: chg-0000000q
+        atCommit: 54dea85c22836bd0642b708d7e4460210794e63e
+status: applied

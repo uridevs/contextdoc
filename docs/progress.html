@@ -142,8 +142,12 @@
           "try": "node packages/cli/dist/bin.js show --help"
         },
         {
-          "text": "A sample store for the sample app, written by the commands and compared byte for byte on every pull request.",
-          "try": "fixtures/sample-store/views/order-pricing.product.md"
+          "text": "A sample store for the whole sample app: three capabilities with three rules each, all tied to their code and eight of them to their tests. It is written by the commands, and every pull request compares it byte for byte and checks that it has nothing to review.",
+          "try": "node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store"
+        },
+        {
+          "text": "How often `ctxdoc check` is right is measured on 43 small changes of the sample app. On 26 December 2026 it detected 20 of the 23 that change what the code does (87.0%), and warned all the same of 10 of the 20 that do not (50.0%). The targets, at least 95% and at most 5%, are not reached yet. Every pull request shows both figures and the whole list, and fails when a change that was detected is not any more.",
+          "try": "pnpm build && pnpm check-accuracy"
         }
       ],
       "notYet": [
@@ -279,35 +283,35 @@
           },
           {
             "text": "Tie a claim to the code that fulfils it with `link`",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "See which claims have code that changed under them with `check`",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Tie a rule to its tests, and say how much each test proves",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Choose which part of the code counts for a claim: only its signature, the whole piece or the whole file",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Tell code that changed from code that is no longer where it was",
-            "status": "planned"
+            "status": "done"
           },
           {
             "text": "See which claims depend on a file",
-            "status": "planned"
+            "status": "done"
           },
           {
             "text": "The sample store covers the whole sample app, with its rules tied to code and tests",
-            "status": "planned"
+            "status": "done"
           },
           {
             "text": "A test set of small code changes that measures what `check` catches and how often it raises false alarms",
-            "status": "planned"
+            "status": "done"
           }
         ]
       },
@@ -457,8 +461,12 @@
           "try": "node packages/cli/dist/bin.js show --help"
         },
         {
-          "text": "Un almacén de ejemplo para la aplicación de ejemplo, escrito por los comandos y comparado byte a byte en cada pull request.",
-          "try": "fixtures/sample-store/views/order-pricing.product.md"
+          "text": "Un almacén de ejemplo para toda la aplicación de ejemplo: tres capacidades con tres reglas cada una, todas atadas a su código y ocho de ellas a sus tests. Lo escriben los comandos, y en cada pull request se compara byte a byte y se comprueba que no tiene nada que revisar.",
+          "try": "node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store"
+        },
+        {
+          "text": "Cuánto acierta `ctxdoc check` se mide con 43 cambios pequeños de la aplicación de ejemplo. El 26 de diciembre de 2026 detectó 20 de los 23 que cambian lo que hace el código (87,0 %) y avisó igualmente en 10 de los 20 que no lo cambian (50,0 %). Los objetivos, al menos el 95 % y como mucho el 5 %, todavía no se alcanzan. Cada pull request enseña las dos cifras y la lista entera, y falla cuando deja de detectarse un cambio que se detectaba.",
+          "try": "pnpm build && pnpm check-accuracy"
         }
       ],
       "notYet": [
@@ -594,35 +602,35 @@
           },
           {
             "text": "Ligar una afirmación al código que la cumple con `link`",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Ver con `check` qué afirmaciones tienen código que ha cambiado",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Ligar una regla a sus tests y decir cuánto prueba cada uno",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Elegir qué parte del código cuenta para una afirmación: solo su firma, el trozo entero o el fichero entero",
-            "status": "in-progress"
+            "status": "done"
           },
           {
             "text": "Distinguir el código que ha cambiado del que ya no está donde estaba",
-            "status": "planned"
+            "status": "done"
           },
           {
             "text": "Ver qué afirmaciones dependen de un fichero",
-            "status": "planned"
+            "status": "done"
           },
           {
             "text": "El almacén de ejemplo cubre toda la aplicación de ejemplo, con sus reglas ligadas al código y a los tests",
-            "status": "planned"
+            "status": "done"
           },
           {
             "text": "Un conjunto de pequeños cambios de código que mide qué detecta `check` y cuántas falsas alarmas da",
-            "status": "planned"
+            "status": "done"
           }
         ]
       },

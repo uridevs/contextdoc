@@ -1,0 +1,47 @@
+contextdoc: 1
+id: chg-00000007
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Link clm-00000002 of order-pricing to its code and its tests by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: link
+    claim: clm-00000002
+    anchors:
+      - target: fixtures/sample-app/src/pricing.ts#priceOrder
+        mode: body
+        fingerprint: ts1:c6ee91a52b9c93c61ac7a57194e8180a305a2b13482bd40378b3c2cde8ea53ba
+      - target: fixtures/sample-app/src/pricing.ts#BULK_QUANTITY
+        mode: body
+        fingerprint: ts1:1a1bc6d555eacc0b03bce55b6933068ed1aad425de25e6353acd9319c3259ef0
+      - target: fixtures/sample-app/src/pricing.ts#BULK_DISCOUNT_PERCENT
+        mode: body
+        fingerprint: ts1:ee7e8ef439e712f23512bf6791036df0409f9abe10fe1f39e87409a7af23438b
+      - target: fixtures/sample-app/src/money.ts#percentOf
+        mode: body
+        fingerprint: ts1:e9cd2dd249a3ef077506dcc85b0c8ad33fff9f016679270586b7163e756fcaac
+    tests:
+      - target: fixtures/sample-app/test/pricing.test.ts#takes 10 % off from five copies of the same title
+        fingerprint: ts1:d270d1d6c04a64a0cc749dfbf8c213d428907927dd50bb9ffff53aa0a69eeef9
+        strength: asserts-real
+        strengthSource: person
+      - target: fixtures/sample-app/test/pricing.test.ts#charges full price below five copies of a title
+        fingerprint: ts1:26e54d93e1e4cacc72854b1d05d2d515353e0f5c6575bcf1f92026e1973954da
+        strength: asserts-real
+        strengthSource: person
+      - target: fixtures/sample-app/test/pricing.test.ts#adds up copies of the same title across lines
+        fingerprint: ts1:7366e7309b82f0dc709378646b76ca7d2596ceafd80a0aefdfee8502fb4b9324
+        strength: asserts-real
+        strengthSource: person
+      - target: fixtures/sample-app/test/pricing.test.ts#does not add up copies of different titles
+        fingerprint: ts1:306b0935c625b751cb67bfff81137e839b7a1412dfd38f64ed3181a89f917a7c
+        strength: asserts-real
+        strengthSource: person
+    recordedAt: 2026-12-17T10:00:00Z
+status: applied

@@ -1,0 +1,29 @@
+contextdoc: 1
+id: chg-0000000v
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Link clm-0000000r of customer-notice to its code and its tests by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: link
+    claim: clm-0000000r
+    anchors:
+      - target: fixtures/sample-app/src/notification.ts#notifyCustomer
+        mode: body
+        fingerprint: ts1:ea95503fcc7bfccc6c0d53ae43faf6093b214018363d96471f2a3a2e0b5a1cac
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#places the order even when the notice fails
+        fingerprint: ts1:8e1df6ca69b0c3977076cb9783e58f71f2c93fdee4da4922b2c12e5a8c693982
+        strength: asserts-with-fakes
+        strengthSource: person
+    recordedAt: 2026-12-17T10:00:00Z
+status: applied
