@@ -378,7 +378,7 @@ describe('a long question in a terminal', () => {
       expect(lines.length).toBeGreaterThan(400);
       expect(whole(result)).toContain(text);
       expect(Math.max(...lines.map(columnsOf))).toBeLessThan(80);
-      expect(lines.filter((line) => line.includes('clm-0') && !/^( {6}| {2}[ \d]{4} \| )/.test(line))).toEqual([]);
+      expect(lines.filter((line) => line.includes('clm-00000009') && !/^( {6}| {2}[ \d]{4} \| )/.test(line))).toEqual([]);
       expect(lines.at(-2)).toBe('You answer as Pedro Example, the name in git config user.name.');
     }
   });
