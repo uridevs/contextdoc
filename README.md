@@ -42,6 +42,8 @@ node packages/cli/dist/bin.js render
 node packages/cli/dist/bin.js lint
 ```
 
+To see a complete example first, run `node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store`: it prints the rules of the [sample app](fixtures/sample-app/README.md), each with its code and its tests. The other two capabilities are `order-placement` and `customer-notice`.
+
 | Command | What it does |
 |---|---|
 | `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. |
@@ -77,7 +79,7 @@ A store that already has any of them is read, and stays as it is. Every command,
 | `packages/anchors` | `@contextdoc/anchors`: finds a symbol or a test in the code and takes its fingerprint, with one reader for each language. |
 | `packages/cli` | `contextdoc`: the `ctxdoc` command line. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
-| `fixtures/sample-store` | A store for the sample app, written by the commands: `order-pricing` and its three rules. A test rewrites it and compares the bytes; after changing the commands, regenerate it with `pnpm build` and `pnpm sample-store`. |
+| `fixtures/sample-store` | A store for the whole sample app, written by the commands: three capabilities with three rules each, tied to their code and, all but one, to their tests. A test rewrites it and compares the bytes, and CI runs `check` on it; after changing the commands, or the code or the tests of the sample app, regenerate it with `pnpm build` and `pnpm sample-store`. |
 | `scripts/` | `sample-store.js` writes the sample store; `demo.sh` is the demo CI runs after the build. |
 | `docs/` | Architecture and decision records. |
 
