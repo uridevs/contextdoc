@@ -12,9 +12,10 @@ export const readableFiles = `${names.slice(0, -1).join(', ')} or ${names.at(-1)
 
 /** Finds and gives a value to symbols, whole files and tests, in the files of a repository, given by its root folder. */
 export function createAnchoring(repository: string): Anchoring {
+  const ask = askIn(repository);
   return {
     resolve: ({ path, symbol }, rules) =>
-      ask(repository, path, rules, `${symbol} in ${path}`, (reading, language): AnchorResolution => {
+      ask(path, rules, `${symbol} in ${path}`, (reading, language): AnchorResolution => {
         const search = reading.find(symbol);
         if (!search.found) return notFound(search, path, symbol, language);
         const { declarations } = search;
@@ -22,7 +23,7 @@ export function createAnchoring(repository: string): Anchoring {
       }),
 
     resolveSignature: ({ path, symbol }, rules) =>
-      ask(repository, path, rules, `${symbol} in ${path}`, (reading, language): SignatureResolution => {
+      ask(path, rules, `${symbol} in ${path}`, (reading, language): SignatureResolution => {
         const search = reading.find(symbol);
         if (!search.found) return notFound(search, path, symbol, language);
         const { declarations } = search;
@@ -37,10 +38,10 @@ export function createAnchoring(repository: string): Anchoring {
       }),
 
     resolveFile: (path, rules) =>
-      ask(repository, path, rules, path, (reading, language): FileResolution => ({ ok: true, fingerprint: valueOfFile(language.rules, reading) })),
+      ask(path, rules, path, (reading, language): FileResolution => ({ ok: true, fingerprint: valueOfFile(language.rules, reading) })),
 
     resolveTest: ({ path, title }, rules) =>
-      ask(repository, path, rules, `"${title}" in ${path}`, (reading, language): TestResolution => {
+      ask(path, rules, `"${title}" in ${path}`, (reading, language): TestResolution => {
         const test = reading.findTest(title);
         if (test === undefined) {
           return unresolved('not-there', `${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
@@ -57,42 +58,48 @@ export function createAnchoring(repository: string): Anchoring {
 }
 
 /** What is found in a file, or why it cannot be read. What is asked for is named as the message has to say it. */
-async function ask<T>(
-  repository: string,
-  path: string,
-  rules: string | undefined,
-  asked: string,
-  answer: (reading: Reading, language: Language) => T,
-): Promise<T | Unresolved> {
-  // Before looking for the file: only the version that has those rules knows what the target may be.
-  if (rules !== undefined && !languages.some((language) => language.rules === rules)) {
-    const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
-    return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
-  }
+type Ask = <T>(path: string, rules: string | undefined, asked: string, answer: (reading: Reading, language: Language) => T) => Promise<T | Unresolved>;
 
-  const source = await readSource(repository, path);
-  if (source === 'outside') return unresolved('cannot-be-read', `${path} leads outside the repository through a symbolic link`);
-  if (source === 'nowhere') return unresolved('cannot-be-read', `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
-  if (source === 'missing') {
-    return unresolved('not-there', `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`);
-  }
-  const language = languages.find(({ extensions }) => extensions.includes(extname(path)));
-  if (language === undefined) return unresolved('cannot-be-read', `${path} is not ${readableFiles}`);
+function askIn(repository: string): Ask {
+  // Only the last file, so that a big repository is not kept whole. Who asks for many goes file by file.
+  let last: { path: string; text: string; reading: Reading } | undefined;
 
-  const unreadable = (line: number, words: string): Unresolved => unresolved('cannot-be-read', `${asked} cannot be read: line ${String(line)}: ${words}`);
-  if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
-  const reader = await language.load();
-  try {
-    const reading = reader.read(basename(path), source.text);
-    if ('error' in reading) return unreadable(reading.error.line, reading.error.words);
-    const lost = lostText(source.text, reading);
-    if (lost !== undefined) return unreadable(source.text.slice(0, lost).split('\n').length, 'this version does not know how to read what is written there');
-    return answer(reading, language);
-  } catch (error) {
-    // Wherever the stack ends, nothing is said of the file: part of it was not looked at.
-    if (error instanceof RangeError) return unreadable(1, 'the code of the file is nested too deep');
-    throw error;
-  }
+  return async (path, rules, asked, answer) => {
+    // Before looking for the file: only the version that has those rules knows what the target may be.
+    if (rules !== undefined && !languages.some((language) => language.rules === rules)) {
+      const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
+      return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
+    }
+
+    const source = await readSource(repository, path);
+    if (source === 'outside') return unresolved('cannot-be-read', `${path} leads outside the repository through a symbolic link`);
+    if (source === 'nowhere') return unresolved('cannot-be-read', `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
+    if (source === 'missing') {
+      return unresolved('not-there', `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`);
+    }
+    const language = languages.find(({ extensions }) => extensions.includes(extname(path)));
+    if (language === undefined) return unresolved('cannot-be-read', `${path} is not ${readableFiles}`);
+
+    const unreadable = (line: number, words: string): Unresolved => unresolved('cannot-be-read', `${asked} cannot be read: line ${String(line)}: ${words}`);
+    if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
+    const { text } = source;
+    const reader = await language.load();
+    try {
+      if (last?.path !== path || last.text !== text) {
+        last = undefined;
+        const reading = reader.read(basename(path), text);
+        if ('error' in reading) return unreadable(reading.error.line, reading.error.words);
+        const lost = lostText(text, reading);
+        if (lost !== undefined) return unreadable(text.slice(0, lost).split('\n').length, 'this version does not know how to read what is written there');
+        last = { path, text, reading };
+      }
+      return answer(last.reading, language);
+    } catch (error) {
+      // Wherever the stack ends, nothing is said of the file: part of it was not looked at.
+      if (error instanceof RangeError) return unreadable(1, 'the code of the file is nested too deep');
+      throw error;
+    }
+  };
 }
 
 function notFound({ isThere, because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Unresolved {
