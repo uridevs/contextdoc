@@ -1,0 +1,26 @@
+contextdoc: 1
+id: chg-00000008
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Link clm-00000004 of order-pricing to its code and its tests by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: link
+    claim: clm-00000004
+    anchors:
+      - target: fixtures/sample-app/src/pricing.ts#priceOrder
+        mode: body
+        fingerprint: ts1:c6ee91a52b9c93c61ac7a57194e8180a305a2b13482bd40378b3c2cde8ea53ba
+    tests:
+      - target: fixtures/sample-app/test/pricing.test.ts#applies the tax after the discount
+        fingerprint: ts1:e71a9961054d2199f5965207ac4b631451f8a94a5de54d256a8a9984cbe29d1a
+        strength: asserts-real
+        strengthSource: person
+    recordedAt: 2026-12-17T10:00:00Z
+status: applied

@@ -1,0 +1,26 @@
+contextdoc: 1
+id: chg-0000000j
+origin: manual
+actor:
+  type: human
+  name: Sample Author
+intent: Link clm-0000000f of order-placement to its code and its tests by hand.
+decisions: []
+rules: []
+refs:
+  commits: []
+files: []
+delta:
+  - op: link
+    claim: clm-0000000f
+    anchors:
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#does not create a second order for the same id
+        fingerprint: ts1:fc4e879705e973a6650de97c7dfee10b1fb7ecec45654ba858de62992efa7ba4
+        strength: asserts-with-fakes
+        strengthSource: person
+    recordedAt: 2026-12-17T10:00:00Z
+status: applied

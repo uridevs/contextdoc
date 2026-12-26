@@ -24,23 +24,24 @@ export function findName(declarations: readonly TopDeclaration[], file: ts.Sourc
   const dot = symbol.indexOf('.');
   if (dot >= 0) {
     const wanted = symbol.slice(dot + 1);
-    const all = declarations
-      .filter(({ name }) => name === symbol.slice(0, dot))
-      .flatMap(({ owner }) => (owner === undefined ? [] : membersOf(owner, file, cut)));
+    const owners = declarations.filter(({ name }) => name === symbol.slice(0, dot));
+    const all = owners.flatMap(({ owner }) => (owner === undefined ? [] : membersOf(owner, file, cut)));
     // ['add'] names add too, and brings with it every member of that name, however each one is written.
     const names = new Set(all.filter(({ name, node }) => name === wanted || isWrittenAs(node, wanted, file, cut)).map(({ name }) => name));
     const members = all.filter(({ name }) => names.has(name));
-    return members.some(({ nameable }) => nameable === 'yes') ? foundIn(members, file, cut) : { found: false };
+    if (members.some(({ nameable }) => nameable === 'yes')) return foundIn(members, file, cut);
+    return { found: false, isThere: members.length > 0 || owners.some(({ owner }) => owner === undefined) };
   }
 
   // One that can be named brings the others with it, a constant that is not exported too.
   const named = declarations.filter(({ name }) => name === symbol);
   if (named.some(({ nameable }) => nameable === 'yes')) return foundIn(named, file, cut);
-  if (!named.some(({ nameable }) => nameable === 'when exported')) return { found: false };
+  if (!named.some(({ nameable }) => nameable === 'when exported')) return { found: false, isThere: named.length > 0 };
   const exported = exportedNames(file);
   if (exported.byName.has(symbol)) return foundIn(named, file, cut);
   return {
     found: false,
+    isThere: true,
     because: exported.inAnotherWay.has(symbol)
       ? `is a constant exported in a way that cannot be read yet: use "export const", "export { ${symbol} }" or "export default ${symbol}"`
       : 'is a constant that is not exported: only an exported one can be named',

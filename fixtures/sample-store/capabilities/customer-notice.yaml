@@ -1,0 +1,84 @@
+contextdoc: 1
+id: customer-notice
+title: Customer notice
+summary: How the customer is told that an order was placed, and what happens when that fails.
+owners: []
+paths:
+  - fixtures/sample-app/src/notification.ts
+claims:
+  - id: clm-0000000m
+    kind: rule
+    audience: both
+    text: The notice is sent through the injected mail gateway.
+    status: inferred
+    anchors:
+      - target: fixtures/sample-app/src/notification.ts#notifyCustomer
+        mode: body
+        fingerprint: ts1:ea95503fcc7bfccc6c0d53ae43faf6093b214018363d96471f2a3a2e0b5a1cac
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/notification.test.ts#sends the confirmation email
+        fingerprint: ts1:f417704da9fa407a560276dea75cb63e3483bf05732c6de01a0652cc47ad487f
+        strength: runs-only
+        strengthSource: person
+    sources:
+      - type: page
+        ref: fixtures/sample-app/README.md
+    provenance:
+      recordedBy:
+        type: human
+        name: Sample Author
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-0000000k
+      atCommit: 54dea85c22836bd0642b708d7e4460210794e63e
+  - id: clm-0000000p
+    kind: rule
+    audience: both
+    text: A failed notice is retried twice.
+    status: inferred
+    anchors:
+      - target: fixtures/sample-app/src/notification.ts#notifyCustomer
+        mode: body
+        fingerprint: ts1:ea95503fcc7bfccc6c0d53ae43faf6093b214018363d96471f2a3a2e0b5a1cac
+      - target: fixtures/sample-app/src/notification.ts#NOTICE_RETRIES
+        mode: body
+        fingerprint: ts1:4821088a534a03e73a6bcf85877de2cda7460a1c9dd615d24ef2ce0e935f24a3
+    sources:
+      - type: page
+        ref: fixtures/sample-app/README.md
+    provenance:
+      recordedBy:
+        type: human
+        name: Sample Author
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-0000000n
+      atCommit: 54dea85c22836bd0642b708d7e4460210794e63e
+  - id: clm-0000000r
+    kind: rule
+    audience: both
+    text: A failed notice never fails the placement.
+    status: inferred
+    anchors:
+      - target: fixtures/sample-app/src/notification.ts#notifyCustomer
+        mode: body
+        fingerprint: ts1:ea95503fcc7bfccc6c0d53ae43faf6093b214018363d96471f2a3a2e0b5a1cac
+      - target: fixtures/sample-app/src/placement.ts#createOrderPlacement
+        mode: body
+        fingerprint: ts1:895266e881f366415d62797c949358d7eea94ec60f0bb496c61522db7c7c561f
+    tests:
+      - target: fixtures/sample-app/test/placement.test.ts#places the order even when the notice fails
+        fingerprint: ts1:8e1df6ca69b0c3977076cb9783e58f71f2c93fdee4da4922b2c12e5a8c693982
+        strength: asserts-with-fakes
+        strengthSource: person
+    sources:
+      - type: page
+        ref: fixtures/sample-app/README.md
+    provenance:
+      recordedBy:
+        type: human
+        name: Sample Author
+      recordedAt: 2026-12-17T10:00:00Z
+      changeId: chg-0000000q
+      atCommit: 54dea85c22836bd0642b708d7e4460210794e63e

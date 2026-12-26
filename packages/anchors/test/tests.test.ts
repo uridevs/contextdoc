@@ -219,6 +219,7 @@ describe('a test is not found', () => {
     ["it.concurrent()('a', f);", 'a'],
   ])('in %s, and the title is named: %s', async (code, title) => {
     expect(await problem(code, title)).toBe(absent(title));
+    expect(await resolveTestIn(path, code, title)).toMatchObject({ ok: false, reason: 'not-there' });
   });
 
   it('in a file that is not there, or that is not code', async () => {
@@ -239,6 +240,7 @@ describe('a test is not found', () => {
     await resolveTestIn(path, "it('a', f);", 'a');
     expect(await createAnchoring(repository).resolveTest({ path, title: 'a' }, 'ts9')).toEqual({
       ok: false,
+      reason: 'cannot-be-compared',
       problem: expect.stringMatching(/^cannot be compared with how it was linked: it was made with rules \(ts9\)/) as string,
     });
   });

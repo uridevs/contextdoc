@@ -46,13 +46,14 @@ describe('what other tools read and TypeScript does not is refused', () => {
     ['#! after a byte order mark', 'code.js', '\ufeff#!/usr/bin/env node\nlet a;', "'#!' can only be used at the start of a file."],
     ['markup in a file that has none', 'code.ts', 'const C = <p>a b</p>;', "',' expected."],
   ])('%s', async (_, path, code, words) => {
-    expect(await resolveFileIn(path, code)).toEqual({ ok: false, problem: expect.stringContaining(`${path} cannot be read: line 1: `) as string });
+    expect(await resolveFileIn(path, code)).toEqual({ ok: false, reason: 'cannot-be-read', problem: expect.stringContaining(`${path} cannot be read: line 1: `) as string });
     if (words !== "',' expected.") expect((await resolveFileIn(path, code) as { problem: string }).problem).toContain(words);
   });
 
   it.each(['code.js', 'code.ts', 'code.tsx'])('<!-- in %s, which starts a comment in an old script and is three signs here', async (path) => {
     expect(await resolveFileIn(path, 'let a;\na <!--b;')).toEqual({
       ok: false,
+      reason: 'cannot-be-read',
       problem: `${path} cannot be read: line 2: "<!--" starts a comment in an old script and nowhere else: write a space after the "<"`,
     });
   });
@@ -69,7 +70,7 @@ describe('what other tools read and TypeScript does not is refused', () => {
 describe('a file that is not UTF-8 is refused for everything in it', () => {
   const latin1 = (code: string): Buffer => Buffer.from(code, 'latin1');
   const words = 'the file is not UTF-8. Save it as UTF-8';
-  const refused = (asked: string, line: number): object => ({ ok: false, problem: `${asked} cannot be read: line ${String(line)}: ${words}` });
+  const refused = (asked: string, line: number): object => ({ ok: false, reason: 'cannot-be-read', problem: `${asked} cannot be read: line ${String(line)}: ${words}` });
 
   it.each<[string, Buffer, number]>([
     ['Latin-1', latin1("export function h() { return 'd\xe9j\xe0'; }\n"), 1],
@@ -87,9 +88,10 @@ describe('a file that is not UTF-8 is refused for everything in it', () => {
   });
 
   it('but one of another language is refused for that, and a value with other rules is not compared', async () => {
-    expect(await resolveFileIn('data.json', latin1('\xe9'))).toEqual({ ok: false, problem: 'data.json is not TypeScript, TSX or JavaScript' });
+    expect(await resolveFileIn('data.json', latin1('\xe9'))).toEqual({ ok: false, reason: 'cannot-be-read', problem: 'data.json is not TypeScript, TSX or JavaScript' });
     await resolveFileIn('code.ts', latin1("'\xe9'"));
     expect(await createAnchoring(repository).resolveFile('code.ts', 'ts9')).toMatchObject({
+      reason: 'cannot-be-compared',
       problem: expect.stringContaining('cannot be compared') as string,
     });
   });
@@ -103,7 +105,7 @@ describe('a file that is not UTF-8 is refused for everything in it', () => {
 
 describe('a file nested too deep is refused, and the next one is read', () => {
   const nested = `export const C = ${'('.repeat(60_000)}1${')'.repeat(60_000)};`;
-  const deep = (asked: string): object => ({ ok: false, problem: `${asked} cannot be read: line 1: the code of the file is nested too deep` });
+  const deep = (asked: string): object => ({ ok: false, reason: 'cannot-be-read', problem: `${asked} cannot be read: line 1: the code of the file is nested too deep` });
 
   it.each(['code.ts', 'code.js'])('%s', async (path) => {
     const code = 'export const C = (1 + 2) * 3;';

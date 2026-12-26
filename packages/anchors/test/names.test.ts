@@ -105,7 +105,7 @@ describe('the space inside a name in brackets', () => {
       expect(await resolveSignatureIn('code.ts', code, symbol)).toMatchObject({ ok: true, pieces: [{ kind: 'method', line }] });
       const onlyOther = `class C { [${other}]() {} }`;
       expect(await problemOf('code.ts', onlyOther, symbol)).toBe(none(own));
-      expect(await resolveSignatureIn('code.ts', onlyOther, symbol)).toEqual({ ok: false, problem: none(own) });
+      expect(await resolveSignatureIn('code.ts', onlyOther, symbol)).toEqual({ ok: false, reason: 'not-there', problem: none(own) });
     }
   });
 

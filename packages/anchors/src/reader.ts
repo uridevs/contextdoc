@@ -83,8 +83,16 @@ export type NameSearch =
       /** What a signature leaves out of them (ADR-0022). */
       inside(): Inside;
     }
-  /** With what the name is, when it is something that cannot be tied to. */
-  | { found: false; because?: string };
+  | {
+      found: false;
+      /**
+       * Whether the file has something with that name all the same, which cannot be tied to. Also when
+       * it has what is before the dot and its members are not read: then nobody knows if one is there.
+       */
+      isThere: boolean;
+      /** What it is, when there is more to say than that no such name can be tied to. */
+      because?: string;
+    };
 
 /** One of the declarations of a name. The ones of the same kind are one piece. */
 export interface Declaration extends AnchorPiece {

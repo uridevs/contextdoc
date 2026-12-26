@@ -15,7 +15,7 @@ vi.mock('typescript', async (importOriginal) => {
 it('loads the compiler the first time that a file needs it, and once', async () => {
   const anchoring = createAnchoring(repository);
   expect(await anchoring.resolveFile('src/none.ts')).toMatchObject({ ok: false });
-  expect(await resolveFileIn('notes.md', 'a')).toEqual({ ok: false, problem: `notes.md is not ${readableFiles}` });
+  expect(await resolveFileIn('notes.md', 'a')).toEqual({ ok: false, reason: 'cannot-be-read', problem: `notes.md is not ${readableFiles}` });
   await writeFile(join(repository, 'code.ts'), 'let a;');
   expect(await anchoring.resolveFile('code.ts', 'ts9')).toMatchObject({ ok: false });
   expect(loads.count).toBe(0);

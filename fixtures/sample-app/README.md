@@ -1,6 +1,6 @@
 # sample-app
 
-A small TypeScript library that places book orders. It is the test bench for ContextDoc's later milestones: anchoring, `check`, and telling strong tests from weak ones.
+A small TypeScript library that places book orders. It is the test bench for ContextDoc: anchoring, `check`, and telling strong tests from weak ones. The [sample store](../sample-store) holds the rules below, tied to their code and, all but one, to their tests.
 
 It has no dependencies. Its source is under 250 lines, without tests.
 

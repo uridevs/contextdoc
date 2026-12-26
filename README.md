@@ -4,7 +4,7 @@ ContextDoc is a local tool that keeps a verifiable record of what a product does
 
 ## Status
 
-Under construction. The command line runs from a clone: it records capabilities and claims with their sources, ties each claim to the code that fulfils it and to its tests, shows them, and writes them as documents. `ctxdoc check` names the claims whose code or tests changed since they were tied. It only informs: no claim is marked as in doubt yet, and there is no command to review one. Nothing is published yet: version 0.1 will be on npm as `contextdoc`, with the command `ctxdoc`.
+Under construction. The command line runs from a clone: it records capabilities and claims with their sources, ties each claim to the code that fulfils it and to its tests, shows them, and writes them as documents. `ctxdoc check` names the claims whose code or tests changed since they were tied, or are no longer there. It only informs: no claim is marked as in doubt yet, and there is no command to review one. Nothing is published yet: version 0.1 will be on npm as `contextdoc`, with the command `ctxdoc`.
 
 What works today, what each milestone built and the nine epics of version 0.1, in English and Spanish: [progress page](docs/progress.html) (open the file in a browser).
 
@@ -42,13 +42,15 @@ node packages/cli/dist/bin.js render
 node packages/cli/dist/bin.js lint
 ```
 
+To see a complete example first, run `node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store`: it prints the rules of the [sample app](fixtures/sample-app/README.md), each with its code and its tests. The other two capabilities are `order-placement` and `customer-notice`.
+
 | Command | What it does |
 |---|---|
 | `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. |
 | `ctxdoc capability add <id> --title <t> --summary <s> [--owner <o>]... [--path <glob>]...` | Adds a capability. `<id>` is a kebab-case slug; every command refuses an invalid one with the same message. `<o>` is a name or a team such as `@acme/payments`; with an e-mail the command exits 2 and writes nothing. |
 | `ctxdoc claim add <capability> --kind <k> --audience <a> --text <t> --source <type>:<ref>... [--alternative <a>]...` | Adds a claim, through a change record of origin `manual`. `--alternative` is for `--kind decision` only. |
 | `ctxdoc link <claim> [<path>[#<symbol>]]... [--signature] [--test <strength>:<path>#<title>]...` | Ties a claim to the code that fulfils it and to the tests that are about it, through a change record; it needs at least one of the two. `<symbol>` is a function, class, method (`Cart.add`), type or exported constant of a TypeScript, TSX or JavaScript file; `<path>` starts at the root of the git repository and uses forward slashes. The whole piece counts, unless you say otherwise ([ADR-0022](docs/adr/0022-a-signature-and-a-whole-file.md)): with `--signature`, only what is seen from outside, which is its name, what it receives and what it returns, for every target of the command; with a `<path>` alone, everything in the file but its layout and its comments. When a function does not write the type it returns, `link` accepts its signature and says that a change in what it returns will not be noticed. A claim has each target once, with one of the three. A file with a syntax error anywhere cannot be read, and the message has its line and the words of the compiler; nor can one that is not UTF-8. When one target is not found, its code cannot be read, or the claim already has it, nothing is written. When a name is more than one thing in its file, such as a type and a constant, the claim is tied to all of them and the command says so. `--test` is for rules and edge cases only: `<title>` is the title of an `it` or a `test` as it is written in the file, without the one of its group, and `<strength>` is how much you say it proves: `none`, `runs-only`, `asserts-with-fakes` or `asserts-real`. The test is read and never run. One that is written not to run, with `skip`, with no function or because another one has `only`, takes only `none`. |
-| `ctxdoc check` | Compares the code and the tests each claim is tied to with how they were when linked, without any AI model and without running a test. Names each claim with something that changed, is not found or cannot be read, says for each piece whether it is the code or a test, and whether what changed of the code is its signature, the whole piece or the file, and exits 1; a change of layout or comments does not count. A test changes with anything in its file but the other tests ([ADR-0021](docs/adr/0021-a-test-as-a-target.md)): a helper, a constant or the setup counts, and so does what another test or group runs while the file loads, such as a table made by a call. What was linked by a version of ContextDoc with other rules is named too: it cannot be compared, which does not mean that it changed. It only informs: it changes no file. |
+| `ctxdoc check` | Compares the code and the tests each claim is tied to with how they were when linked, without any AI model and without running a test. Names each claim with something that changed, is no longer there or cannot be read, says for each piece whether it is the code or a test, and whether what changed of the code is its signature, the whole piece or the file, and exits 1; a change of layout or comments does not count, nor does another place in the same file. When the file has nothing left with that name, or no test with that title, because it was deleted, has another name or title, or went to another file, `check` says that it is no longer there, with the place where it was, and does not look for where it went. When a name stood for several things, such as a type and a constant, and one of them was deleted, it says that it changed. When the name is still there for something that a claim cannot be tied to, such as a variable, a field or an object, `check` says so, and that the code may be another thing now, or gone: it cannot know which. Of a constant that is not exported any more it says just that. A test changes with anything in its file but the other tests ([ADR-0021](docs/adr/0021-a-test-as-a-target.md)): a helper, a constant or the setup counts, and so does what another test or group runs while the file loads, such as a table made by a call. What was linked by a version of ContextDoc with other rules is named too: it cannot be compared, which does not mean that it changed. It only informs: it changes no file. |
 | `ctxdoc show [<capability>] [--json]` | Lists the capabilities with their claim counts, or prints one with its claims, the code and tests each one is tied to, and what counts of that code: the signature, the whole piece or the whole file. |
 | `ctxdoc show --file <path> [--json]` | Prints the claims that depend on a file, under their capability, each with the pieces of that file it is tied to: code, with what counts of it, and tests. It answers from what `link` stored and reads no code, so it does not say whether something changed: that is `check`. `<path>` is written as in `link`; one that is not a file of the repository is refused. When no claim depends on the file it says so and exits 0. With `--json`, the capabilities have the shape of `show <capability> --json`, with only those claims and pieces. |
 | `ctxdoc render [<capability>]` | Writes the product and technical views to `views/`. |
@@ -68,6 +70,21 @@ A text is one line, and it is shown as what it is.
 
 A store that already has any of them is read, and stays as it is. Every command, every message and every view shows each text on one line with those characters marked, and `--json` gives the same data with them written as `\uXXXX`. In the views, which are read as Markdown, the marks of Markdown in a text are written so that they are read as text.
 
+### How often `check` is right
+
+Measured on 43 small changes of the [sample app](fixtures/sample-app/README.md), made one at a time. On 2026-12-26:
+
+| | Figure | Target |
+|---|---|---|
+| Changes of what the code does that `check` detects | 20 of 23, 87.0% | at least 95% |
+| Other changes that `check` warns of all the same | 10 of 20, 50.0% | at most 5% |
+
+- **Neither target is reached yet.** The three changes that are missed are in code that the claim is not tied to.
+- `check` stays quiet with comments, layout, and pieces that change places or are added. It warns of the ten that write the code in another way with the same result: another local name, the same sum in other words, a function that goes to another file.
+- Half of the second list is of that hard kind on purpose, so the figure is of this list, and not of the changes of a normal week.
+
+A change of what the code does is detected when `check` names the claim that has to be looked at again, and not only another one. CI shows both figures and the whole list on every pull request, which fails when a change that was detected is not any more. To see them here: `pnpm build`, then `pnpm check-accuracy`. The changes are in [`scripts/check-accuracy-cases.js`](scripts/check-accuracy-cases.js).
+
 ## Repository layout
 
 | Path | Contents |
@@ -77,8 +94,8 @@ A store that already has any of them is read, and stays as it is. Every command,
 | `packages/anchors` | `@contextdoc/anchors`: finds a symbol or a test in the code and takes its fingerprint, with one reader for each language. |
 | `packages/cli` | `contextdoc`: the `ctxdoc` command line. |
 | `fixtures/sample-app` | A small book-order library used as a test bench. |
-| `fixtures/sample-store` | A store for the sample app, written by the commands: `order-pricing` and its three rules. A test rewrites it and compares the bytes; after changing the commands, regenerate it with `pnpm build` and `pnpm sample-store`. |
-| `scripts/` | `sample-store.js` writes the sample store; `demo.sh` is the demo CI runs after the build. |
+| `fixtures/sample-store` | A store for the whole sample app, written by the commands: three capabilities with three rules each, tied to their code and, all but one, to their tests. A test rewrites it and compares the bytes, and CI runs `check` on it; after changing the commands, or the code or the tests of the sample app, regenerate it with `pnpm build` and `pnpm sample-store`. |
+| `scripts/` | `sample-store.js` writes the sample store; `check-accuracy.js` measures how often `check` is right, with the changes of `check-accuracy-cases.js`; `demo.sh` is the demo CI runs after the build. |
 | `docs/` | Architecture and decision records. |
 
 ## License

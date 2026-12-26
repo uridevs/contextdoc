@@ -1,5 +1,5 @@
 import { basename, extname } from 'node:path';
-import type { AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
+import type { AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution, Unresolved, UnresolvedReason } from '@contextdoc/core';
 import { readSource } from './files.js';
 import type { Language, NameSearch, Reading } from './reader.js';
 import { typescript } from './typescript/index.js';
@@ -9,8 +9,6 @@ const languages: readonly Language[] = [typescript];
 const names = languages.flatMap((language) => language.names);
 /** What files can be read, for a message: "TypeScript, TSX or JavaScript". */
 export const readableFiles = `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`;
-
-type Problem = { ok: false; problem: string };
 
 /** Finds and gives a value to symbols, whole files and tests, in the files of a repository, given by its root folder. */
 export function createAnchoring(repository: string): Anchoring {
@@ -45,7 +43,7 @@ export function createAnchoring(repository: string): Anchoring {
       ask(repository, path, rules, `"${title}" in ${path}`, (reading, language): TestResolution => {
         const test = reading.findTest(title);
         if (test === undefined) {
-          return problem(`${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
+          return unresolved('not-there', `${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
         }
         const { lines, leftOut, marks, stoppedBy } = test;
         return {
@@ -65,23 +63,23 @@ async function ask<T>(
   rules: string | undefined,
   asked: string,
   answer: (reading: Reading, language: Language) => T,
-): Promise<T | Problem> {
+): Promise<T | Unresolved> {
   // Before looking for the file: only the version that has those rules knows what the target may be.
   if (rules !== undefined && !languages.some((language) => language.rules === rules)) {
     const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
-    return problem(`cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
+    return unresolved('cannot-be-compared', `cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
   }
 
   const source = await readSource(repository, path);
-  if (source === 'outside') return problem(`${path} leads outside the repository through a symbolic link`);
-  if (source === 'nowhere') return problem(`${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
+  if (source === 'outside') return unresolved('cannot-be-read', `${path} leads outside the repository through a symbolic link`);
+  if (source === 'nowhere') return unresolved('cannot-be-read', `${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
   if (source === 'missing') {
-    return problem(`there is no file ${path} in the repository (write its path from the root, with the same capital letters)`);
+    return unresolved('not-there', `there is no file ${path} in the repository (write its path from the root, with the same capital letters)`);
   }
   const language = languages.find(({ extensions }) => extensions.includes(extname(path)));
-  if (language === undefined) return problem(`${path} is not ${readableFiles}`);
+  if (language === undefined) return unresolved('cannot-be-read', `${path} is not ${readableFiles}`);
 
-  const unreadable = (line: number, words: string): Problem => problem(`${asked} cannot be read: line ${String(line)}: ${words}`);
+  const unreadable = (line: number, words: string): Unresolved => unresolved('cannot-be-read', `${asked} cannot be read: line ${String(line)}: ${words}`);
   if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
   const reader = await language.load();
   try {
@@ -97,10 +95,11 @@ async function ask<T>(
   }
 }
 
-function notFound({ because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Problem {
-  return problem(because === undefined ? `${path} has no ${nameable} named ${symbol}` : `${symbol} in ${path} ${because}`);
+function notFound({ isThere, because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Unresolved {
+  if (because !== undefined) return unresolved('cannot-be-read', `${symbol} in ${path} ${because}`);
+  return unresolved(isThere ? 'cannot-be-tied' : 'not-there', `${path} has no ${nameable} named ${symbol}`);
 }
 
-function problem(text: string): Problem {
-  return { ok: false, problem: text };
+function unresolved(reason: UnresolvedReason, problem: string): Unresolved {
+  return { ok: false, reason, problem };
 }

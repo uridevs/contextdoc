@@ -11,6 +11,8 @@
   "include": [
     "*.ts",
     "*.js",
+    "packages/*/vitest.config.ts",
+    "fixtures/*/vitest.config.ts",
     "scripts/**/*.js",
     "test/**/*.ts"
   ]

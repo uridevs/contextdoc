@@ -213,7 +213,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to; exit 1 when some changed. Changes no file and runs no test')
+    .description('compare every claim with the code and the tests it is tied to; exit 1 when some of it changed, is no longer there, or cannot be read or compared. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
       const { checked, toReview } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
