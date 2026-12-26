@@ -21,10 +21,13 @@ export type {
   AnchorResolution,
   AnchorTarget,
   Anchoring,
+  CodeText,
   FileResolution,
+  Passage,
   SignatureResolution,
   TestResolution,
   TestTarget,
+  TextResolution,
   Unresolved,
   UnresolvedReason,
 } from './ports/anchoring.js';

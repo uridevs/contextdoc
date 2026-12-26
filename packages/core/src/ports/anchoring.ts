@@ -85,6 +85,26 @@ export type TestResolution =
     }
   | Unresolved;
 
+/** Some lines of a file in a row, whole and as they are written. Only the line breaks of Windows are given as the others. */
+export interface Passage {
+  /** The line of the first one. */
+  line: number;
+  text: string;
+}
+
+export type TextResolution = { ok: true; passages: readonly Passage[] } | Unresolved;
+
+/**
+ * The text that a value is made from, for a person to look at. It is asked for apart, because to compare is all that
+ * most commands need. A change that no value sees, as in a comment, is a change in it.
+ */
+export interface CodeText {
+  /** The whole piece, also when only its signature counts, or all of the file when no symbol is given. */
+  textOf(path: string, symbol?: string): Promise<TextResolution>;
+  /** All that counts of a test: its file, without the lines that are only of other tests (ADR-0021). */
+  textOfTest(path: string, title: string): Promise<TextResolution>;
+}
+
 /**
  * All of them reject with a CommandError when the file is there and cannot be read.
  *
