@@ -1697,7 +1697,7 @@ describe('exit codes and usage', () => {
     expect((await run(['capability', 'add'])).code).toBe(2);
   });
 
-  it('has no command that confirms a claim', async () => {
+  it('has confirm on its own, and not under claim', async () => {
     await initWithCapability();
     const result = await run(['claim', 'confirm', 'clm-00000002']);
 
@@ -1710,8 +1710,8 @@ describe('exit codes and usage', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Usage: ctxdoc');
-    for (const command of ['init', 'capability', 'claim', 'link', 'check', 'show', 'render', 'lint']) {
-      expect(result.stdout).toContain(command);
+    for (const command of ['init', 'capability', 'claim', 'link', 'confirm', 'check', 'show', 'render', 'lint']) {
+      expect(result.stdout).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
     }
   });
 
