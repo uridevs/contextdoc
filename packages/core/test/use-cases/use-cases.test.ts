@@ -376,10 +376,11 @@ describe('lintStore', () => {
     const text = (await store.read('change', file)) ?? '';
     await store.write('change', file, `${text}extra: 1\n`);
 
-    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`]);
+    expect((await lintStore(store)).map(({ problem }) => problem).join('\n')).not.toContain('has no change record');
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`, 'capabilities/order-pricing.yaml']);
 
     await store.write('change', file, 'id: [\n');
-    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`]);
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`, 'capabilities/order-pricing.yaml']);
   });
 
   it('reads no claims from a capability written by a newer ContextDoc', async () => {

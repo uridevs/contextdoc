@@ -138,15 +138,15 @@ export async function readRecorded(store: Store, report: Report = () => undefine
 
 /**
  * Every reason why a claim is not what the change records say (ADR-0024), each to be read after its id, or why nobody
- * can tell. Any of them puts it in doubt. A record that is there and cannot be read is not missing, and what it says of
- * the claim nobody knows.
+ * can tell. Any of them puts it in doubt. What a record that is there and cannot be read says of the claim nobody
+ * knows, so for this it counts as one that is missing.
  */
 export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[] {
   const { records, byClaim, changeFiles, names } = recorded;
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
   return [
-    ...(isAnswered(claim, recorded) ? [] : whyNoRecord(claim.provenance, changeFiles, names)),
+    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim.provenance, changeFiles, names), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
     ...whyNoAnswer(claim, recorded),
     ...whyNotBroughtBy(claim, named, its?.added[0]?.claim.provenance.changeId),
     ...whyNotAsRecorded(claim, its),
@@ -182,6 +182,12 @@ function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
 function whyNoRecord(provenance: CheckedClaim['provenance'], changeFiles: Recorded['changeFiles'], names: Names): string[] {
   if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
   return [`refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance, names)}`];
+}
+
+/** The same when it is there and cannot be read. Its file is named apart, with what is wrong in it. */
+function whyRecordNotRead({ changeId: id }: Claim['provenance'], changeFiles: Recorded['changeFiles']): string[] {
+  const file = changeFiles.get(id);
+  return file === undefined ? [] : [`refers to change ${id}, and ${file} cannot be read: mend that file first`];
 }
 
 /** The capabilities that can be read. Of two files that would take one name, a claim that is in both is given once. */

@@ -372,6 +372,17 @@ it('show and render are refused when changes/ is a link that leads nowhere, as c
   expect(await stored()).toEqual(before);
 });
 
+it('a claim whose record is there and cannot be read is in doubt everywhere, with its file, also when somebody changed its text', async () => {
+  const record = '.contextdoc/changes/2026-12-17-chg-00000001.yaml';
+  await writeFile(at(record), '');
+  await edit('.contextdoc/capabilities/order-pricing.yaml', 'text: Five or more', 'text: Six or more');
+  expect(await statuses()).toEqual([[bulk, 'in-doubt'], [tax, 'inferred'], [rounding, 'inferred']]);
+  const why = 'refers to change chg-00000001, and changes/2026-12-17-chg-00000001.yaml cannot be read: mend that file first';
+  expect((await run('show', 'order-pricing')).stdout).toContain(`  - In doubt: it ${why}\n`);
+  expect(await view('technical')).toContain('cannot be read: mend that file first');
+  expect((await run('check')).stdout).toContain(`capabilities/order-pricing.yaml: claim ${bulk} ${why}\n`);
+});
+
 describe('changes/ that cannot be read', () => {
   const commands = [['check'], ['lint'], ['show'], ['show', 'order-pricing'], ['show', '--file', pricing], ['show', '--json'], ['render']];
 

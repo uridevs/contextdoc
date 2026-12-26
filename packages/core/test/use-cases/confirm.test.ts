@@ -675,6 +675,21 @@ describe('a record that is not there', () => {
     expect((await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem }]);
   });
 
+  it('counts as one that is there and cannot be read: the claim is good without the one that brought it, and not without the one of its answer', async () => {
+    await confirm();
+    const unreadable = (id: string): StoreFile => ({ name: `${id}.yaml`, ok: false, problem: 'cannot be opened' });
+    instead.set(`change/${added}.yaml`, unreadable(added));
+    expect((await shown()).status).toBe('confirmed');
+    expect(await lintStore(store)).toEqual([{ file: `changes/${added}.yaml`, problem: 'cannot be opened' }]);
+    instead.set(`change/${answered}.yaml`, unreadable(answered));
+    await edit('capability', pricing, 'Five or more', 'Six or more');
+    expect((await shown()).status).toBe('in-doubt');
+    expect(linesOfWhy(await shown())).toEqual([
+      `In doubt: it refers to change chg-00000001, and changes/${added}.yaml cannot be read: mend that file first`,
+      `In doubt: it has its last answer in ${answerFile}, which cannot be read: mend that file first`,
+    ]);
+  });
+
   it('is not needed when it is the one of a tie that the last answer has', async () => {
     await confirm();
     instead.set(`change/${linked}.yaml`, undefined);

@@ -8,6 +8,7 @@ import {
   initStore,
   linkClaim,
   lintStore,
+  showCapability,
   type Anchoring,
   type LintProblem,
   type LinkContext,
@@ -190,9 +191,18 @@ describe('a change record that is not there or cannot be read', () => {
       (all) => ({ name: `${added}.yaml`, ok: true, text: all.replace('contextdoc: 1', 'contextdoc: 2') }),
       ['contextdoc: written by a newer ContextDoc (format 2): update ContextDoc to read it'],
     ],
-  ])('is named once with its own words, and not as one that is missing: %s', async (_what, made, expected) => {
+  ])('is named with its own words, and so is the claim that nobody can compare with it: %s', async (_what, made, expected) => {
     instead.set(`change/${added}.yaml`, made(await read('change', added)));
-    expect(await problems()).toEqual(expected.map((problem) => ({ file: addedFile, problem })));
+    const its = `refers to change chg-00000001, and ${addedFile} cannot be read: mend that file first`;
+    expect(await problems()).toEqual([...expected.map((problem) => ({ file: addedFile, problem })), { file: pricing, problem: `claim ${bulk} ${its}` }]);
+
+    // Without the record, a text changed by hand is not seen: so it is not shown as good, changed or not (ADR-0024).
+    await edit('capability', 'order-pricing', (all) => all.replace('Five or more', 'Six or more'));
+    for (const [reader, status] of [[{ store, anchoring }, 'inferred'], [{ store }, 'not-checked']] as const) {
+      const { claims } = await showCapability(reader, 'order-pricing');
+      expect(claims.map((claim) => claim.status)).toEqual(['in-doubt', status]);
+      expect(claims[0]?.why?.records).toEqual([its]);
+    }
   });
 
   it('is named by the ties that it made, when it is one of link', async () => {
