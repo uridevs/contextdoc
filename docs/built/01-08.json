@@ -1,0 +1,20 @@
+{
+  "kind": "new",
+  "part": "Check",
+  "summary": "How often the check is right is measured, with two figures and the list of cases.",
+  "can": [
+    "See which part of the changes of behaviour the check detects, and which part of the other changes it warns of all the same.",
+    "See each of the 43 small changes of the sample app, with what was expected and what happened."
+  ],
+  "rules": [
+    "It detects 20 of 23 changes of behaviour, 87.0%. The target is at least 95%, and it is not reached yet.",
+    "It warns of 10 of 20 changes that do not alter what the code does, 50.0%. The target is at most 5%, and it is not reached yet.",
+    "The three changes that it misses are in code that the claim is not tied to.",
+    "The measure fails when a change of behaviour that was detected is not any more. A warning too many does not make it fail, but counts in the figure.",
+    "The figures are of this list, where half of the other changes are hard on purpose, and not of the changes of a normal week."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Measure. It prints the two figures with their targets, and then every change, the one from five copies to six among them. Run: pnpm check-accuracy"
+  ]
+}

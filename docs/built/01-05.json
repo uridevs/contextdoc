@@ -1,0 +1,20 @@
+{
+  "kind": "change",
+  "part": "Check",
+  "summary": "The check tells code or a test that changed from one that is no longer there.",
+  "can": [
+    "Know that the code or the test of a claim is no longer there, with the place where it was."
+  ],
+  "rules": [
+    "Code that was deleted, has another name or went to another file is said to be no longer there. The check does not look for where it went.",
+    "Code that only changes place inside its file gives no warning.",
+    "When the name is still in the file for something that a claim cannot be tied to, the check says so, and that the code may be another thing now, or gone.",
+    "Of a constant that is not exported any more, it says just that."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Give another name to the function of the sample app that tells the customer. It prints nothing. Run: perl -pi -e 's/notifyCustomer/sendNotice/' fixtures/sample-app/src/notification.ts",
+    "Check. It names the three rules of the customer notice, and says that the code is no longer there, with the file and the name it had. Run: node packages/cli/dist/bin.js check --store fixtures/sample-store",
+    "Leave the clone as it was. Run: git restore fixtures"
+  ]
+}

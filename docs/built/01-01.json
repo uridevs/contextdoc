@@ -1,0 +1,22 @@
+{
+  "kind": "new",
+  "part": "Code and tests",
+  "summary": "A claim can be tied to the code that fulfils it.",
+  "can": [
+    "Tie a claim to one or more functions, classes, methods, types or exported constants of TypeScript, TSX or JavaScript.",
+    "See under each claim the code it is tied to."
+  ],
+  "rules": [
+    "When a piece of code is not found, cannot be read or is already tied to the claim, nothing is saved and the message says why.",
+    "Each tie is saved in a change record, with the name of who made it and the day.",
+    "When a name is more than one thing in its file, such as a type and a constant, the claim is tied to all of them and the command says so."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-01-01",
+    "Tie the rule on the tax to the code that takes a percentage. It says that it was linked, and through which change record. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-00000004 fixtures/sample-app/src/money.ts#percentOf --store try-01-01",
+    "See the capability. Under \"The tax is applied after the discount.\" there are now two pieces of code. Run: node packages/cli/dist/bin.js show order-pricing --store try-01-01",
+    "Tie it to a function that does not exist. It names noSuchFunction and says that the claim was not linked. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js link clm-00000004 fixtures/sample-app/src/money.ts#noSuchFunction --store try-01-01",
+    "Leave the clone as it was. Run: rm -r try-01-01"
+  ]
+}

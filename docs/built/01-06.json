@@ -1,0 +1,20 @@
+{
+  "kind": "new",
+  "part": "Code and tests",
+  "summary": "One question says which claims depend on a file.",
+  "can": [
+    "Ask which claims depend on a file before changing it, and see their text, their capability and the pieces they are tied to.",
+    "Ask the same of a file of tests."
+  ],
+  "rules": [
+    "It answers from what was tied and reads no code, so it does not say whether something changed: that is the check.",
+    "When no claim depends on the file, it says so.",
+    "A path that is not a file of the repository is refused, and the message gives it."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Ask for the file of the price. It prints three rules of \"Order price\", each with its pieces of that file. Run: node packages/cli/dist/bin.js show --file fixtures/sample-app/src/pricing.ts --store fixtures/sample-store",
+    "Ask for a file of tests. It prints the rule that is tied to its test. Run: node packages/cli/dist/bin.js show --file fixtures/sample-app/test/notification.test.ts --store fixtures/sample-store",
+    "Ask for a file with no claims. It says that no claim depends on it. Run: node packages/cli/dist/bin.js show --file fixtures/sample-app/src/index.ts --store fixtures/sample-store"
+  ]
+}

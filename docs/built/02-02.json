@@ -1,0 +1,22 @@
+{
+  "kind": "change",
+  "part": "Claims",
+  "summary": "Only the name of who adds or ties a claim is stored, and no e-mail.",
+  "can": [
+    "Add and tie claims with your name, and without your e-mail in the files of the project."
+  ],
+  "rules": [
+    "When the name is an e-mail, nothing is saved, and the message asks for a name and surname.",
+    "The owner of a capability is a name or a team, and one with an e-mail is not accepted.",
+    "A store that already had e-mails of authors is still read, and stays as it is."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. Every step runs from its root. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-02-02",
+    "Add a claim with an e-mail as the name. It says that nothing was saved, and asks for a name and surname. Run: CONTEXTDOC_ACTOR_NAME=\"ada@example.com\" node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text \"A gift card has no discount.\" --source ticket:SHOP-20 --store try-02-02",
+    "Add it with a name. It says that the claim was added. Run: CONTEXTDOC_ACTOR_NAME=\"Ada Example\" node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text \"A gift card has no discount.\" --source ticket:SHOP-20 --store try-02-02",
+    "Look for who did it. The name is in the capability and in the change record. Run: grep -rn \"Ada Example\" try-02-02",
+    "Count the lines with an e-mail in each file of the capabilities. It is 0 in the three. Run: grep -c \"@\" try-02-02/capabilities/*.yaml",
+    "Leave the clone as it was. Run: rm -r try-02-02"
+  ]
+}
