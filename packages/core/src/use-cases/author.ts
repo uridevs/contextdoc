@@ -11,6 +11,23 @@ export function holdsEmail(name: string): boolean {
 }
 
 /**
+ * The name of the person who answers, as it is stored and shown: the one that git has at that moment, and no other
+ * (ADR-0024, "Who somebody is"). It is not repeated in the error, which can end in a log.
+ */
+export function nameToAnswer(inGit: string | undefined): string {
+  const setting = 'git config user.name';
+  // Only the spaces around it: trim() would also take away an invisible character.
+  const name = (inGit ?? '').replace(/^\p{Zs}+|\p{Zs}+$/gu, '');
+  if (name === '') throw new CommandError(`git has no name for you, and the answer is kept with it: set ${setting}. Nothing was saved`);
+  const why = whyNotOneLine(name);
+  if (why !== undefined) throw new CommandError(`${setting} ${why}. Nothing was saved`);
+  if (holdsEmail(name)) {
+    throw new CommandError(`${setting} holds an e-mail, and only names are stored. Nothing was saved: set it to your name and surname`);
+  }
+  return name;
+}
+
+/**
  * The author as it is stored: name and surname, in one line, and never an e-mail. Every use case that writes who
  * did something takes it from here, before its first write. The value is not repeated in the error,
  * which can end in a log.

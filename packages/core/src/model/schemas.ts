@@ -95,6 +95,8 @@ export const testRef = z.strictObject({
   fingerprint: text,
   strength: z.enum(testStrengths).exactOptional(),
   strengthSource: z.enum(['person', 'import', 'probe']).exactOptional(),
+  /** The change record of the answer in which a person accepted it as it is here (ADR-0025). */
+  acceptedIn: changeId.exactOptional(),
 });
 
 const provenance = z
@@ -119,6 +121,8 @@ export const claim = z
     text,
     alternatives: z.array(text).exactOptional(),
     status: z.enum(['proposed', 'inferred', 'confirmed', 'in-doubt', 'retired']),
+    /** The change record of the last answer of a person about it (ADR-0024). */
+    answeredIn: changeId.exactOptional(),
     anchors: z.array(anchor),
     tests: z.array(testRef).exactOptional(),
     sources: z.array(sourceRef),
@@ -167,10 +171,21 @@ const linkOp = z
   })
   .refine((value) => value.anchors !== undefined || value.tests !== undefined, 'must have anchors, tests or both');
 
-// Milestone 3 adds the other delta operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp], { error: 'must be add or link' });
+// What a person answered about a claim: the claim as the answer left it, with the value of each tie (ADR-0024).
+const confirmOp = z.strictObject({
+  op: z.literal('confirm'),
+  claim: claimId,
+  recordedAt: timestamp,
+  status: z.literal('confirmed', { error: 'must be confirmed' }),
+  text,
+  anchors: z.array(anchor),
+  tests: z.array(testRef).exactOptional(),
+});
 
-export const changeRecord = z.strictObject({
+// The other answers add their operations.
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp], { error: 'must be add, link or confirm' });
+
+const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
   id: changeId,
   origin: z.enum(['session', 'manual', 'inferred']),
@@ -188,6 +203,13 @@ export const changeRecord = z.strictObject({
   delta: z.array(deltaOp),
   status: z.enum(['open', 'applied', 'discarded']),
 });
+
+const isAnswer = ({ delta }: z.infer<typeof changeRecordFields>): boolean => delta.some(({ op }) => op === 'confirm');
+
+export const changeRecord = changeRecordFields
+  .refine((record) => !isAnswer(record) || record.actor.type === 'human', { error: 'only a person answers for a claim', path: ['actor', 'type'] })
+  .refine((record) => !isAnswer(record) || record.origin === 'manual', { error: 'must be manual in the record of an answer', path: ['origin'] })
+  .refine((record) => !isAnswer(record) || record.delta.length === 1, { error: 'must have only the answer', path: ['delta'] });
 
 export type Settings = z.infer<typeof settings>;
 export type Capability = z.infer<typeof capability>;

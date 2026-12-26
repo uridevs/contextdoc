@@ -238,9 +238,9 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has two delta operations: add and link', () => {
+  it('has three delta operations: add, link and confirm', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add or link',
+      'delta[0].op: must be add, link or confirm',
     ]);
   });
 
@@ -275,6 +275,25 @@ describe('validateModel', () => {
       expect(problems({ ...without, anchors, tests: [test] })).toEqual([]);
       expect(problems({ ...without, tests: [] })).toEqual(['delta[0].tests: must have at least one test']);
       expect(problems(without)).toEqual(['delta[0]: must have anchors, tests or both']);
+    });
+  });
+
+  describe('the record of an answer', () => {
+    const confirm = { op: 'confirm', claim: rule.id, recordedAt: '2026-12-26T09:30:00Z', status: 'confirmed', text: 'A rule.', anchors: [anchor] };
+    const answer = { ...changeRecord, origin: 'manual', actor: human, delta: [confirm] };
+
+    it('is of a person, manual, and has nothing else', () => {
+      expect(problemsOf('changeRecord', answer)).toEqual([]);
+      expect(problemsOf('changeRecord', { ...answer, actor: agent })).toEqual(['actor.type: only a person answers for a claim']);
+      expect(problemsOf('changeRecord', { ...answer, origin: 'session' })).toEqual(['origin: must be manual in the record of an answer']);
+      expect(problemsOf('changeRecord', { ...answer, delta: [confirm, confirm] })).toEqual(['delta: must have only the answer']);
+    });
+
+    it('leaves the claim confirmed, and names each record by its id', () => {
+      expect(problemsOf('changeRecord', { ...answer, delta: [{ ...confirm, status: 'inferred' }] })).toEqual(['delta[0].status: must be confirmed']);
+      const wrong = 'must be chg- and 8 characters of lowercase Crockford base32';
+      expect(problemsOf('claim', { ...rule, answeredIn: 'Pedro' })).toEqual([`answeredIn: ${wrong}`]);
+      expect(problemsOf('testRef', { ...testRef, acceptedIn: 'Pedro' })).toEqual([`acceptedIn: ${wrong}`]);
     });
   });
 

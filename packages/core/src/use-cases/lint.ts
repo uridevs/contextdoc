@@ -3,7 +3,7 @@ import { changeId, claimId, type Capability, type ChangeRecord, type Claim } fro
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
+import { lastAnswersOf, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError } from './command-error.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
@@ -30,6 +30,8 @@ export interface Recorded {
   byClaim: Map<string, ClaimRecords>;
   /** The file of every change, also of one whose record cannot be read. */
   changeFiles: Map<string, string>;
+  /** What is wrong in each one that cannot be read. What it says nobody knows, so nobody can answer (ADR-0024). */
+  notRead: LintProblem[];
   names: Names;
 }
 
@@ -83,7 +85,7 @@ async function readOnce(store: Store): Promise<StoreReading> {
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
-      const why = whole === undefined ? whyNoRecord(provenance, changeFiles, names) : whyNotWhatIsRecorded(whole, recorded);
+      const why = whole === undefined ? whyNoRecord(provenance, changeFiles, names) : [...whyNotWhatIsRecorded(whole, recorded), ...whatIsMissingOf(whole, recorded)];
       why.forEach((reason) => {
         report(file, `claim ${id} ${reason}`);
       });
@@ -99,20 +101,20 @@ async function readOnce(store: Store): Promise<StoreReading> {
       report(file, `may have these claims, which change records brought and are in no capability that can be read: ${ids}. Mend this file first`);
     });
   }
-  for (const [id, { added: [added], linked }] of inDoubt.length > 0 ? [] : missing) {
+  for (const [id, { added: [added], linked, answers }] of inDoubt.length > 0 ? [] : missing) {
     const files = linked.map(({ file }) => file);
+    const last = answers.at(-1);
     if (added !== undefined) {
       const ties = files.length === 0 ? '' : `, with the ties of ${files.join(' and ')}`;
-      report(
-        added.file,
-        `brought claim ${id}, "${added.claim.text}", which is in no capability: put it back there from this record${ties}, or delete this record if the claim never was there`,
-      );
+      // What was answered is in several fields of the claim, and git has them all.
+      const putBack = last === undefined ? `from this record${ties}, or delete this record` : `from git, as ${last.file} left it, or delete these records`;
+      report(added.file, `brought claim ${id}, "${added.claim.text}", which is in no capability: put it back there ${putBack} if the claim never was there`);
       continue;
     }
-    for (const file of files) {
+    for (const [file, what] of [...files.map((one) => [one, 'ties'] as const), ...answers.map((one) => [one.file, 'answers for'] as const)]) {
       report(
         file,
-        `ties claim ${id}, which is in no capability and which no change record brings: put both back from git, but not over another file, or delete this record if the claim never was there`,
+        `${what} claim ${id}, which is in no capability and which no change record brings: put both back from git, but not over another file, or delete this record if the claim never was there`,
       );
     }
   }
@@ -130,22 +132,51 @@ async function readOnce(store: Store): Promise<StoreReading> {
  * the record first, so then the record of each claim that was read is there, also if another command is writing.
  */
 export async function readRecorded(store: Store, report: Report = () => undefined): Promise<Recorded> {
-  const { records, changeFiles, names } = readRecords(await store.files('change'), report);
-  return { records, byClaim: recordsByClaim(records), changeFiles, names };
+  const { records, ...others } = readRecords(await store.files('change'), report);
+  return { records, byClaim: recordsByClaim(records), ...others };
 }
 
 /**
- * Every reason why a claim is not what the change records say (ADR-0024), each to be read after its id. A record
- * that is there and cannot be read is not missing, and what it says of the claim nobody knows.
+ * Every reason why a claim is not what the change records say (ADR-0024), each to be read after its id, or why nobody
+ * can tell. Any of them puts it in doubt. A record that is there and cannot be read is not missing, and what it says of
+ * the claim nobody knows.
  */
-export function whyNotWhatIsRecorded(claim: Claim, { records, byClaim, changeFiles, names }: Recorded): string[] {
+export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[] {
+  const { records, byClaim, changeFiles, names } = recorded;
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
   return [
-    ...whyNoRecord(claim.provenance, changeFiles, names),
+    ...(isAnswered(claim, recorded) ? [] : whyNoRecord(claim.provenance, changeFiles, names)),
+    ...whyNoAnswer(claim, recorded),
     ...whyNotBroughtBy(claim, named, its?.added[0]?.claim.provenance.changeId),
     ...whyNotAsRecorded(claim, its),
   ];
+}
+
+/**
+ * The record that is missing of a claim that is good without it: its last answer has all that it says. The claim is
+ * shown as it is, and only check and lint name the record.
+ */
+function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
+  return isAnswered(claim, recorded) ? whyNoRecord(claim.provenance, recorded.changeFiles, recorded.names) : [];
+}
+
+/** Whether the last answer that it names is there. */
+function isAnswered(claim: Claim, { byClaim }: Recorded): boolean {
+  return lastAnswersOf(claim, byClaim.get(claim.id)).length > 0;
+}
+
+/** Why the last answer that a claim names cannot be compared with it. */
+function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
+  const { answeredIn, provenance: { confirmedAt } } = claim;
+  if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
+  const file = recorded.changeFiles.get(answeredIn);
+  if (file === undefined) {
+    return [`has its last answer in ${answeredIn}, which has no change record${howToPutBack({ changeId: answeredIn, recordedAt: confirmedAt }, recorded.names)}`];
+  }
+  return recorded.records.some(({ record }) => record.id === answeredIn)
+    ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
+    : [`has its last answer in ${file}, which cannot be read: mend that file first`];
 }
 
 function whyNoRecord(provenance: CheckedClaim['provenance'], changeFiles: Recorded['changeFiles'], names: Names): string[] {
@@ -190,11 +221,16 @@ async function checkSettings(store: Store, report: Report): Promise<void> {
  * One with another name counts too. When the one with the right name is there, only what that one does not
  * have counts of the others, and when it is not, all of them do: nobody knows which one is good (ADR-0024).
  */
-function readRecords(files: readonly StoreFile[], report: Report): { records: KeptRecord[]; changeFiles: Map<string, string>; names: Names } {
+function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded, 'byClaim'> {
   const pathOf = (name: string): string => `${storeLayout.change.folder}/${name}`;
   const putBack = `put it back from git as it was, or take it out of ${storeLayout.change.folder}/ if it never was one`;
   const read: { name: string; record: ChangeRecord }[] = [];
   const changeFiles = new Map<string, string>();
+  const notRead: LintProblem[] = [];
+  const cannotBeRead: Report = (file, problem) => {
+    notRead.push({ file, problem });
+    report(file, problem);
+  };
   const named: NamedFile[] = [];
   for (const file of files) {
     const path = pathOf(file.name);
@@ -207,12 +243,12 @@ function readRecords(files: readonly StoreFile[], report: Report): { records: Ke
     }
     named.push({ name: file.name, rightName: nameMeantBy(file.name, storeLayout.change.extension), good: false });
     if (!file.ok) {
-      report(path, file.problem);
+      cannotBeRead(path, file.problem);
     } else if (file.text.trim() === '') {
-      report(path, `is empty: ${putBack}`);
+      cannotBeRead(path, `is empty: ${putBack}`);
     } else {
-      parsed?.problems.forEach((problem) => { report(path, problem); });
-      if (!isNewer(file.text)) report(path, `cannot be read as a change record: ${putBack}`);
+      parsed?.problems.forEach((problem) => { cannotBeRead(path, problem); });
+      if (!isNewer(file.text)) cannotBeRead(path, `cannot be read as a change record: ${putBack}`);
     }
     const idInName = changeId.safeParse(/chg-[0-9a-z]{8}/.exec(file.name)?.[0]);
     if (idInName.success) changeFiles.set(idInName.data, path);
@@ -241,7 +277,7 @@ function readRecords(files: readonly StoreFile[], report: Report): { records: Ke
     const file = named.find((other) => other.name === name);
     if (file !== undefined) report(pathOf(name), names.mustBeCalled(file, dayOf(record) === undefined ? 'by its day and its id, as in ' : undefined));
   }
-  return { records, changeFiles, names };
+  return { records, changeFiles, notRead, names };
 }
 
 /** What a record says that another one of the same change does not: of a claim that both speak of, the ties to other targets. */
@@ -259,6 +295,8 @@ function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecor
   );
   const delta = record.delta.flatMap((operation): Operation[] => {
     if (!said.has(keyOf(operation))) return [operation];
+    // An answer is whole, with every tie of the claim, so nothing of the other one counts.
+    if (operation.op === 'confirm') return [];
     const claim = claimOf(operation);
     const isNew = ({ target }: { target: string }): boolean => !tied.has(`${claim} ${target}`);
     const { anchors, tests = [] } = tiesOf(operation);

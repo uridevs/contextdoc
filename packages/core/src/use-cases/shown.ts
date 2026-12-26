@@ -46,11 +46,20 @@ export function linesOfWhy(claim: ShownClaim): string[] {
   ];
 }
 
-/** Who confirmed last a claim that is not checked, in one line, when that is stored. It does not say that the claim is good. */
-export function lastConfirmed({ status, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
-  if (status !== 'not-checked' || confirmedBy === undefined) return undefined;
-  const day = confirmedAt === undefined ? '' : ` on ${confirmedAt.slice(0, 10)}`;
-  return `Last confirmed by ${confirmedBy.name}${day}, which says nothing of its code as it is now`;
+/**
+ * Who confirmed a claim, or who did it last when it is in doubt or not checked: then it does not say that the claim is
+ * good. Nothing of a claim that is not what its records say, because the name can be what somebody wrote by hand.
+ */
+export function lastConfirmed({ status, why, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
+  if (confirmedBy === undefined || (why?.records ?? []).length > 0) return undefined;
+  const who = `${confirmedBy.name}${confirmedAt === undefined ? '' : ` on ${confirmedAt.slice(0, 10)}`}`;
+  if (status === 'confirmed') return `Confirmed by ${who}`;
+  return status === 'in-doubt' || status === 'not-checked' ? `Last confirmed by ${who}, which says nothing of its code as it is now` : undefined;
+}
+
+/** Whether a person accepted a test, as its records say (ADR-0025). If the test has changed since, that is among the reasons. */
+export function isAccepted({ why }: ShownClaim, { acceptedIn }: TestRef): boolean {
+  return acceptedIn !== undefined && (why?.records ?? []).length === 0;
 }
 
 /**
@@ -118,19 +127,23 @@ async function lookAtTest(anchoring: Anchoring, { target, fingerprint }: TestRef
 }
 
 async function compared(resolving: Promise<{ ok: true; fingerprint: string } | Unresolved>, fingerprint: string): Promise<Found> {
+  const now = await orCannotBeRead(resolving);
+  if (!now.ok) return { is: now.reason, problem: now.problem };
+  return { is: now.fingerprint === fingerprint ? 'same' : 'changed' };
+}
+
+/** With one more reason: the system does not let the file be read. The rest are looked at all the same. */
+export async function orCannotBeRead<T>(resolving: Promise<T | Unresolved>): Promise<T | Unresolved> {
   try {
-    const now = await resolving;
-    if (!now.ok) return { is: now.reason, problem: now.problem };
-    return { is: now.fingerprint === fingerprint ? 'same' : 'changed' };
+    return await resolving;
   } catch (error) {
-    // The system does not let the file be read, and the rest are looked at all the same.
-    if (error instanceof CommandError) return { is: 'cannot-be-read', problem: error.message };
+    if (error instanceof CommandError) return { ok: false, reason: 'cannot-be-read', problem: error.message };
     throw error;
   }
 }
 
 /** The rules that a value was made with, which are written before it. What they are, only who reads the code knows (ADR-0023). */
-function rulesOf(fingerprint: string): string {
+export function rulesOf(fingerprint: string): string {
   return fingerprint.slice(0, Math.max(0, fingerprint.indexOf(':')));
 }
 
@@ -152,10 +165,13 @@ function problemOf({ target, mode }: Anchor, found: Found | undefined): CodeReas
   return problem === undefined ? undefined : { target, problem, inDoubt };
 }
 
+export const testIsGone = 'the test is no longer there';
+export const namesNoTest = 'cannot be checked: it names no test';
+
 /** The same for a test. One value covers its file without the other tests, so it cannot tell what changed in it (ADR-0021). */
 function problemOfTest({ target }: TestRef, found: Found | undefined, same: string | undefined): Reason | undefined {
   const changed = 'the test, or something around it in its file, has changed since it was linked';
-  const problem = wordsFor(found, { gone: 'the test is no longer there', changed: same === undefined ? changed : `${changed}, and not ${same}` });
+  const problem = wordsFor(found, { gone: testIsGone, changed: same === undefined ? changed : `${changed}, and not ${same}` });
   return problem === undefined ? undefined : { target, problem };
 }
 
@@ -172,7 +188,7 @@ function wordsFor(found: Found | undefined, words: { gone: string; changed: stri
     case 'cannot-be-tied':
       return nameIsLeft;
     case 'without-title':
-      return 'cannot be checked: it names no test';
+      return namesNoTest;
     case 'cannot-be-read':
     case 'cannot-be-compared':
       return found.problem;

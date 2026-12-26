@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ShownCapability, ShownClaim } from '@contextdoc/core';
+import { createAnchoring } from '@contextdoc/anchors';
+import { askToConfirm, confirmClaim, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
 
@@ -171,12 +173,15 @@ describe('a claim that is not checked', () => {
   const breakPricing = async (): Promise<void> => { await writeFile(at(pricing), `${await readFile(at(pricing), 'utf8')}\n${broken}`); };
   const [notChecked, asStored] = [[[bulk, 'not-checked'], [tax, 'not-checked'], [rounding, 'not-checked']], [[bulk, 'inferred'], [tax, 'inferred'], [rounding, 'inferred']]];
 
-  /** The claim as it is after a person confirms it: no command does it yet. */
   async function confirmBulk(): Promise<void> {
-    const capability = '.contextdoc/capabilities/order-pricing.yaml';
-    await edit(capability, 'status: inferred', 'status: confirmed');
-    await edit(capability, '      changeId: chg-00000001\n', '      changeId: chg-00000001\n      confirmedBy:\n        type: human\n        name: Marta Example\n      confirmedAt: 2026-12-20T09:00:00Z\n');
-    await edit('.contextdoc/changes/2026-12-17-chg-00000001.yaml', 'status: inferred', 'status: confirmed');
+    const context = {
+      store: createDirectoryStore(at('.contextdoc')),
+      anchoring: createAnchoring(workspace),
+      clock: { now: () => new Date('2026-12-20T09:00:00Z') },
+      ids: systemEnvironment(workspace).ids,
+      nameInGit: () => Promise.resolve('Marta Example'),
+    };
+    await confirmClaim(context, await askToConfirm(context, bulk));
   }
 
   it('is each one tied to a file with an error, and no other, until the file is mended', async () => {

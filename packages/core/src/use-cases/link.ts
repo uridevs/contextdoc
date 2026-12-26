@@ -1,7 +1,7 @@
 import { claimId, repositoryTarget, type Actor, type Anchor, type AnchorMode, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { whyNotOneLine } from '../model/texts.js';
-import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution } from '../ports/anchoring.js';
+import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
 import { authorToStore } from './author.js';
@@ -158,7 +158,7 @@ async function findClaimToLink(
   return found;
 }
 
-async function findClaim({ store }: LinkContext, id: string): Promise<{ capability: Capability; claim: Claim }> {
+export async function findClaim({ store }: Pick<ClaimContext, 'store'>, id: string): Promise<{ capability: Capability; claim: Claim }> {
   const found: { capability: Capability; claim: Claim }[] = [];
   for (const listed of await store.list('capability')) {
     const capability = await readListedCapability(store, listed);
@@ -257,17 +257,18 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
     if (!resolved.ok) {
       found.problems.push(resolved.problem);
     } else if (resolved.stoppedBy !== undefined && strength !== 'none') {
-      const { word, line } = resolved.stoppedBy;
-      const why = word === undefined ? 'it has no code to run' : `of the "${word}"`;
-      found.problems.push(
-        `${target}: does not run, because ${why} in line ${String(line)}, so it proves nothing: it can only be tied with strength none`,
-      );
+      found.problems.push(`${target}: ${whyItDoesNotRun(resolved.stoppedBy)}, so it proves nothing: it can only be tied with strength none`);
     } else {
       found.made.push({ target, fingerprint: resolved.fingerprint, strength, strengthSource: 'person' });
       found.links.push({ target, pieces: resolved.pieces });
     }
   }
   return found;
+}
+
+/** To be read after a test that is written not to run. */
+export function whyItDoesNotRun({ word, line }: NonNullable<Extract<TestResolution, { ok: true }>['stoppedBy']>): string {
+  return `does not run, because ${word === undefined ? 'it has no code to run' : `of the "${word}"`} in line ${String(line)}`;
 }
 
 /** Only for a target that is going to be stored: one that already is, or the file asked for in show, is read as it is. */
