@@ -282,7 +282,8 @@
         "n": "01",
         "kind": "epic",
         "title": "See which claims have code that changed",
-        "status": "in-progress",
+        "status": "done",
+        "date": "2026-12-26",
         "goal": "Break a function and see which claims have to be looked at again, because their code changed.",
         "tasks": [
           {
@@ -321,6 +322,20 @@
             "text": "A test set of small code changes that measures what `check` catches and how often it raises false alarms",
             "status": "done"
           }
+        ],
+        "built": [
+          "`ctxdoc link`, which ties a claim to its code (only the signature, the whole piece or the whole file) and to its tests. The person who ties it says how much each test proves.",
+          "`ctxdoc check`, which names the claims whose code or tests changed since they were tied, or are no longer there. It uses no AI model and changes no file.",
+          "`ctxdoc show --file`, which says which claims depend on a file.",
+          "Errors that tell apart a bug of the tool itself, a broken store and a git repository it cannot read.",
+          "A sample store that covers the whole sample app: nine rules, all tied to their code and eight of them to their tests.",
+          "A measure of how often `check` is right, on 43 small changes. It detects 20 of the 23 that change what the code does (the target is at least 95%) and warns all the same of 10 of the 20 that do not (the target is at most 5%). Neither target is reached yet."
+        ],
+        "why": "Before a person can confirm or correct a claim, someone has to notice that its code changed. `check` does it without an AI model, and how often it is right is measured and published, so nobody has to trust it blindly.",
+        "see": [
+          "Pull requests #8, #10 to #14 and #19 to #21, merged into `main`",
+          "`pnpm build && pnpm check-accuracy` shows both figures and the 43 changes",
+          "`docs/built/`, files `01-01.json` to `01-08.json`"
         ]
       },
       {
@@ -609,7 +624,8 @@
         "n": "01",
         "kind": "epic",
         "title": "Ver qué afirmaciones tienen código que ha cambiado",
-        "status": "in-progress",
+        "status": "done",
+        "date": "2026-12-26",
         "goal": "Romper una función y ver qué afirmaciones hay que revisar porque su código ha cambiado.",
         "tasks": [
           {
@@ -648,6 +664,20 @@
             "text": "Un conjunto de pequeños cambios de código que mide qué detecta `check` y cuántas falsas alarmas da",
             "status": "done"
           }
+        ],
+        "built": [
+          "`ctxdoc link`, que liga una afirmación a su código (solo la firma, el trozo entero o el fichero entero) y a sus tests. Quien la liga dice cuánto prueba cada uno.",
+          "`ctxdoc check`, que nombra las afirmaciones cuyo código o cuyos tests han cambiado desde que se ligaron, o ya no están. No usa ningún modelo de IA y no cambia ningún fichero.",
+          "`ctxdoc show --file`, que dice qué afirmaciones dependen de un fichero.",
+          "Errores que distinguen un fallo de la propia herramienta, un almacén roto y un repositorio de git que no se puede leer.",
+          "Un almacén de ejemplo que cubre toda la aplicación de ejemplo: nueve reglas, todas ligadas a su código y ocho de ellas a sus tests.",
+          "Una medida de cuánto acierta `check`, con 43 cambios pequeños. Detecta 20 de los 23 que cambian lo que hace el código (el objetivo es al menos el 95 %) y avisa igualmente en 10 de los 20 que no lo cambian (el objetivo es como mucho el 5 %). Todavía no se alcanza ninguno de los dos objetivos."
+        ],
+        "why": "Antes de que una persona pueda confirmar o corregir una afirmación, alguien tiene que darse cuenta de que su código ha cambiado. `check` lo hace sin un modelo de IA, y cuánto acierta se mide y se publica, para que nadie tenga que fiarse a ciegas.",
+        "see": [
+          "Pull requests n.º 8, 10 a 14 y 19 a 21, fusionadas en `main`",
+          "`pnpm build && pnpm check-accuracy` enseña las dos cifras y los 43 cambios",
+          "`docs/built/`, ficheros `01-01.json` a `01-08.json` (en inglés)"
         ]
       },
       {
@@ -751,12 +781,12 @@
   var UI = {
     en: { locale: 'en-GB', done: 'Done', 'in-progress': 'In progress', planned: 'Planned', count: function (m, d, n) { return m + ' milestones done · ' + d + ' of the ' + n + ' epics of version 0.1 done'; },
           updated: 'updated', works: 'What works today', worksHint: 'Only what is merged and can be tried on a fresh copy of the repository.', yes: 'Works', no: 'Not yet', see: 'See it: ',
-          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Next comes version 0.1: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
+          what: 'What ContextDoc is', milestones: 'Roadmap', msHint: 'Milestones 0 and 1 are done. Version 0.1 comes after them: nine epics (large pieces of work), 01 to 09, which replace milestones 2 to 4 of the first plan. Epic 01 is done. Version 0.1 reads TypeScript, TSX and JavaScript. Milestones 5 to 9 come after 0.1 and keep their numbers. Every milestone and every epic ends with something that can be shown working.', ms: 'Milestone', epic: 'Epic', version: 'version',
           built: 'What was built', why: 'Why', where: 'Where to see it', tasks: 'Tasks',
           foot: 'Design and decisions: `docs/architecture.md` and `docs/adr/`. This page is `docs/progress.html` and is updated after every finished task.' },
     es: { locale: 'es-ES', done: 'Hecho', 'in-progress': 'En curso', planned: 'Previsto', epicStates: { done: 'Hecha', 'in-progress': 'En curso', planned: 'Prevista' }, count: function (m, d, n) { return m + ' hitos terminados · ' + d + ' de las ' + n + ' épicas de la versión 0.1 terminadas'; },
           updated: 'actualizado el', works: 'Qué funciona hoy', worksHint: 'Solo lo que está fusionado y se puede probar en una copia nueva del repositorio.', yes: 'Funciona', no: 'Todavía no', see: 'Compruébalo: ',
-          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
+          what: 'Qué es ContextDoc', milestones: 'Hoja de ruta', msHint: 'Los hitos 0 y 1 están terminados. Después viene la versión 0.1: nueve épicas (grandes bloques de trabajo), de la 01 a la 09, que sustituyen a los hitos 2 a 4 del primer plan. La épica 01 está terminada. La versión 0.1 lee TypeScript, TSX y JavaScript. Los hitos 5 a 9 vienen después de la 0.1 y conservan su número. Cada hito y cada épica terminan con algo que se puede enseñar funcionando.', ms: 'Hito', epic: 'Épica', version: 'versión',
           built: 'Qué se construyó', why: 'Por qué', where: 'Dónde verlo', tasks: 'Tareas',
           foot: 'Diseño y decisiones (en inglés): `docs/architecture.md` y `docs/adr/`. Esta página es `docs/progress.html` y se actualiza al terminar cada tarea.' }
   };
