@@ -1,6 +1,6 @@
 import type { AnchorPiece } from '@contextdoc/core';
 import { describe, expect, it } from 'vitest';
-import { fingerprintOf, problemOf, resolveFileIn, resolveIn } from './repository.js';
+import { fingerprintOf, problemOf, resolveFileIn, resolveIn, resolveSignatureIn } from './repository.js';
 
 async function piecesOf(code: string, symbol: string, path = 'code.ts'): Promise<readonly AnchorPiece[]> {
   const resolved = await resolveIn(path, code, symbol);
@@ -78,6 +78,64 @@ describe('the name of a member', () => {
     ["class C { 'constructor'() {} }", 'C.constructor'],
   ])('can be written in other ways: %s is %s', async (code, symbol) => {
     expect(await piecesOf(code, symbol)).toEqual([{ kind: 'method', line: 1 }]);
+  });
+});
+
+describe('the space inside a name in brackets', () => {
+  const two = (spaced: string, joined: string): string => `class C {\n[${spaced}](a: 1) { return 1; }\n[${joined}](a: 2) { return 2; }\n}`;
+
+  it.each([
+    ['a string', "'a b'", "'ab'"],
+    ['a string that is no name', "'a - b'", "'a-b'"],
+    ['a string with an escaped quote', String.raw`'a\' b'`, String.raw`'a\'b'`],
+    ['a template', '`a b`', '`ab`'],
+    ['a template with a value', '`a ${b} c`', '`a${b}c`'],
+    ['a regular expression', '/a b/.source', '/ab/.source'],
+    ['a string that is an argument', "k('a b')", "k('ab')"],
+    ['a class inside another', "class { static ['a b']() {} }.name", "class { static ['ab']() {} }.name"],
+  ])('is part of it in %s', async (_, spaced, joined) => {
+    const code = two(spaced, joined);
+    const none = (name: string): string => `code.ts has no function, class, method, type or exported constant named C.[${name}]`;
+    for (const [own, other, line, result] of [[spaced, joined, 2, 'return 1'], [joined, spaced, 3, 'return 2']] as const) {
+      const symbol = `C.[${own}]`;
+      expect(await piecesOf(code, symbol)).toEqual([{ kind: 'method', line }]);
+      expect(await fingerprintOf('code.ts', code.replace(result, 'return 3'), symbol)).not.toBe(await fingerprintOf('code.ts', code, symbol));
+      const changedOther = code.replace(result === 'return 1' ? 'return 2' : 'return 1', 'return 3');
+      expect(await fingerprintOf('code.ts', changedOther, symbol)).toBe(await fingerprintOf('code.ts', code, symbol));
+      expect(await resolveSignatureIn('code.ts', code, symbol)).toMatchObject({ ok: true, pieces: [{ kind: 'method', line }] });
+      const onlyOther = `class C { [${other}]() {} }`;
+      expect(await problemOf('code.ts', onlyOther, symbol)).toBe(none(own));
+      expect(await resolveSignatureIn('code.ts', onlyOther, symbol)).toEqual({ ok: false, problem: none(own) });
+    }
+  });
+
+  it.each([
+    ["class C { ['a b']() {} }", "C.[ 'a b' ]"],
+    ["class C { [ 'a b' /* c */ ]() {} }", "C.['a b']"],
+    ["class C { ['ab']() {} }", "C.[ 'ab' ]"],
+    ['class C { [`a ${b} c`]() {} }', 'C.[`a ${ b } c`]'],
+    ['class C { [Symbol.iterator]() {} }', 'C.[ Symbol . iterator ]'],
+    ['class C { [ Symbol . iterator ]() {} }', 'C.[Symbol.iterator]'],
+    ['class C { [a in b]() {} }', 'C.[a in b]'],
+    ['class C { [a in b]() {} }', 'C.[ainb]'],
+  ])('is not the one between its parts: %s is %s', async (code, symbol) => {
+    expect(await piecesOf(code, symbol)).toEqual([{ kind: 'method', line: 1 }]);
+  });
+
+  it.each(["C.['a  b']", "C.[' a b']", "C.['a b'", "C.['a b']]", "C.['a b'].c", 'C.[]', 'C.['])('does not find it by %s', async (symbol) => {
+    expect(await problemOf('code.ts', "class C { ['a b']() {} }", symbol)).toContain(`named ${symbol}`);
+  });
+
+  it('takes everything that has the name, however each one is written', async () => {
+    const code = "class C {\nget ['v']() { return 1; }\nset v(a) {}\n}";
+    const both = [{ kind: 'getter', line: 2 }, { kind: 'setter', line: 3 }];
+    expect(await piecesOf(code, "C.['v']")).toEqual(both);
+    expect(await piecesOf(code, 'C.v')).toEqual(both);
+  });
+
+  it('tells the overloads of one member from the other, in the signature of the class', async () => {
+    const code = "class C {\n['a b'](a: 1): 1;\n['a b'](a: any) { return 1; }\n['a  b'](a: 1) { return 1; }\n}";
+    expect(await resolveSignatureIn('code.ts', code, 'C')).toMatchObject({ ok: true, returnsNotWritten: [4] });
   });
 });
 

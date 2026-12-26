@@ -24,10 +24,12 @@ export function findName(declarations: readonly TopDeclaration[], file: ts.Sourc
   const dot = symbol.indexOf('.');
   if (dot >= 0) {
     const wanted = symbol.slice(dot + 1);
-    const members = declarations
+    const all = declarations
       .filter(({ name }) => name === symbol.slice(0, dot))
-      .flatMap(({ owner }) => (owner === undefined ? [] : membersOf(owner, file, cut)))
-      .filter(({ name }) => name === (name.startsWith('[') ? withoutSpace(wanted) : wanted));
+      .flatMap(({ owner }) => (owner === undefined ? [] : membersOf(owner, file, cut)));
+    // ['add'] names add too, and brings with it every member of that name, however each one is written.
+    const names = new Set(all.filter(({ name, node }) => name === wanted || isWrittenAs(node, wanted, file, cut)).map(({ name }) => name));
+    const members = all.filter(({ name }) => names.has(name));
     return members.some(({ nameable }) => nameable === 'yes') ? foundIn(members, file, cut) : { found: false };
   }
 
@@ -171,17 +173,33 @@ function kindOfMember(member: ts.ClassElement | ts.TypeElement): 'getter' | 'set
   return ts.isPropertyDeclaration(member) && !isFunctionValue(withoutParentheses(member.initializer)) ? 'field' : 'method';
 }
 
-/** 'add' and ['add'] are add. Any other name in brackets is its text without comments or white space: [Symbol.iterator]. */
+/**
+ * 'add' and ['add'] are add. Any other name in brackets is its text without comments or the white
+ * space between its parts: [Symbol.iterator]. What is inside a string stays: ['a b'].
+ */
 function nameOfMember(name: ts.PropertyName, file: ts.SourceFile, cut: Cut): string {
   if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name)) return name.text;
   const written = ts.isComputedPropertyName(name) ? name.expression : name;
   if (ts.isStringLiteralLike(written) && isIdentifier(written.text)) return written.text;
   if (!ts.isComputedPropertyName(name)) return name.getText(file);
-  return withoutSpace(cut.tokens.slice(...cut.spanOf(name)).map(({ start, end }) => file.text.slice(start, end)).join(''));
+  return partsOf(name, file, cut).join('');
 }
 
-function withoutSpace(text: string): string {
-  return text.replace(/\s/g, '');
+/** What a name is written with, without comments or the white space between one part and the next. */
+function partsOf(name: ts.PropertyName, file: ts.SourceFile, cut: Cut): string[] {
+  return cut.tokens.slice(...cut.spanOf(name)).map(({ start, end }) => file.text.slice(start, end));
+}
+
+/** Whether a text is the name in brackets of a member, with any white space between its parts. */
+function isWrittenAs(member: ts.Node, text: string, file: ts.SourceFile, cut: Cut): boolean {
+  const name = ts.isClassElement(member) || ts.isTypeElement(member) ? member.name : undefined;
+  if (name === undefined || !ts.isComputedPropertyName(name)) return false;
+  let rest = text.trim();
+  for (const part of partsOf(name, file, cut)) {
+    if (!rest.startsWith(part)) return false;
+    rest = rest.slice(part.length).trimStart();
+  }
+  return rest === '';
 }
 
 export function hasModifier(node: ts.HasModifiers, kind: ts.SyntaxKind): boolean {
