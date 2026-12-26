@@ -277,7 +277,7 @@ describe('listCapabilities', () => {
     await addClaim(context, bulkRule);
     await addClaim(context, { ...bulkRule, text: 'Tax after discount.' });
 
-    expect(await listCapabilities(store)).toEqual([
+    expect(await listCapabilities({ store })).toEqual([
       {
         id: 'billing',
         title: 'Billing',
@@ -294,7 +294,7 @@ describe('listCapabilities', () => {
   it('refuses a capability file that does not pass its schema, naming the file', async () => {
     const store = await newStore();
     await store.write('capability', 'broken', 'contextdoc: 1\nid: broken\n');
-    const error = await errorOf(() => listCapabilities(store));
+    const error = await errorOf(() => listCapabilities({ store }));
 
     expect(error.message).toBe('capabilities/broken.yaml cannot be read');
     expect(error.problems).toContain('title: Invalid input: expected string, received undefined');

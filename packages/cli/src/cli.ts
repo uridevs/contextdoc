@@ -18,8 +18,8 @@ import {
   lintStore,
   listCapabilities,
   parseDocument,
-  readCapability,
   renderStoreViews,
+  showCapability,
   testStrengths,
   visible,
   whyNotOneLine,
@@ -31,6 +31,8 @@ import {
   type Claim,
   type CodeLink,
   type LintProblem,
+  type ShowContext,
+  type ShownClaim,
   type SourceRef,
   type Store,
   type TestToLink,
@@ -96,6 +98,16 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
     }
     return store;
+  }
+
+  // To show a claim, git is not needed: without a repository, only its code is not looked at.
+  async function codeToShow(store: Store): Promise<{ context: ShowContext; notLookedAt?: string }> {
+    try {
+      return { context: { store, anchoring: openCode(await environment.git.root()) } };
+    } catch (error) {
+      if (error instanceof CommandError) return { context: { store }, notLookedAt: error.message };
+      throw error;
+    }
   }
 
   program
@@ -224,13 +236,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to, and name what lint names; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
+    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, or when it is not what its change records say; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
       problems.forEach(printProblem);
-      toReview.forEach(({ capability: capabilityId, claim: claimId, text, code, tests }) => {
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, records, code, tests }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
+        if (status === 'in-doubt') out('  Status: in doubt');
+        if (records.length > 0) out('  Records: it is not what its change records say, as named above');
         code.forEach(({ target, problem }) => {
           out(`  Code: ${target}: ${problem}`);
         });
@@ -255,11 +269,11 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file')
+    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file. Says which claims are in doubt now, and why. Changes no file')
     .argument('[capability]', 'the capability id')
     .option(
       '--file <path>',
-      'only the claims tied to that file, to the code or to the tests in it: src/cart.ts (path from the repository root). Does not say whether it changed: that is check',
+      'only the claims tied to that file, to the code or to the tests in it: src/cart.ts (path from the repository root)',
     )
     .option('--json', 'print JSON')
     .action(async (capabilityId: string | undefined, options: { file?: string; json?: boolean }) => {
@@ -268,7 +282,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       }
       const store = await openStore();
       if (options.file !== undefined) {
-        const capabilities = await claimsOfFile({ store, files: openRepository(await environment.git.root()) }, options.file);
+        const root = await environment.git.root();
+        const capabilities = await claimsOfFile({ store, files: openRepository(root), anchoring: openCode(root) }, options.file);
         if (options.json === true) {
           outJson(capabilities);
           return;
@@ -281,10 +296,19 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(`${count === 0 ? 'No claim depends' : count === 1 ? '1 claim depends' : `${String(count)} claims depend`} on ${options.file}.`);
         return;
       }
+      const { context, notLookedAt } = await codeToShow(store);
+      const sayNotLookedAt = (claims: number): void => {
+        if (notLookedAt === undefined || claims === 0) return;
+        const line = `The code was not looked at, so a claim can be in doubt and not be shown so: ${notLookedAt}`;
+        // Beside the JSON, which stays whole for who reads it.
+        if (options.json === true) environment.stderr(`ctxdoc: ${visible(line)}\n`);
+        else out(line);
+      };
       if (capabilityId !== undefined) {
-        const shown = await readCapability(store, capabilityId);
+        const shown = await showCapability(context, capabilityId);
         if (options.json === true) {
           outJson(shown);
+          sayNotLookedAt(shown.claims.length);
           return;
         }
         out(`${shown.id}: ${shown.title}`);
@@ -297,9 +321,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out('Claims:');
           shown.claims.flatMap(claimLines).forEach(out);
         }
+        sayNotLookedAt(shown.claims.length);
         return;
       }
-      const summaries = await listCapabilities(store);
+      const summaries = await listCapabilities(context);
       if (options.json === true) {
         outJson(summaries);
       } else if (summaries.length === 0) {
@@ -309,6 +334,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out(`${summary.id}: ${summary.title} (${claimCounts(summary)})`);
         });
       }
+      sayNotLookedAt(summaries.reduce((sum, summary) => sum + totalOf(summary), 0));
     });
 
   program
@@ -377,10 +403,13 @@ function withoutEmail(key: string, value: unknown): unknown {
   return key === 'email' ? undefined : value;
 }
 
-/** A claim as show prints it, with the code and the tests it is tied to. */
-function claimLines({ id, status, kind, audience, text, anchors, tests = [] }: Claim): string[] {
+/** A claim as show prints it: why it is in doubt, what else has to be reviewed, and the code and the tests it is tied to. */
+function claimLines({ id, status, kind, audience, text, anchors, tests = [], why = { records: [], code: [], tests: [] } }: ShownClaim): string[] {
   return [
     `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
+    ...why.records.map((reason) => `  - In doubt: it ${reason}`),
+    ...why.code.map(({ target, problem, inDoubt }) => `  - ${inDoubt ? 'In doubt' : 'To review'}: ${target}: ${problem}`),
+    ...why.tests.map(({ target, problem }) => `  - To review: ${target}: ${problem}`),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
     ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
   ];
@@ -464,8 +493,12 @@ async function currentActor(environment: CliEnvironment): Promise<Actor> {
   return { type: 'human', name };
 }
 
+function totalOf(summary: CapabilitySummary): number {
+  return statusOrder.reduce((sum, status) => sum + summary.claims[status], 0);
+}
+
 function claimCounts(summary: CapabilitySummary): string {
-  const total = statusOrder.reduce((sum, status) => sum + summary.claims[status], 0);
+  const total = totalOf(summary);
   if (total === 0) {
     return 'no claims';
   }

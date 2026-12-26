@@ -630,10 +630,10 @@ describe('ctxdoc link and check, with tests', () => {
   it.each([
     [[tests.replace('5, 90', '5, 80'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
     [[tests.replace('toBe(price)', 'toBeDefined()'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
-    [[tests, pricing.replace('< 5', '< 6')], ['Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)']],
+    [[tests, pricing.replace('< 5', '< 6')], ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)']],
     [
       [tests.replace('5, 90', '5, 80'), pricing.replace('< 5', '< 6')],
-      ['Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', `Test: ${target}: ${changed}`],
+      ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', `Test: ${target}: ${changed}`],
     ],
   ])('check says whether the code or the test changed, and exits 1', async ([test, code], lines) => {
     await link('src/pricing.ts#priceOrder', '--test', `asserts-real:${target}`);
@@ -873,6 +873,7 @@ describe('ctxdoc check', () => {
       code: 1,
       stdout: [
         `capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`,
+        '  Status: in doubt',
         '  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked (the whole piece counts)',
         '1 of 3 claims to review.',
         '',
@@ -885,8 +886,8 @@ describe('ctxdoc check', () => {
     await writeFile(code('pricing.ts'), pricing.replace('= 5', '= 6').replace('90', '80'));
     const result = await run(['check']);
     expect(result.code).toBe(1);
-    const [claim, ...pieces] = result.stdout.split('\n').slice(0, 3);
-    expect(claim).toBe(`capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`);
+    const [claim, status, ...pieces] = result.stdout.split('\n').slice(0, 4);
+    expect([claim, status]).toEqual([`capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`, '  Status: in doubt']);
     expect(pieces.sort()).toEqual([
       '  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked (the whole piece counts)',
       '  Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)',
@@ -925,6 +926,7 @@ describe('ctxdoc check', () => {
       code: 1,
       stdout: [
         'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
+        '  Status: in doubt',
         '  Code: src/notice.ts#sendNotice: the code is no longer there',
         '1 of 3 claims to review.',
         '',
@@ -965,6 +967,7 @@ describe('ctxdoc check', () => {
       code: 1,
       stdout: [
         'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
+        '  Status: in doubt',
         '  Code: src/notice.ts#sendNotice: the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone',
         '1 of 3 claims to review.',
         '',
@@ -1058,7 +1061,8 @@ describe('ctxdoc show', () => {
     await initWithCapability();
     await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.']);
     await run(bulkRule);
-    await run([...bulkRule.slice(0, 8), 'Tax after the discount.', '--source', 'pr:7']);
+    const later = { ids: { next: (prefix: 'clm' | 'chg') => encodeId(prefix, [0, 0, 0, 0, prefix === 'clm' ? 4 : 3]) } };
+    await run([...bulkRule.slice(0, 8), 'Tax after the discount.', '--source', 'pr:7'], { replace: later });
 
     expect(await run(['show'])).toEqual({
       code: 0,

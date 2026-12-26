@@ -139,11 +139,13 @@ const nameLeft =
   'the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone';
 const testGone = 'the test is no longer there';
 const pieceChanged = 'has changed since it was linked (the whole piece counts)';
-const bulkToReview = (target: string, problem: string): object => ({
+const bulkToReview = (target: string, problem: string, inDoubt = true): object => ({
   capability: 'order-pricing',
   claim: ids.bulk,
   text: texts.bulk,
-  code: [{ target, problem }],
+  status: inDoubt ? 'in-doubt' : 'inferred',
+  records: [],
+  code: [{ target, problem, inDoubt }],
   tests: [],
 });
 
@@ -198,7 +200,9 @@ describe('checkClaims', () => {
         capability: 'customer-notice',
         claim: ids.retry,
         text: texts.retry,
-        code: [{ target: retry, problem: 'EACCES: permission denied' }],
+        status: 'inferred',
+        records: [],
+        code: [{ target: retry, problem: 'EACCES: permission denied', inDoubt: false }],
         tests: [],
       },
       bulkToReview(quantity, pieceChanged),
@@ -208,13 +212,13 @@ describe('checkClaims', () => {
   it('says what happens to code that is there and gives no value, and neither that it is gone nor that it changed', async () => {
     code.delete(quantity);
     refused.set(quantity, 'BULK_QUANTITY is a constant that is not exported');
-    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'BULK_QUANTITY is a constant that is not exported')]);
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'BULK_QUANTITY is a constant that is not exported', false)]);
   });
 
   it('chooses its words by the reason, and never by what the sentence says', async () => {
     code.delete(quantity);
     refused.set(quantity, 'there is no file, and nothing is there');
-    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'there is no file, and nothing is there')]);
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'there is no file, and nothing is there', false)]);
   });
 
   it('says that the name is there for something else, with none of the words for who ties, and not that the code is gone', async () => {
@@ -310,7 +314,7 @@ describe('checkClaims with tests', () => {
   it('says nothing of the test when only the code changed', async () => {
     code.set(quantity, '6');
     expect(await review()).toEqual([
-      { claim: ids.bulk, code: [{ target: quantity, problem: pieceChanged }], tests: [] },
+      { claim: ids.bulk, code: [{ target: quantity, problem: pieceChanged, inDoubt: true }], tests: [] },
     ]);
   });
 
@@ -320,7 +324,7 @@ describe('checkClaims with tests', () => {
     expect(await review()).toEqual([
       {
         claim: ids.bulk,
-        code: [{ target: quantity, problem: pieceChanged }],
+        code: [{ target: quantity, problem: pieceChanged, inDoubt: true }],
         tests: [{ target: bulkTest, problem: testChanged }],
       },
     ]);
@@ -384,12 +388,12 @@ describe('checkClaims with a signature and a whole file', () => {
   it('says nothing of a claim tied to a signature when only the inside changes', async () => {
     code.set(price, 'another sum');
     expect(await review(euros)).toBeUndefined();
-    expect(await review(ids.tax)).toEqual({ code: [{ target: price, problem: pieceChanged }], tests: [] });
+    expect(await review(ids.tax)).toEqual({ code: [{ target: price, problem: pieceChanged, inDoubt: true }], tests: [] });
   });
 
   it('says that it was the signature', async () => {
     code.set(signatureOfPrice, '(lines, coupon)');
-    expect(await review(euros)).toEqual({ code: [{ target: price, problem: 'its signature has changed since it was linked' }], tests: [] });
+    expect(await review(euros)).toEqual({ code: [{ target: price, problem: 'its signature has changed since it was linked', inDoubt: true }], tests: [] });
     expect(await review(ids.tax)).toBeUndefined();
   });
 
@@ -398,7 +402,7 @@ describe('checkClaims with a signature and a whole file', () => {
     expect(await review(ids.tax)).toBeUndefined();
     code.set('src/pricing.ts', 'something else');
     expect(await review(ids.tax)).toEqual({
-      code: [{ target: 'src/pricing.ts', problem: 'something in the file has changed since it was linked' }],
+      code: [{ target: 'src/pricing.ts', problem: 'something in the file has changed since it was linked', inDoubt: true }],
       tests: [],
     });
   });
@@ -407,8 +411,8 @@ describe('checkClaims with a signature and a whole file', () => {
     await link(ids.tax, ['src/pricing.ts'], 2);
     code.delete(signatureOfPrice);
     code.delete('src/pricing.ts');
-    expect(await review(euros)).toEqual({ code: [{ target: price, problem: codeGone }], tests: [] });
-    expect(await review(ids.tax)).toEqual({ code: [{ target: 'src/pricing.ts', problem: codeGone }], tests: [] });
+    expect(await review(euros)).toEqual({ code: [{ target: price, problem: codeGone, inDoubt: true }], tests: [] });
+    expect(await review(ids.tax)).toEqual({ code: [{ target: 'src/pricing.ts', problem: codeGone, inDoubt: true }], tests: [] });
   });
 
   it('does not say that the code is as it was when only its signature is known to be', async () => {
@@ -453,14 +457,14 @@ describe('checkClaims with values made with other rules', () => {
     rulesKnown = ['v2', 'v1'];
     expect((await checkClaims({ store, anchoring })).toReview).toEqual([]);
     code.set(price, 'another sum');
-    expect(await reviewOfTax()).toEqual({ code: [{ target: price, problem: pieceChanged }], tests: [] });
+    expect(await reviewOfTax()).toEqual({ code: [{ target: price, problem: pieceChanged, inDoubt: true }], tests: [] });
   });
 
   it('never says that it changed, nor that there is nothing to review, when the rules are not known', async () => {
     rulesKnown = ['v2'];
     const problem = notCompared('v1');
     expect(await reviewOfTax()).toEqual({
-      code: [price, quantity, all].map((target) => ({ target, problem })),
+      code: [price, quantity, all].map((target) => ({ target, problem, inDoubt: false })),
       tests: [{ target: bulkTest, problem }],
     });
   });
