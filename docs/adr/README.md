@@ -27,3 +27,7 @@ One record per decision, in the order they were taken. All were accepted on 2026
 | [0021](0021-a-test-as-a-target.md) | A test is its file without the other tests |
 | [0022](0022-a-signature-and-a-whole-file.md) | What a signature and a whole file cover |
 | [0023](0023-one-reader-for-each-language.md) | One reader for each language, and a value that does not name it |
+| [0024](0024-who-resolves-a-claim.md) | Who resolves a claim, and what is kept of the answer |
+| [0025](0025-a-doubt-is-worked-out.md) | A doubt is worked out, and stored only when a tie changes |
+| [0026](0026-any-claim-can-be-retired.md) | Any claim can be retired, and that is final |
+| [0027](0027-languages-that-one-file-does-not-explain.md) | Languages that one file does not explain, and what a reader does when it is not sure |
