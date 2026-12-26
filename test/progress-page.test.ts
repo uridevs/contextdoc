@@ -274,7 +274,13 @@ describe('the progress page rules', () => {
     );
     expect(problems).toContain('en: at most one milestone is in-progress');
 
-    const out = progressProblems(broken((d) => (milestone(d.en, 3)['status'] = 'done')));
+    // The one before is set as planned for the same reason.
+    const out = progressProblems(
+      broken((d) => {
+        milestone(d.en, 2)['status'] = 'planned';
+        milestone(d.en, 3)['status'] = 'done';
+      }),
+    );
     expect(out).toContain('en: no done milestone comes after one that is not done');
   });
 
