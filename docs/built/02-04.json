@@ -1,0 +1,30 @@
+{
+  "kind": "new",
+  "part": "Claims",
+  "summary": "A person can confirm a claim that nobody has confirmed, after seeing its sources, its code and its tests.",
+  "can": [
+    "Confirm a claim in a terminal, after seeing who wrote it, where it comes from, its code and its tests, with how much each test is said to prove.",
+    "See who confirmed a claim and when, and which of its tests were accepted."
+  ],
+  "rules": [
+    "Only y or yes confirms a claim. With any other answer, or none, nothing is saved.",
+    "What was typed before the question was on the screen does not count.",
+    "The answer is kept with the name that git has for the person, and the date. Without a name, or with an e-mail in its place, the claim cannot be confirmed.",
+    "A yes accepts the tests of the claim as they were shown. One that is not there, cannot be read or is written not to run is not accepted, and the question says so.",
+    "When the claim, its code, its tests or the name of the person is not as it was shown, a yes saves nothing, and the message says to start again.",
+    "A claim in doubt, not checked or already confirmed is refused, with the reason.",
+    "A claim that was confirmed is in doubt when its code changes, and it is said who confirmed it.",
+    "When a claim is changed by hand after it was confirmed, the check names it, and it is not shown as confirmed.",
+    "The question starts by asking an agent to stop and call a person. When the tool can tell that an agent started it, or there is no terminal, it refuses and nothing is saved."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. A person has to do these steps, in a terminal that no agent opened. Every step runs from the root of the clone. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is, and give git a name for you in this clone. It prints nothing. Run: cp -R fixtures/sample-store try-02-04 && git config user.name \"Ada Example\"",
+    "Ask to confirm the rule of the five copies. It shows the rule, its code and its four tests, and at the end it says that you answer as Ada Example. Press Enter: it says that nothing was saved. Run: node packages/cli/dist/bin.js confirm clm-00000002 --store try-02-04",
+    "Ask again, write y and press Enter. It says that the rule was confirmed and that its four tests were accepted. Run: node packages/cli/dist/bin.js confirm clm-00000002 --store try-02-04",
+    "See the capability. The rule of the five copies is confirmed by Ada Example, with the date, and the other two are as they were. Run: node packages/cli/dist/bin.js show order-pricing --store try-02-04",
+    "Make the discount start at six copies, and check. The rule is in doubt, and it says that Ada Example was the last one to confirm it. Run: perl -pi -e 's/BULK_QUANTITY = 5/BULK_QUANTITY = 6/' fixtures/sample-app/src/pricing.ts && node packages/cli/dist/bin.js check --store try-02-04",
+    "Ask to confirm it now. It is refused, because the rule is in doubt, and nothing is saved. Run: node packages/cli/dist/bin.js confirm clm-00000002 --store try-02-04",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-02-04 && git config --unset user.name"
+  ]
+}
