@@ -81,12 +81,12 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
   const ties = [...added.map(({ file, claim: { anchors, tests = [] } }) => ({ file, anchors, tests })), ...linked];
   if (claim.answeredIn === undefined) {
     return [
-      ...fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['text', 'kind', 'audience', 'status']), ...whyNotTheSameLists(claim, one)])),
+      ...fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['text', 'kind', 'audience', 'status']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)])),
       ...whyConfirmedByNobody(claim, added),
       ...whyNotTiedAsRecorded(claim, ties),
     ];
   }
-  const brought = fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['kind', 'audience']), ...whyNotTheSameLists(claim, one)]));
+  const brought = fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['kind', 'audience']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)]));
   // With no answer to compare with, the rest nobody knows, and why there is none is said apart.
   return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties))), ...brought];
 }
@@ -108,6 +108,16 @@ function whyNotTheSameLists(claim: Claim, { file, claim: before }: Brought): str
   return (['alternatives', 'sources'] as const)
     .filter((field) => !same(claim[field] ?? [], before[field] ?? []))
     .map((field) => `has other ${field} than ${file}, which brought it: put back those of that record`);
+}
+
+/** Who wrote it is not repeated. An e-mail, which only an older version stored, does not count: it may be taken out by hand of either. */
+function whyAnotherWroteIt({ provenance: { recordedBy, recordedAt } }: Claim, { file, claim: { provenance: before } }: Brought): string[] {
+  const { type, name, model } = before.recordedBy;
+  const isTheSame = recordedBy.type === type && recordedBy.name === name && recordedBy.model === model;
+  return [
+    ...(isTheSame ? [] : [`has another recordedBy than ${file}, which brought it: put back the type, the name and the model of that record`]),
+    ...(recordedAt === before.recordedAt ? [] : [`has another recordedAt than ${file}, which brought it: put back "${before.recordedAt}"`]),
+  ];
 }
 
 /** Only an answer confirms a claim, whatever is written in the claim or in the record that brought it. */

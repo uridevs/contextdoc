@@ -137,6 +137,7 @@ describe('the question', () => {
     const record = `.contextdoc/${/changes\/\S+/.exec(joined(added.stdout))?.[0] ?? ''}`;
     await edit(capability, 'type: human\n        name: Claude Code', 'type: agent\n        name: Claude Code\n        model: a-model');
     await edit(record, 'type: human\n  name: Claude Code', 'type: agent\n  name: Claude Code\n  model: a-model');
+    await edit(record, 'type: human\n          name: Claude Code', 'type: agent\n          name: Claude Code\n          model: a-model');
     const result = await confirm({ answer: { is: 'ended' } }, id);
     expect(whole(result)).toMatch(/\n {2}Written by: an agent, Claude Code \(a-model\), on \d{4}-\d\d-\d\d\n/);
     expect(whole(result)).toContain('\n  Kind: decision\n  Audience: technical\n  Rejected: Decimals: they do not add up\n  Rejected: Euros\n');

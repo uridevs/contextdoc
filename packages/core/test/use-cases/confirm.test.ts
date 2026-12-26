@@ -664,6 +664,69 @@ describe('what somebody writes by hand', () => {
     await isWrong(`${start}${words}`);
   });
 
+  // Who wrote a claim and when, which no answer changes. Its first lines in the capability are those of this claim.
+  describe.each([['that nobody confirmed', false], ['that is confirmed', true]])('in a claim %s', (_, isConfirmed) => {
+    const [who, when] = ['        name: Claude Code\n        model: a-model\n', 'recordedAt: 2026-12-17T10:00:00Z'];
+    const its = `than changes/${added}.yaml, which brought it`;
+    const another = `${start}has another recordedBy ${its}: put back the type, the name and the model of that record`;
+    /** The same change in the claim that the record brought, which is written further in. */
+    const editRecord = (from: string, to: string): Promise<void> => edit('change', added, from.replace(/^(?=.)/gm, '  '), to.replace(/^(?=.)/gm, '  '));
+    beforeEach(async () => {
+      if (isConfirmed) await confirm();
+    });
+    async function isRefused(): Promise<void> {
+      expect(await refused(() => askToConfirm(context, bulk))).toContain(`${bulk} is in doubt, so it cannot be confirmed`);
+    }
+
+    it.each([
+      ['another name', who, who.replace('Claude Code', 'Marta Example')],
+      ['another model', who, who.replace('a-model', 'other-model')],
+      ['no model', who, who.replace(/ +model.*\n/, '')],
+    ])('is an error: %s in who wrote it, and neither name is repeated', async (_what, from, to) => {
+      await edit('capability', pricing, from, to);
+      await isWrong(another);
+      expect(JSON.stringify(await lintStore(store))).not.toMatch(/Marta|Claude|-model/);
+      await isRefused();
+    });
+
+    it('is an error: another type in who wrote it', async () => {
+      const [an, a] = ['        type: agent\n        name: Claude Code\n', '        type: human\n        name: Claude Code\n'];
+      await edit('capability', pricing, `${an}        model: a-model\n`, an);
+      await editRecord(`${an}        model: a-model\n`, an);
+      expect(await lintStore(store)).toEqual([]);
+      await edit('capability', pricing, an, a);
+      await isWrong(another);
+      await isRefused();
+    });
+
+    it('is an error: another date in when it was written', async () => {
+      await edit('capability', pricing, when, 'recordedAt: 2026-12-16T10:00:00Z');
+      await isWrong(`${start}has another recordedAt ${its}: put back "2026-12-17T10:00:00Z"`);
+      await isRefused();
+    });
+
+    it('is no error: the e-mail of an older version in who wrote it, only in the claim, only in the record, or another in each', async () => {
+      const withEmail = (email: string): string => who.replace(/(?= +model)/, `        email: ${email}\n`);
+      const status = isConfirmed ? 'confirmed' : 'inferred';
+      const isGood = async (): Promise<void> => {
+        expect(await lintStore(store)).toEqual([]);
+        expect((await checkClaims({ store, anchoring })).problems).toEqual([]);
+        expect((await shown()).status).toBe(status);
+      };
+      await edit('capability', pricing, who, withEmail('old@example.com'));
+      await isGood();
+      await editRecord(who, withEmail('other@example.com'));
+      await isGood();
+      await edit('capability', pricing, withEmail('old@example.com'), who);
+      await isGood();
+
+      // Nor is it said when something else of who wrote it is wrong.
+      await edit('capability', pricing, who, who.replace('Claude Code', 'Marta Example'));
+      await isWrong(another);
+      expect(JSON.stringify(await lintStore(store))).not.toContain('@');
+    });
+  });
+
   it('is an error on a confirmed claim: an e-mail of who confirmed it, which is not repeated, and what it says to do ends well', async () => {
     await confirm();
     const [before, email] = [await read('capability', pricing), 'email: pedro@example.com\n'];
