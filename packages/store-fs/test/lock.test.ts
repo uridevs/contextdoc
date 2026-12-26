@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandError } from '@contextdoc/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDirectoryStore } from '../src/index.js';
 
 // ADR-0024, "Two people at once": the lock of a store is an empty folder, .lock, with another one inside
@@ -23,6 +23,14 @@ afterEach(async () => {
 
 const nothing = (): Promise<void> => Promise.resolve();
 const missing = { code: 'ENOENT' };
+
+/** Makes the lock of another command, as if it had been there since that moment. */
+async function lockSince(when: Date, name = `4321-${nameTimeOf(when)}`): Promise<void> {
+  await mkdir(join(lock, name), { recursive: true });
+  await utimes(lock, when, when);
+}
+const nameTimeOf = (when: Date): string => when.toISOString().replace(/\.\d+/, '').replaceAll(':', '-');
+const ago = (ms: number): Date => new Date(Date.now() - ms);
 
 /** The error of a change that has to be refused before it starts. */
 async function refusalOf(store: ReturnType<typeof createDirectoryStore>): Promise<CommandError> {
@@ -111,23 +119,65 @@ describe('a lock that somebody else has', () => {
   });
 
   it('is left alone when the wait is over, and the message says who has it and what to do', async () => {
-    await mkdir(join(lock, '4321-2026-12-26T08-55-34Z'), { recursive: true });
+    await lockSince(new Date('2026-01-05T08:55:34Z'));
     const refusal = await refusalOf(createDirectoryStore(root, { waitLimit: 60 }));
 
     expect(refusal.message).toBe(
       'the store is in use by another command, which did not end in 0.06 s. Nothing was saved, and this can be run again',
     );
     expect(refusal.problems).toEqual([
-      `${lock}: made by the process 4321 on 2026-12-26 at 08:55:34 UTC`,
+      `${lock}: made by the process 4321 on 2026-01-05 at 08:55:34 UTC`,
       'if that command is still running, wait until it ends and run this again',
       'if it was cut short, make sure that no other ctxdoc is running and delete that folder. ' +
         'Then see with ctxdoc show whether its change is there, and run ctxdoc check',
     ]);
-    expect(await readdir(lock)).toEqual(['4321-2026-12-26T08-55-34Z']);
+    expect(await readdir(lock)).toEqual(['4321-2026-01-05T08-55-34Z']);
+  });
+
+  // Each one is made in the first attempt, so after the wait began, and is there when it is over.
+  it.each<[string, () => Promise<unknown>]>([
+    ['made after the wait began', () => lockSince(ago(-2000))],
+    ['made just now, in the second in which the wait began', () => mkdir(join(lock, `4321-${nameTimeOf(ago(0))}`), { recursive: true })],
+    ['whose name is of before and whose folder changed after', () => mkdir(join(lock, '4321-2026-01-05T08-55-34Z'), { recursive: true })],
+    ['whose folder is of before and whose name is of after', () => lockSince(ago(60_000), `4321-${nameTimeOf(ago(-2000))}`)],
+    ['whose name has a date that does not exist', () => lockSince(ago(60_000), '4321-2026-99-99T08-55-34Z')],
+    ['that has just been made and has no name yet', () => mkdir(lock)],
+  ])('is not said to be of one that did not end, nor to be deleted, when it is one %s', async (_what, make) => {
+    const store = createDirectoryStore(root, {
+      waitLimit: 0,
+      makeFolder: async (path) => {
+        await make();
+        await mkdir(path);
+      },
+    });
+    const { message, problems } = await refusalOf(store);
+
+    expect(message).toBe('the store was in use by other commands for 0 s. Nothing was saved, and this can be run again');
+    expect(problems).toEqual([]);
+  });
+
+  it('is waited for 10 s when nobody says how long', async () => {
+    // Each attempt takes one second of a clock that is not the real one.
+    let seconds = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => seconds * 1000);
+    try {
+      const store = createDirectoryStore(root, {
+        makeFolder: () => {
+          seconds += 1;
+          return Promise.reject(Object.assign(new Error('EEXIST: mkdir'), { code: 'EEXIST', syscall: 'mkdir' }));
+        },
+      });
+      const { message } = await refusalOf(store);
+      expect(message).toContain('for 10 s.');
+      expect(seconds).toBe(10);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('may be of a command that was cut short before it said which one it was', async () => {
     await mkdir(lock);
+    await utimes(lock, ago(60_000), ago(60_000));
     const { problems } = await refusalOf(createDirectoryStore(root, { waitLimit: 0 }));
 
     expect(problems[0]).toBe(`${lock}: made by a command that did not say which one it is`);

@@ -26,7 +26,7 @@ const writeOut = writerTo(() => process.stdout);
 const writeErr = writerTo(() => process.stderr);
 
 /**
- * Writes until who reads closes the pipe, as head does when it has enough. From then on it says nothing,
+ * Writes until who reads closes the pipe, as head does when it has enough, or the terminal. From then on it says nothing,
  * also not that: the command finishes its work and ends with its own code. Any other error still ends it.
  */
 function writerTo(output: () => NodeJS.WriteStream): (text: string) => void {
@@ -37,7 +37,7 @@ function writerTo(output: () => NodeJS.WriteStream): (text: string) => void {
       state = 'open';
       // Node tells it after the write, and once for each write that was under way.
       output().on('error', (error: NodeJS.ErrnoException) => {
-        if (!isClosedPipe(error)) throw error;
+        if (!isClosedPipe(error) && !isClosedTerminal(error)) throw error;
         state = 'closed';
       });
     }
@@ -50,15 +50,25 @@ function isClosedPipe({ code }: NodeJS.ErrnoException): boolean {
   return code === 'EPIPE' || (process.platform === 'win32' && code === 'EOF');
 }
 
-// Ctrl-C, and what an agent or a CI job sends to a command that takes too long. The exit codes are those of a shell.
+let terminalClosed = false;
+
+// Writing to a terminal that was closed gives the error of a broken disk. Only the signal tells one from the other.
+function isClosedTerminal({ code }: NodeJS.ErrnoException): boolean {
+  return terminalClosed && code === 'EIO';
+}
+
+// Ctrl-C, what an agent or a CI job sends to a command that takes too long, and a terminal that is closed.
+// The exit codes are those of a shell.
 const stops = [
   ['SIGINT', 130],
   ['SIGTERM', 143],
+  ['SIGHUP', 129],
 ] as const;
 
 function onStop(told: (exitCode: number) => void): () => void {
   const listeners = stops.map(([signal, exitCode]) => {
     const listener = (): void => {
+      if (signal === 'SIGHUP') terminalClosed = true;
       told(exitCode);
     };
     process.on(signal, listener);

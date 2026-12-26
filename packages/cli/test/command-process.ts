@@ -4,7 +4,8 @@ import { runCli, systemEnvironment } from '../src/index.js';
 
 // Runs one command as bin.ts does, in a process of its own, for at-once.test.ts. It starts when it is told
 // to, so that many can start at the same time, and it says how long it waited for the store. With HOLD, it
-// stays still inside its change, for the test to stop it there.
+// stays still inside its change, for the test to stop it there. With NO_TERMINAL, its output fails as that of
+// a terminal that was closed.
 
 const real = systemEnvironment();
 let asked = 0;
@@ -13,6 +14,13 @@ let waited: number | undefined;
 const say = (what: string): void => {
   writeSync(1, `${what}\n`);
 };
+
+if (process.env['NO_TERMINAL'] !== undefined) {
+  process.stdout.write = () => {
+    process.nextTick(() => process.stdout.emit('error', Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO', syscall: 'write' })));
+    return true;
+  };
+}
 
 say('ready');
 await once(process.stdin, 'data');

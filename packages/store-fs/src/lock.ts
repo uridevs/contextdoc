@@ -8,6 +8,8 @@ import { CommandError } from '@contextdoc/core';
 // more, also empty, whose name says which process made it and when.
 const LOCK = '.lock';
 const WAIT_LIMIT = 10_000;
+// The time of a folder comes from a clock of the system that goes in steps, of up to 16 ms.
+const CLOCK_STEP = 50;
 
 export interface LockOptions {
   /** How long to wait for another command, in milliseconds. */
@@ -56,6 +58,7 @@ const leftBehind = (): void => undefined;
 
 async function take(lock: string, options: LockOptions & Required<Pick<LockOptions, 'platform' | 'makeFolder'>>): Promise<void> {
   const { waitLimit = WAIT_LIMIT, stop, platform, makeFolder } = options;
+  const began = Date.now();
   const end = performance.now() + waitLimit;
   for (;;) {
     if (stop?.aborted === true) {
@@ -66,7 +69,7 @@ async function take(lock: string, options: LockOptions & Required<Pick<LockOptio
       return;
     } catch (error) {
       if (codeOf(error) !== 'EEXIST' && !mayBeGoing(error, platform)) throw error;
-      if (performance.now() >= end) throw await whyNotTaken(lock, error, waitLimit);
+      if (performance.now() >= end) throw await whyNotTaken(lock, error, waitLimit, began);
     }
     // At random, so that those that wait do not try all at the same time.
     await pause(10 + Math.random() * 20);
@@ -111,23 +114,26 @@ const nameOfOne = /^(\d+)-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)Z$/;
 const NOTHING_SAVED = 'Nothing was saved, and this can be run again';
 
 /** Looked at only when the wait is over: until then, every attempt is only making the folder. */
-async function whyNotTaken(lock: string, error: unknown, waitLimit: number): Promise<unknown> {
+async function whyNotTaken(lock: string, error: unknown, waitLimit: number, began: number): Promise<unknown> {
   const waited = `${String(waitLimit / 1000)} s`;
+  const inUse = new CommandError(`the store was in use by other commands for ${waited}. ${NOTHING_SAVED}`);
   const notALock = (what: string): CommandError =>
     new CommandError(`the store cannot be written: something else is in the place of its lock. ${NOTHING_SAVED}`, [
       `${lock}: is a ${what}. Look at what it is, and take it out of there`,
     ]);
   let names: string[];
+  let changedAt: number;
   try {
     const found = await lstat(lock);
     if (found.isSymbolicLink()) return notALock('symbolic link');
     if (!found.isDirectory()) return notALock('file');
+    changedAt = found.mtimeMs;
     names = await readdir(lock);
   } catch (unseen) {
     // It went in the last moment, or it was never there and Windows does not let write.
     if (codeOf(error) !== 'EEXIST') return error;
     if (codeOf(unseen) !== 'ENOENT') return unseen;
-    return new CommandError(`the store was in use by other commands for ${waited}. ${NOTHING_SAVED}`);
+    return inUse;
   }
 
   const [name] = names;
@@ -135,6 +141,12 @@ async function whyNotTaken(lock: string, error: unknown, waitLimit: number): Pro
   if (name !== undefined && (id === undefined || names.length > 1)) {
     return notALock(`folder with something that ContextDoc does not put there (${names.sort().join(', ')})`);
   }
+  // Many commands may have had it, one after another. Only a lock that was there during the whole wait is of
+  // one that did not end, and may be deleted. Its name has only seconds, so the time of the folder counts
+  // too: it changes when the lock is made and when its name goes in or out. In doubt, it is not that one.
+  const namedAt = id === undefined ? changedAt : Date.parse(`${String(day)}T${String(hour)}:${String(minute)}:${String(second)}Z`);
+  if (!(namedAt <= began && changedAt + CLOCK_STEP <= began)) return inUse;
+
   const maker =
     id === undefined
       ? 'a command that did not say which one it is'

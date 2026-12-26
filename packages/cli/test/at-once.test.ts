@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
@@ -136,7 +136,9 @@ describe('twenty commands at once', () => {
 
 describe('a command that finds the lock of another one', () => {
   it('ends with 2, writes nothing, and says what is in the way and what to do', async () => {
-    await mkdir(join(lock(), '4321-2026-12-26T08-55-34Z'), { recursive: true });
+    await mkdir(join(lock(), '4321-2026-01-05T08-55-34Z'), { recursive: true });
+    const since = new Date('2026-01-05T08:55:34Z');
+    await utimes(lock(), since, since);
     const commands = [
       ['init'],
       ['capability', 'add', 'other', '--title', 'Other', '--summary', 'Another.'],
@@ -148,7 +150,7 @@ describe('a command that finds the lock of another one', () => {
       expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
       expect(stderr.split('\n')).toEqual([
         'ctxdoc: the store is in use by another command, which did not end in 0.03 s. Nothing was saved, and this can be run again',
-        `  ${lock()}: made by the process 4321 on 2026-12-26 at 08:55:34 UTC`,
+        `  ${lock()}: made by the process 4321 on 2026-01-05 at 08:55:34 UTC`,
         '  if that command is still running, wait until it ends and run this again',
         '  if it was cut short, make sure that no other ctxdoc is running and delete that folder. Then see with ctxdoc show whether its change is there, and run ctxdoc check',
         '',
@@ -156,7 +158,7 @@ describe('a command that finds the lock of another one', () => {
     }
     expect(await claims()).toEqual([]);
     expect(await readdir(join(workspace, '.contextdoc'))).toEqual(['.lock', 'capabilities', 'contextdoc.yaml']);
-    expect(await readdir(lock())).toEqual(['4321-2026-12-26T08-55-34Z']);
+    expect(await readdir(lock())).toEqual(['4321-2026-01-05T08-55-34Z']);
   });
 
   it('works all the same when it only reads', async () => {
@@ -222,6 +224,7 @@ describe('a command that the person stops', () => {
   it.skipIf(process.platform === 'win32').each([
     ['SIGINT', 130],
     ['SIGTERM', 143],
+    ['SIGHUP', 129],
   ] as const)('with the real %s, in a process of its own', { timeout: 60_000 }, async (signal, code) => {
     const command = start(addRule('An invoice has a number.'), { HOLD: 'yes' });
     await command.said('ready');
@@ -234,6 +237,28 @@ describe('a command that the person stops', () => {
     expect(await claims()).toEqual(['An invoice has a number.']);
     expect(await records()).toHaveLength(1);
     await expect(lstat(lock())).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.skipIf(process.platform === 'win32')('ends with 129 too when it cannot write any more in the terminal that was closed', { timeout: 60_000 }, async () => {
+    const command = start(addRule('An invoice has a number.'), { HOLD: 'yes', NO_TERMINAL: 'yes' });
+    await command.said('ready');
+    command.go();
+    await command.said('inside');
+    command.child.kill('SIGHUP');
+
+    expect(await command.ended).toMatchObject({ code: 129, stderr: '' });
+    expect(await claims()).toEqual(['An invoice has a number.']);
+    await expect(lstat(lock())).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('is told of the same error of the output when no terminal was closed', { timeout: 60_000 }, async () => {
+    const command = start(addRule('An invoice has a number.'), { NO_TERMINAL: 'yes' });
+    await command.said('ready');
+    command.go();
+
+    const { code, stderr } = await command.ended;
+    expect(code).not.toBe(0);
+    expect(stderr).toContain('EIO');
   });
 
   it('is told only while the command has to do with the store', () => {
