@@ -6,11 +6,13 @@ import {
   SETTINGS_ID,
   addCapability,
   addClaim,
+  askToConfirm,
   assertCapabilityId,
   assertClaimId,
   checkClaims,
   claimsOfFile,
   codeNotLookedAt,
+  confirmClaim,
   documentPath,
   holdsEmail,
   initStore,
@@ -26,12 +28,12 @@ import {
   testStrengths,
   whyNotOneLine,
   type Actor,
-  type AnchorMode,
   type AnchorPiece,
   type Anchoring,
   type CapabilitySummary,
   type Claim,
   type CodeLink,
+  type CodeText,
   type LintProblem,
   type ShowContext,
   type ShownClaim,
@@ -41,22 +43,22 @@ import {
   type TestToLink,
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
-import type { CliEnvironment } from './environment.js';
+import type { CliEnvironment, Terminal } from './environment.js';
 import { linesFor } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported } from './open-directory.js';
+import { confirmPrompt, modeNames, printQuestion } from './question.js';
 import { isInside, openRepository } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h). A command that the person stops while it
 // has the store ends its change first, and then with the code that its environment gives: 130 for Ctrl-C.
+// A command that asks a person ends with 0 only when the answer was saved, and with 1 for a no.
 const DONE = 0;
 const PROBLEMS_FOUND = 1;
 const BAD_USAGE = 2;
 const BUG = 70;
-
-/** What counts of the code that a claim is tied to (ADR-0022). */
-const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
+const STOPPED = 130;
 
 const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
 
@@ -244,6 +246,41 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     });
 
   program
+    .command('confirm')
+    .description('confirm that a claim is right, when nobody has yet: shows it with its sources, its code and its tests, and asks. A person has to answer, in a terminal. Only y or yes confirms it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the name in git config user.name and the date')
+    .argument('<claim>', 'the claim id, as show prints it')
+    .action(async (claimId: string) => {
+      const terminal = whereAPersonIs(environment);
+      const store = await openStore();
+      // Before git is read, so that a wrong id is never reported as a problem of git.
+      assertClaimId(claimId);
+      const context = {
+        store,
+        clock: environment.clock,
+        ids: environment.ids,
+        anchoring: openCode(await environment.git.root()),
+        nameInGit: () => environment.git.config('user.name'),
+      };
+      const question = await askToConfirm(context, claimId);
+      printQuestion(question, {
+        line: out,
+        code: (lines) => { environment.stdout(textOfLines(lines)); },
+        columns: terminal.columns('stdout'),
+      });
+      const answer = await terminal.ask(confirmPrompt);
+      if (answer.is !== 'typed' || (answer.text !== 'y' && answer.text !== 'yes')) {
+        out(`Nothing was saved: ${claimId} is not confirmed.`);
+        exitCode = answer.is === 'stopped' ? STOPPED : PROBLEMS_FOUND;
+        return;
+      }
+      const { claim: confirmed, changeRecord, changeFile } = await confirmClaim(context, question);
+      out(`Confirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
+      confirmed.tests?.forEach(({ target, acceptedIn }) => {
+        out(`  Test ${acceptedIn === changeRecord.id ? 'accepted' : 'not accepted'}: ${target}`);
+      });
+    });
+
+  program
     .command('check')
     .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, or when it is not what its change records say, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
@@ -394,6 +431,28 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   }
 }
 
+/**
+ * The terminal to ask in, or why nobody can be asked (ADR-0024, "How a person answers"). An agent is told first that a person has to
+ * do it, also when it has no terminal. This stops slips and shortcuts, and not whoever wants to get past it.
+ */
+function whereAPersonIs({ env, terminal }: CliEnvironment): Terminal {
+  if (env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined) {
+    throw new CommandError(
+      'a person has to answer this, and it was started by an agent, or in a terminal that an agent opened. Nothing was saved: a person can run it in a terminal that no agent opened',
+    );
+  }
+  const missing = [
+    ...(terminal?.input === true ? [] : ['its input']),
+    ...(terminal?.columns('stdout') === undefined ? ['its output'] : []),
+  ];
+  if (terminal === undefined || missing.length > 0) {
+    throw new CommandError(
+      `confirm asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one. Nothing was saved: run it in a terminal, with no pipe and no file`,
+    );
+  }
+  return terminal;
+}
+
 function textOfLines(lines: readonly string[]): string {
   return lines.map((line) => `${line}\n`).join('');
 }
@@ -453,7 +512,7 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 }
 
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
-function openCode(root: string): Anchoring {
+function openCode(root: string): Anchoring & CodeText {
   const anchoring = createAnchoring(root);
   const fromRoot = async <T>(asked: Promise<T>): Promise<T> => {
     try {
@@ -467,6 +526,8 @@ function openCode(root: string): Anchoring {
     resolveSignature: (target, rules) => fromRoot(anchoring.resolveSignature(target, rules)),
     resolveFile: (path, rules) => fromRoot(anchoring.resolveFile(path, rules)),
     resolveTest: (target, rules) => fromRoot(anchoring.resolveTest(target, rules)),
+    textOf: (path, symbol) => fromRoot(anchoring.textOf(path, symbol)),
+    textOfTest: (path, title) => fromRoot(anchoring.textOfTest(path, title)),
   };
 }
 

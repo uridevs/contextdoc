@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { CommandError, encodeId } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
 import { nonEmpty } from './locate-store.js';
+import { ownTerminal } from './terminal.js';
 
 const run = promisify(execFile);
 
@@ -18,9 +19,7 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
     git: gitIn(cwd, env),
-    terminal: {
-      columns: (output) => (process[output].isTTY ? process[output].columns : undefined),
-    },
+    terminal: ownTerminal,
     onStop,
   };
 }

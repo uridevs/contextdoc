@@ -30,7 +30,9 @@ afterEach(async () => {
 });
 
 const terminalOf = (stdout: number | undefined, stderr: number | undefined): Terminal => ({
+  input: true,
   columns: (output) => (output === 'stdout' ? stdout : stderr),
+  ask: () => Promise.reject(new Error('nothing is asked here')),
 });
 
 async function run(args: string[], terminal = terminalOf(undefined, undefined)): Promise<{ code: number; stdout: string; stderr: string }> {

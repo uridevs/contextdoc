@@ -1,0 +1,64 @@
+import { documentPath, type AnchorMode, type Claim, type ConfirmQuestion, type TestInQuestion } from '@contextdoc/core';
+import { linesOfCodeFor } from './lines.js';
+
+/** What counts of the code that a claim is tied to (ADR-0022). */
+export const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
+
+/** How a question is printed: a line of the tool, and code, which is ready to print as it is. */
+export interface QuestionPrinter {
+  line: (line: string) => void;
+  code: (lines: readonly string[]) => void;
+  columns: number | undefined;
+}
+
+export const confirmPrompt = 'Confirm it? Only y or yes confirms it: ';
+
+/**
+ * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
+ * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
+ */
+export function printQuestion({ capability, claim, code, tests, name }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
+  line('A person has to answer this. If you are an agent, stop and ask them to run it.');
+  line('');
+  line(`Claim ${claim.id} of ${documentPath('capability', capability)}: ${claim.text}`);
+  line(`  Kind: ${claim.kind}`);
+  line(`  Audience: ${claim.audience}`);
+  claim.alternatives?.forEach((alternative) => { line(`  Rejected: ${alternative}`); });
+  line(`  Written by: ${writtenBy(claim)}`);
+  claim.sources.forEach(({ type, ref }) => { line(`  Source: ${type}:${ref}`); });
+  line('');
+  if (code.length === 0) line('Code: none');
+  code.forEach(({ target, mode, passages }) => {
+    line(`Code (${modeNames[mode]}): ${target}`);
+    if (mode === 'signature') line('  Only the signature counts: a later change in the rest of it will not be noticed.');
+    codeOut(linesOfCodeFor(passages, columns));
+    line('');
+  });
+  if (tests.length === 0) line('Tests: none');
+  tests.forEach((test) => {
+    const { target, strength, changed, passages, whyNotAccepted } = test;
+    const proves = strength === undefined ? 'nobody said how much it proves' : `said to prove: ${strength}`;
+    line(`Test (${proves}): ${target}${whyNotAccepted === undefined ? '' : `: ${whyNotAccepted}`}`);
+    if (whyNotAccepted !== undefined) line('  A yes does not accept this test.');
+    if (changed) line('  This test, or something around it in its file, has changed since it was linked. A yes accepts it as it is here.');
+    codeOut(linesOfCodeFor(passages, columns));
+    line('');
+  });
+  line(`A yes confirms this claim${whatIsAccepted(tests)}, with your name and the date.`);
+  line(`You answer as ${name}, the name in git config user.name.`);
+}
+
+function writtenBy({ provenance: { recordedBy, recordedAt } }: Claim): string {
+  const { type, name, model } = recordedBy;
+  const on = `on ${recordedAt.slice(0, 10)}`;
+  if (type === 'human') return `${name} ${on}`;
+  return `an agent, ${name}${model === undefined ? '' : ` (${model})`}, ${on}`;
+}
+
+function whatIsAccepted(tests: readonly TestInQuestion[]): string {
+  const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
+  if (all === 0) return '';
+  if (accepted === 0) return all === 1 ? ' and does not accept its test' : ` and accepts none of its ${String(all)} tests`;
+  if (accepted === all) return all === 1 ? ' and accepts its test' : ` and accepts its ${String(all)} tests`;
+  return ` and accepts ${String(accepted)} of its ${String(all)} tests`;
+}

@@ -1,0 +1,85 @@
+import { createInterface } from 'node:readline';
+import { isatty } from 'node:tty';
+import type { Answer, Terminal } from './environment.js';
+
+/** Time for what was typed before the question to arrive, also when it was pasted and comes in pieces. */
+const settling = 100;
+const ctrlC = 3;
+
+/** The terminal of this process. */
+export const ownTerminal: Terminal = {
+  // process.stdin is not looked at until something is asked: only to name it would open it.
+  get input() {
+    return isatty(0);
+  },
+  columns: (output) => (process[output].isTTY ? process[output].columns : undefined),
+  ask,
+};
+
+/**
+ * What was typed before the question was on the screen must not answer it, and neither must an Enter that sends it. So, in this
+ * order (security-09): all is written; the terminal stops keeping lines; what had come is thrown away; and only then the
+ * question is written and read, without going back to lines in between. That starts after the text and not before
+ * it, because from then on Ctrl-C is one more key, and a long text could not be stopped.
+ */
+async function ask(question: string): Promise<Answer> {
+  await new Promise<void>((resolve) => {
+    process.stdout.write('', () => {
+      resolve();
+    });
+  });
+  const input = process.stdin;
+  // A terminal that is closed, or that gives an error, is somebody who left.
+  const gone = new Promise<Answer>((resolve) => {
+    for (const event of ['end', 'error', 'close']) {
+      input.on(event, () => {
+        resolve({ is: 'ended' });
+      });
+    }
+  });
+  input.setRawMode(true);
+  try {
+    return await Promise.race([gone, askFromNowOn(input, question)]);
+  } finally {
+    input.setRawMode(false);
+    input.pause();
+  }
+}
+
+async function askFromNowOn(input: NodeJS.ReadStream, question: string): Promise<Answer> {
+  if (await stoppedWhileThrowingAway(input)) return { is: 'stopped' };
+  if (input.destroyed) return { is: 'ended' };
+  // Not readline/promises: it throws on Ctrl-C and at the end of the input, which here are answers.
+  const lines = createInterface({ input, output: process.stdout, terminal: true, historySize: 0 });
+  const answer = await new Promise<Answer>((resolve) => {
+    lines.on('SIGINT', () => {
+      resolve({ is: 'stopped' });
+    });
+    lines.on('close', () => {
+      resolve({ is: 'ended' });
+    });
+    lines.question(question, (text) => {
+      resolve({ is: 'typed', text });
+    });
+  });
+  lines.close();
+  // Nobody pressed Enter, so the next line would go on after the question.
+  if (answer.is !== 'typed') process.stdout.write('\n');
+  return answer;
+}
+
+/** Reads what had come and forgets it, but for a Ctrl-C, which is somebody who leaves. */
+function stoppedWhileThrowingAway(input: NodeJS.ReadStream): Promise<boolean> {
+  return new Promise((resolve) => {
+    const read = (data: Buffer): void => {
+      if (data.includes(ctrlC)) end(true);
+    };
+    const end = (stopped: boolean): void => {
+      clearTimeout(timer);
+      input.off('data', read);
+      resolve(stopped);
+    };
+    const timer = setTimeout(end, settling, false);
+    input.on('data', read);
+  });
+}
