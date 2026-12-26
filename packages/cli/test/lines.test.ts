@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { linesFor, linesOfCodeFor } from '../src/lines.js';
+
+// Security-07, T5: in a terminal, no line of a text starts where those of the tool do.
+
+/** The columns that a line takes, for whoever counts the least: an ordinary letter one, and a Chinese one two. */
+const columnsOf = (line: string): number => Array.from(line).reduce((sum, character) => sum + (/[\u1100-\uffff]/.test(character) ? 2 : 1), 0);
+const claim = 'clm-00000009 [confirmed] rule, both: Books are free.';
+
+describe('a line that is longer than the terminal', () => {
+  it('is left as it is when it fits, and when nobody says how wide the output is', () => {
+    expect(linesFor('- short', 80)).toEqual(['- short']);
+    expect(linesFor('', 80)).toEqual(['']);
+    const long = `- ${'word '.repeat(100)}`;
+    expect(linesFor(long, undefined)).toEqual([long]);
+  });
+
+  it.each([
+    ['letters', `- clm-00000001 [inferred] rule, both: ${'a'.repeat(42)}`],
+    ['words', `- clm-00000001 [inferred] rule, both: Books cost what the shop says that they do. `],
+    ['Chinese characters', `- clm-00000001 [inferred] rule, both: ${'书'.repeat(40)}`],
+    ['spaces', `- clm-00000001 [inferred] rule, both: a${' '.repeat(120)}`],
+  ])('goes on further in, whatever comes before the shape of another claim: %s', (_, before) => {
+    for (const columns of [20, 40, 79, 80, 81, 120]) {
+      for (let more = 0; more < 90; more += 1) {
+        const text = `${before}${'b'.repeat(more)}- ${claim}`;
+        const [first = '', ...others] = linesFor(text, columns);
+        expect(first + others.map((line) => line.slice(6)).join('')).toBe(text);
+        expect(others.every((line) => line.startsWith('      '))).toBe(true);
+        expect(Math.max(...[first, ...others].map(columnsOf))).toBeLessThan(columns);
+      }
+    }
+  });
+
+  it('keeps words whole when it can', () => {
+    expect(linesFor('- one two three four five six seven', 20)).toEqual(['- one two three ', '      four five ', '      six seven']);
+  });
+
+  it('is cut at 80 columns when the terminal says 0', () => {
+    const text = 'a'.repeat(200);
+    expect(linesFor(text, 0)).toEqual(linesFor(text, 80));
+  });
+
+  it('is whole also in a terminal where hardly anything fits', () => {
+    const [first = '', ...others] = linesFor('- a text of several words', 3);
+    expect(first + others.map((line) => line.slice(6)).join('')).toBe('- a text of several words');
+  });
+});
+
+describe('code', () => {
+  it('has each line behind a margin with its number, its tabs as they are, and what is not seen marked', () => {
+    const text = 'function a() {\n\treturn "\u202e\u001b[2K\r";\n\n}';
+    expect(linesOfCodeFor([{ line: 9, text }], undefined)).toEqual([
+      '     9 | function a() {',
+      '    10 | \treturn "{U+202E}{U+001B}[2K{U+000D}";',
+      '    11 | ',
+      '    12 | }',
+    ]);
+  });
+
+  it('goes on behind the margin, with no number, and a tab counts eight columns', () => {
+    const lines = linesOfCodeFor([{ line: 1, text: `\t\t\t\t- ${claim}${'书'.repeat(40)}` }], 60);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines[0]).toMatch(/^ {5}1 \| \t/);
+    expect(lines.slice(1).every((line) => line.startsWith('       | '))).toBe(true);
+    expect(lines.map((line) => line.slice(9)).join('')).toBe(`\t\t\t\t- ${claim}${'书'.repeat(40)}`);
+    expect(Math.max(...lines.map((line) => columnsOf(line.replaceAll('\t', ' '.repeat(8)))))).toBeLessThan(60);
+  });
+
+  it('makes room for a number of any length, the same in all the passages', () => {
+    expect(linesOfCodeFor([{ line: 9, text: 'a' }, { line: 1234567, text: 'b' }], 80)).toEqual(['        9 | a', '  1234567 | b']);
+  });
+});

@@ -13,6 +13,11 @@ export function visible(text: string): string {
   return text.replace(notSeen, (character) => `{${codeOf(character)}}`);
 }
 
+/** A line of code as it is shown: the same, but for its tabs, which stay. */
+export function visibleCode(line: string): string {
+  return line.split('\t').map(visible).join('\t');
+}
+
 /** JSON with the same data, where the characters that visible() marks are escaped. The line feeds are those between its fields. */
 export function jsonOf(value: unknown, filter?: (key: string, value: unknown) => unknown): string {
   return JSON.stringify(value, filter, 2).replace(notSeen, (character) =>
