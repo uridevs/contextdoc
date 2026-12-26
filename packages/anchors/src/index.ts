@@ -1,0 +1,106 @@
+import { basename, extname } from 'node:path';
+import type { AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '@contextdoc/core';
+import { readSource } from './files.js';
+import type { Language, NameSearch, Reading } from './reader.js';
+import { typescript } from './typescript/index.js';
+import { lostText, piecesOf, valueOfDeclarations, valueOfFile } from './value.js';
+
+const languages: readonly Language[] = [typescript];
+const names = languages.flatMap((language) => language.names);
+/** What files can be read, for a message: "TypeScript, TSX or JavaScript". */
+export const readableFiles = `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`;
+
+type Problem = { ok: false; problem: string };
+
+/** Finds and gives a value to symbols, whole files and tests, in the files of a repository, given by its root folder. */
+export function createAnchoring(repository: string): Anchoring {
+  return {
+    resolve: ({ path, symbol }, rules) =>
+      ask(repository, path, rules, `${symbol} in ${path}`, (reading, language): AnchorResolution => {
+        const search = reading.find(symbol);
+        if (!search.found) return notFound(search, path, symbol, language);
+        const { declarations } = search;
+        return { ok: true, fingerprint: valueOfDeclarations(language.rules, reading, declarations), pieces: piecesOf(declarations) };
+      }),
+
+    resolveSignature: ({ path, symbol }, rules) =>
+      ask(repository, path, rules, `${symbol} in ${path}`, (reading, language): SignatureResolution => {
+        const search = reading.find(symbol);
+        if (!search.found) return notFound(search, path, symbol, language);
+        const { declarations } = search;
+        const { leftOut, returnsNotWritten } = search.inside();
+        return {
+          ok: true,
+          fingerprint: valueOfDeclarations(language.rules, reading, declarations, { leftOut }),
+          pieces: piecesOf(declarations),
+          leavesOut: leftOut.length > 0,
+          returnsNotWritten,
+        };
+      }),
+
+    resolveFile: (path, rules) =>
+      ask(repository, path, rules, path, (reading, language): FileResolution => ({ ok: true, fingerprint: valueOfFile(language.rules, reading) })),
+
+    resolveTest: ({ path, title }, rules) =>
+      ask(repository, path, rules, `"${title}" in ${path}`, (reading, language): TestResolution => {
+        const test = reading.findTest(title);
+        if (test === undefined) {
+          return problem(`${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
+        }
+        const { lines, leftOut, marks, stoppedBy } = test;
+        return {
+          ok: true,
+          fingerprint: valueOfFile(language.rules, reading, { leftOut, marks }),
+          pieces: lines.map((line) => ({ kind: 'test', line })),
+          ...(stoppedBy === undefined ? {} : { stoppedBy }),
+        };
+      }),
+  };
+}
+
+/** What is found in a file, or why it cannot be read. What is asked for is named as the message has to say it. */
+async function ask<T>(
+  repository: string,
+  path: string,
+  rules: string | undefined,
+  asked: string,
+  answer: (reading: Reading, language: Language) => T,
+): Promise<T | Problem> {
+  // Before looking for the file: only the version that has those rules knows what the target may be.
+  if (rules !== undefined && !languages.some((language) => language.rules === rules)) {
+    const which = rules === '' ? 'it does not say with which rules it was made' : `it was made with rules (${rules}) that this version does not have`;
+    return problem(`cannot be compared with how it was linked: ${which}. ContextDoc may have to be updated`);
+  }
+
+  const source = await readSource(repository, path);
+  if (source === 'outside') return problem(`${path} leads outside the repository through a symbolic link`);
+  if (source === 'nowhere') return problem(`${path} leads nowhere: a symbolic link on the way is broken or goes round in a loop`);
+  if (source === 'missing') {
+    return problem(`there is no file ${path} in the repository (write its path from the root, with the same capital letters)`);
+  }
+  const language = languages.find(({ extensions }) => extensions.includes(extname(path)));
+  if (language === undefined) return problem(`${path} is not ${readableFiles}`);
+
+  const unreadable = (line: number, words: string): Problem => problem(`${asked} cannot be read: line ${String(line)}: ${words}`);
+  if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
+  const reader = await language.load();
+  try {
+    const reading = reader.read(basename(path), source.text);
+    if ('error' in reading) return unreadable(reading.error.line, reading.error.words);
+    const lost = lostText(source.text, reading);
+    if (lost !== undefined) return unreadable(source.text.slice(0, lost).split('\n').length, 'this version does not know how to read what is written there');
+    return answer(reading, language);
+  } catch (error) {
+    // Wherever the stack ends, nothing is said of the file: part of it was not looked at.
+    if (error instanceof RangeError) return unreadable(1, 'the code of the file is nested too deep');
+    throw error;
+  }
+}
+
+function notFound({ because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Problem {
+  return problem(because === undefined ? `${path} has no ${nameable} named ${symbol}` : `${symbol} in ${path} ${because}`);
+}
+
+function problem(text: string): Problem {
+  return { ok: false, problem: text };
+}

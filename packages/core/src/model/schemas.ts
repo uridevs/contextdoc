@@ -54,6 +54,7 @@ export const actor = z
   .strictObject({
     type: z.enum(['human', 'agent']),
     name: text,
+    // Only in files of earlier versions, which are still read. No command stores one: see authorToStore.
     email: text.exactOptional(),
     model: text.exactOptional(),
   })
@@ -76,7 +77,6 @@ export const anchor = z
     target: repositoryTarget,
     mode: z.enum(anchorModes),
     fingerprint: text,
-    lang: text,
   })
   .refine(({ target, mode }) => mode !== 'file' || !target.includes('#'), {
     error: 'a whole file is a path without #',

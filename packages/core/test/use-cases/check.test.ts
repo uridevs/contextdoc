@@ -24,9 +24,16 @@ let store: Store;
 /** The code: what each target holds now. A target that is not here is not found. */
 let code: Map<string, string>;
 let unreadable: Map<string, Error>;
+/** The rules that this version can make a value with, the newest one first. */
+let rulesKnown: string[];
+
+const notCompared = (rules: string): string => `cannot be compared: this version does not have the rules ${rules}`;
+/** What is found, with its value under the rules that are asked for, or under the newest ones. */
+const found = <T extends object>(text: string, rules = rulesKnown[0] ?? '', more: T): ({ ok: true; fingerprint: string } & T) | { ok: false; problem: string } =>
+  rulesKnown.includes(rules) ? { ok: true, fingerprint: `${rules}:${text}`, ...more } : { ok: false, problem: notCompared(rules) };
 
 const anchoring: Anchoring = {
-  resolve({ path, symbol }) {
+  resolve({ path, symbol }, rules) {
     const target = `${path}#${symbol}`;
     const failure = unreadable.get(target);
     if (failure !== undefined) return Promise.reject(failure);
@@ -34,38 +41,31 @@ const anchoring: Anchoring = {
     return Promise.resolve(
       text === undefined
         ? { ok: false, problem: `${path} has nothing named ${symbol}` }
-        : { ok: true, fingerprint: `v1:${text}`, lang: 'typescript', pieces: [{ kind: 'function', line: 1 }] },
+        : found(text, rules, { pieces: [{ kind: 'function', line: 1 }] }),
     );
   },
-  resolveSignature({ path, symbol }) {
+  resolveSignature({ path, symbol }, rules) {
     const text = code.get(`the signature of ${path}#${symbol}`);
     return Promise.resolve(
       text === undefined
         ? { ok: false, problem: `${path} has nothing named ${symbol}` }
-        : {
-            ok: true,
-            fingerprint: `v1:${text}`,
-            lang: 'typescript',
-            pieces: [{ kind: 'function', line: 1 }],
-            leavesOut: true,
-            returnsNotWritten: [],
-          },
+        : found(text, rules, { pieces: [{ kind: 'function', line: 1 }], leavesOut: true, returnsNotWritten: [] }),
     );
   },
-  resolveFile(path) {
+  resolveFile(path, rules) {
     const text = code.get(path);
     return Promise.resolve(
-      text === undefined ? { ok: false, problem: `there is no file ${path}` } : { ok: true, fingerprint: `v1:${text}`, lang: 'typescript' },
+      text === undefined ? { ok: false, problem: `there is no file ${path}` } : found(text, rules, {}),
     );
   },
-  resolveTest({ path, title }) {
+  resolveTest({ path, title }, rules) {
     const failure = unreadable.get(`${path}#${title}`);
     if (failure !== undefined) return Promise.reject(failure);
     const text = code.get(`${path}#${title}`);
     return Promise.resolve(
       text === undefined
         ? { ok: false, problem: `${path} has no test titled "${title}"` }
-        : { ok: true, fingerprint: `v1:${text}`, pieces: [{ kind: 'test', line: 1 }] },
+        : found(text, rules, { pieces: [{ kind: 'test', line: 1 }] }),
     );
   },
 };
@@ -94,6 +94,7 @@ beforeEach(async () => {
   store = context.store;
   code = new Map([[quantity, '5'], [price, 'sum'], [retry, 'twice'], [bulkTest, '9000'], [euroTest, 'EUR']]);
   unreadable = new Map();
+  rulesKnown = ['v1'];
   await initStore(store, { project: 'sample-app' });
   for (const id of ['order-pricing', 'customer-notice']) {
     await addCapability(store, { id, title: id, summary: 'One thing.', owners: [], paths: [] });
@@ -202,6 +203,12 @@ describe('checkClaims', () => {
     code.delete(retry);
     const readOnly: Store = { ...store, write: () => Promise.reject(new Error('check wrote to the store')) };
     expect((await checkClaims({ store: readOnly, anchoring })).toReview).toHaveLength(2);
+  });
+
+  it('refuses a store with a change record that would be left out, instead of saying that all is well', async () => {
+    const refusal = new CommandError('part of changes/ would be left out');
+    const leavingOut: Store = { ...store, list: (kind) => (kind === 'change' ? Promise.reject(refusal) : store.list(kind)) };
+    await expect(checkClaims({ store: leavingOut, anchoring })).rejects.toBe(refusal);
   });
 
   it('refuses a store with a capability that cannot be read, instead of leaving its claims out', async () => {
@@ -362,6 +369,46 @@ describe('checkClaims with a signature and a whole file', () => {
           problem: 'the test, or something around it in its file, has changed since it was linked, and not the signature of the code',
         },
       ],
+    });
+  });
+});
+
+describe('checkClaims with values made with other rules', () => {
+  const all = 'src/pricing.ts';
+  const signatureOfPrice = `the signature of ${price}`;
+
+  // The rule about tax has the whole piece, a signature, a file and a test: every way to be tied.
+  beforeEach(async () => {
+    code.set(signatureOfPrice, '(lines)').set(quantity, '5').set(all, 'all of it').set(`the signature of ${quantity}`, 'is 5');
+    let next = 0;
+    const context = {
+      store,
+      anchoring,
+      ids: { next: (prefix: 'clm' | 'chg') => encodeId(prefix, [0, 0, 0, 1, (next += 1)]) },
+      clock: { now: () => new Date('2026-12-18T09:30:00Z') },
+    };
+    await linkClaim(context, { claim: ids.tax, targets: [quantity], signature: true, actor: pedro });
+    await linkClaim(context, { claim: ids.tax, targets: [all], tests: [{ target: bulkTest, strength: 'asserts-real' }], actor: pedro });
+  });
+
+  const reviewOfTax = async (): Promise<object | undefined> => {
+    const one = (await checkClaims({ store, anchoring })).toReview.find(({ claim }) => claim === ids.tax);
+    return one && { code: one.code, tests: one.tests };
+  };
+
+  it('compares each one under its own rules, also when there are newer ones', async () => {
+    rulesKnown = ['v2', 'v1'];
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([]);
+    code.set(price, 'another sum');
+    expect(await reviewOfTax()).toEqual({ code: [{ target: price, problem: pieceChanged }], tests: [] });
+  });
+
+  it('never says that it changed, nor that there is nothing to review, when the rules are not known', async () => {
+    rulesKnown = ['v2'];
+    const problem = notCompared('v1');
+    expect(await reviewOfTax()).toEqual({
+      code: [price, quantity, all].map((target) => ({ target, problem })),
+      tests: [{ target: bulkTest, problem }],
     });
   });
 });

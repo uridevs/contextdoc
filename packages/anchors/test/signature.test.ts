@@ -127,7 +127,7 @@ const outsideTyped: Edit[] = [
   ['the value of an enum', 'enum f { A = 1 }', 'enum f { A = 2 }'],
   ['the type that shares its name with a function', 'type f = 1;\nfunction f() {}', 'type f = 2;\nfunction f() {}'],
   ['the namespace that comes with a function', 'function f() {}\nnamespace f { export function a() { b(); } }', 'function f() {}\nnamespace f { export function a() { c(); } }'],
-  // At a line break the language ends the member before, and the grammar goes on with it.
+  // At a line break the language ends the member before.
   ['private, that a line break ends', members('private a() {}'), members('private /*\n*/ a() {}')],
   ['a public field called declare', members('declare private a: 1;'), members('declare /*\n*/ private a: 1;')],
   ['a private getter that takes the method after it', members('private get;', 'm() {}'), members('private get', 'm() {}')],
@@ -206,11 +206,10 @@ describe('a signature says', () => {
     expect(signature.fingerprint === (await wholeOf('code.ts', code, symbol ?? 'f'))).toBe(!leavesOut);
   });
 
-  it('what the name stands for and its language, as for the whole piece', async () => {
+  it('what the name stands for, as for the whole piece', async () => {
     expect(await found('code.tsx', 'type f = 1;\nfunction f(): 1 { return 1; }')).toEqual({
       ok: true,
-      fingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as string,
-      lang: 'tsx',
+      fingerprint: expect.stringMatching(/^ts1:[0-9a-f]{64}$/) as string,
       pieces: [{ kind: 'type', line: 1 }, { kind: 'function', line: 2 }],
       leavesOut: true,
       returnsNotWritten: [],
@@ -219,12 +218,11 @@ describe('a signature says', () => {
 });
 
 describe('a signature is refused', () => {
-  const unreadable = (symbol: string, line: number): string =>
-    `${symbol} in code.tsx cannot be read: line ${String(line)} has a syntax error, or valid code that this version does not know; between tags and in attributes, write & as &amp;`;
+  const unreadable = (symbol: string, line: number): string => `${symbol} in code.tsx cannot be read: line ${String(line)}: Expression expected.`;
 
   it.each([
-    ['an error in the body, which is left out', 'function f() {\n  return <p>R&D</p>; }', 'f', unreadable('f', 2)],
-    ['an error in a member that is left out', members('#a() { return <p>R&D</p>; }', 'm() {}'), 'f', unreadable('f', 2)],
+    ['an error in the body, which is left out', 'function f() {\n  return 1 + ; }', 'f', unreadable('f', 2)],
+    ['an error in a member that is left out', members('#a() { return 1 + ; }', 'm() {}'), 'f', unreadable('f', 2)],
     ['a name that is not there', 'function g() {}', 'f', 'code.tsx has no function, class, method, type or exported constant named f'],
     ['a constant that is not exported', 'const f = 1;', 'f', 'f in code.tsx is a constant that is not exported: only an exported one can be named'],
   ])('for %s', async (_, code, symbol, problem) => {
@@ -236,15 +234,15 @@ describe('a signature is refused', () => {
   });
 });
 
-// Stored fingerprints must not change: a difference here is never fixed by writing the new value (ADR-0019).
+// Stored fingerprints must not change: a difference here is never fixed by writing the new value (ADR-0023).
 describe('the written-down signature', () => {
   it.each<[string, string, string, string]>([
-    ['a function with overloads', 'code.ts', 'function f(a: 1): 1;\nasync function f(a: any = () => 1) { b(); }', 'v1:c80f45fbff9699108a7f6c38d7ad592bfd2248ea76da54e7c083e8380fe3481e'],
-    ['an arrow function in a variable', 'code.js', 'export const f = ((a) => a + 1);', 'v1:b7eeb0398e2e32123da1f57bc2dc7b1897bf52d261c1eef31bf2b35c18e1aa8e'],
-    ['a class', 'code.ts', `@A abstract ${members('static { a(); }', 'private constructor(private a: 1) { b(); }', '@B private c() {}', '@C() d(): 1 { return 1; }', '#e = 1;', 'g = () => 1;', 'h = 1;', 'protected abstract i(): 1;')}`, 'v1:3bf5134d99792e318ab2ffcfe8f32f31bfc350d18c3df2f34ef7dc61fa7f58d7'],
-    ['a class in JavaScript', 'code.js', members('@A #a() {}', '@B b() { c(); }', 'static #d = 1;', 'get e() { return 1; }', 'g = function () {};'), 'v1:fdab616b6cd715218bcddcfafff20c60c6323e5fe4b8c67d8f107a422eadeb39'],
-    ['a line break that counts beside a private member', 'code.ts', members('private get', 'm() {}'), 'v1:c101173b6cb90e2b0698219e8621c286b73247ef0a84f38292ff36b12b2f54ae'],
-    ['a function and a type', 'code.ts', 'type f = 1;\nfunction f() { a(); }', 'v1:494661c09747a7e73eace6de744ca1db16692400b72b0b4afef3d5427f9865d3'],
+    ['a function with overloads', 'code.ts', 'function f(a: 1): 1;\nasync function f(a: any = () => 1) { b(); }', 'ts1:672e109746bfe4b79f798783e0b19e65472c67f79aa46b730c102fc933ec71d4'],
+    ['an arrow function in a variable', 'code.js', 'export const f = ((a) => a + 1);', 'ts1:7874daa947d0f7c663155074d170b8feb8e977e64d51f5b0677fbb296833a8b9'],
+    ['a class', 'code.ts', `@A abstract ${members('static { a(); }', 'private constructor(private a: 1) { b(); }', '@B private c() {}', '@C() d(): 1 { return 1; }', '#e = 1;', 'g = () => 1;', 'h = 1;', 'protected abstract i(): 1;')}`, 'ts1:48ddd6a57b425b52f0d7975de467766b62dc5fc223e4247cad8edcf9e115043c'],
+    ['a class in JavaScript', 'code.js', members('@A #a() {}', '@B b() { c(); }', 'static #d = 1;', 'get e() { return 1; }', 'g = function () {};'), 'ts1:fc7d623fdfff068f306d23f87e81314d9da2448ceb7753ca506cf27247a06d5f'],
+    ['a line break that counts beside a private member', 'code.ts', members('private get', 'm() {}'), 'ts1:a172e9a12bb1b8d2f30eb61af798a2b7424f1c370af5288b0b350354fc0a0d2f'],
+    ['a function and a type', 'code.ts', 'type f = 1;\nfunction f() { a(); }', 'ts1:9791b60d1fbc60cf4985d27861c1cf931156a2f2492039bff09c10868568bd23'],
   ])('of %s', async (_, path, code, fingerprint) => {
     expect(await signatureOf(path, code)).toBe(fingerprint);
   });

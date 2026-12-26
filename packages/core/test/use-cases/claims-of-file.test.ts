@@ -25,7 +25,7 @@ const files: RepositoryFiles = {
   },
 };
 
-const body = (target: string): Anchor => ({ target, mode: 'body', fingerprint: 'v1:1', lang: 'typescript' });
+const body = (target: string): Anchor => ({ target, mode: 'body', fingerprint: 'v1:1' });
 const signature = (target: string): Anchor => ({ ...body(target), mode: 'signature' });
 const wholeFile = (target: string): Anchor => ({ ...body(target), mode: 'file' });
 const test = (target: string): TestRef => ({ target, fingerprint: 'v1:1', strength: 'asserts-real', strengthSource: 'person' });

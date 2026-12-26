@@ -24,8 +24,9 @@ export const SETTINGS_ID = 'contextdoc';
 
 export interface Store {
   /**
-   * The ids of one kind, sorted. Rejects with a CommandError when something there looks like a
-   * capability and cannot be read as one: a store never leaves it out in silence.
+   * The ids of one kind, sorted. Rejects with a CommandError when capabilities or change records
+   * cannot be reached, or when something there looks like one and cannot be read as one: a store
+   * never leaves it out in silence. A store with none yet gives an empty list.
    */
   list(kind: StoreKind): Promise<string[]>;
   /** The text of one document, or undefined when there is none. */

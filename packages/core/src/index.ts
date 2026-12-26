@@ -15,6 +15,7 @@ export type {
 export { testStrengths } from './model/schemas.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
+export { jsonOf, problemsOfNewTexts, visible, whyNotOneLine } from './model/texts.js';
 export type {
   AnchorPiece,
   AnchorResolution,
@@ -42,6 +43,7 @@ export {
 } from './ports/store.js';
 export { renderCapabilityViews, type RenderedView } from './views/render.js';
 export { CommandError } from './use-cases/command-error.js';
+export { holdsEmail } from './use-cases/author.js';
 export { addCapability, assertCapabilityId, initStore, listCapabilities, readCapability, type CapabilitySummary, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type ClaimToReview } from './use-cases/check.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';
