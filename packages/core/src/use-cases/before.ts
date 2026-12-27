@@ -171,8 +171,14 @@ export async function codeOfBefore(past: PastFiles, ties: readonly TieBefore[], 
     byFile.set(path, [...(byFile.get(path) ?? []), { tie, tell: (code) => found.set(one, code) }]);
   }
   // Each file has its part of the time, so that one with a long history does not take that of the others.
-  const its = { ...limit, milliseconds: limit.milliseconds / Math.max(1, byFile.size) };
-  for (const [path, searches] of byFile) await searchIn(past, path, searches, its);
+  const part = limit.milliseconds / Math.max(1, byFile.size);
+  // To start and to stop takes some time too, so with many files the parts add up to more than the whole.
+  const end = past.now() + limit.milliseconds;
+  for (const [path, searches] of byFile) {
+    const left = end - past.now();
+    if (left > 0) await searchIn(past, path, searches, { ...limit, milliseconds: Math.min(part, left) });
+    else for (const { tell } of searches) tell({ found: false, because: [{ is: 'stopped' }] });
+  }
   return ties.map((one) => {
     const code = found.get(one);
     if (code === undefined) throw new Error('the code of a tie was not looked for');

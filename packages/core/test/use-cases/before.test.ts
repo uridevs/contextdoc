@@ -492,12 +492,16 @@ describe('the value of before, when nobody knows it', () => {
 /** Versions of files, the newest first, or the reason why one is not read. */
 type Versions = Readonly<Record<string, readonly (Readonly<Record<string, string>> | Extract<PastVersion, { gap: unknown }>['gap'])[]>>;
 
-function git(files: Versions): PastFiles & { asked: [string, SearchLimit][]; read: number } {
+/** `lasts`: how many milliseconds each file takes, whatever its limit is. */
+function git(files: Versions, lasts = 0): PastFiles & { asked: [string, SearchLimit][]; read: number } {
+  let time = 5_000;
   const its = {
     asked: [] as [string, SearchLimit][],
     read: 0,
+    now: () => time,
     async *versionsOf(path: string, limit: SearchLimit): AsyncGenerator<PastVersion> {
       its.asked.push([path, limit]);
+      time += lasts;
       await Promise.resolve();
       for (const version of files[path] ?? []) {
         its.read += 1;
@@ -556,6 +560,21 @@ describe('the code of before', () => {
     expect(past.read).toBe(3);
   });
 
+  it('is not looked for in any other file once the time of the whole question ended, and says that it stopped', async () => {
+    await link([price, notice, whole]);
+    const files: Versions = { [pricingFile]: [{ priceOrder: 'sum' }], [noticeFile]: [{ sendNotice: 'other' }], [whole]: [{ '': '5' }] };
+
+    const slow = git(files, 600);
+    const limit = { ...searchLimit, milliseconds: 900 };
+    expect((await codeOfBefore(slow, await before(), limit)).map(({ code: its }) => its)).toMatchObject([{ found: true }, { found: false, because: [{ is: 'in-no-version' }] }, { found: false, because: [{ is: 'stopped' }] }]);
+    // Each one has its part, and never more than what is left.
+    expect(slow.asked.map(([path, its]) => [path, its.milliseconds])).toEqual([[pricingFile, 300], [noticeFile, 300]]);
+
+    const last = git(files, 400);
+    await codeOfBefore(last, await before(), limit);
+    expect(last.asked.map(([, its]) => its.milliseconds)).toEqual([300, 300, 100]);
+  });
+
   it('is not looked for when nobody knows its value, and says why', async () => {
     await link([price]);
     const file = await confirm();
@@ -590,6 +609,7 @@ describe('the code of before', () => {
   it('says what git says when it cannot be read, of each tie, and does not stop', async () => {
     await link([price, notice]);
     const failing: PastFiles = {
+      now: () => 0,
       // eslint-disable-next-line @typescript-eslint/require-await, require-yield
       async *versionsOf(path) {
         throw new CommandError(`cannot read ${path}`);
@@ -602,6 +622,7 @@ describe('the code of before', () => {
   it('does not hide a bug', async () => {
     await link([price]);
     const failing: PastFiles = {
+      now: () => 0,
       // eslint-disable-next-line @typescript-eslint/require-await, require-yield
       async *versionsOf() {
         throw new Error('a bug');

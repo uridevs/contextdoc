@@ -48,7 +48,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
     head: () => Promise.resolve(git.head),
     root: () => Promise.resolve(git.root ?? workspace),
     history: () => ({ of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) }),
-    past: { versionsOf: () => { throw new Error('no command looks for the code of before'); } },
+    past: { versionsOf: () => { throw new Error('no command looks for the code of before'); }, now: () => 0 },
   };
   const environment: CliEnvironment = {
     cwd: options.cwd ?? workspace,

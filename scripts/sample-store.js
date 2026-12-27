@@ -152,7 +152,7 @@ export async function writeSampleStore(storeFolder) {
         head: () => Promise.resolve(sampleAppCommit),
         root: () => Promise.resolve(repository),
         history: () => ({ of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) }),
-        past: { versionsOf: () => { throw new Error('no command looks for the code of before'); } },
+        past: { versionsOf: () => { throw new Error('no command looks for the code of before'); }, now: () => 0 },
       },
     });
     if (code !== 0) {

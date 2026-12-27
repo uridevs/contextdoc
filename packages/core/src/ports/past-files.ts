@@ -9,7 +9,7 @@ export interface SearchLimit {
 
 /** Why a version that was looked for can be one that nobody looked at. */
 export type Gap =
-  /** The clone has only the last part of the history. */
+  /** The clone has only the last part of the history, or git goes through it only with what the repository gives in place of the real one. */
   | 'history-not-whole'
   /** Git knows of a version and does not have it in this clone, as in a partial one. It is not brought from anywhere. */
   | 'version-not-here'
@@ -28,4 +28,6 @@ export interface PastFiles {
    * It rejects with a CommandError when git cannot be read, or there is no repository.
    */
   versionsOf(path: string, limit: SearchLimit): AsyncIterable<PastVersion>;
+  /** A clock that only goes forward, in milliseconds, whatever somebody does to that of the computer. */
+  now(): number;
 }

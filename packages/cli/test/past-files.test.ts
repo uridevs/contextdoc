@@ -68,6 +68,20 @@ async function versions(path: string, { limit = searchLimit, cwd = root, env = {
 }
 const path = 'src/code.ts';
 
+let programs = 0;
+/** What makes a command of git do something else: a program that is found first, and runs the real one for the rest. */
+async function withGitThat(command: string, does: (real: string) => string): Promise<Record<string, string>> {
+  programs += 1;
+  const program = join(folder, `bin-${String(programs)}`, 'git');
+  await mkdir(dirname(program));
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  await writeFile(program, `#!/bin/sh\ncase " $* " in *" ${command} "*) ${does(`'${real}' "$@"`)};; esac\nexec '${real}' "$@"\n`);
+  await chmod(program, 0o755);
+  return { PATH: `${dirname(program)}:${process.env['PATH'] ?? ''}` };
+}
+/** Every one that is run to read the versions. */
+const everyCommand = ['rev-parse', 'ls-files', 'rev-list', 'diff-tree', 'cat-file --batch-check', 'cat-file --batch'];
+
 describe('the versions of a file', () => {
   it('go from the newest to the oldest, each content once, and first the one that git add left', async () => {
     await commit(path, 'one', 'two', 'one', 'three');
@@ -274,14 +288,114 @@ describe('git, when it cannot be read', () => {
 describe.skipIf(process.platform === 'win32')('a repository with so many commits that git does not go through all of them in time', () => {
   it('gives the versions that git found until then', async () => {
     await commit(path, 'one', 'two');
-    const program = join(folder, 'bin', 'git');
-    await mkdir(dirname(program));
-    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    await writeFile(program, `#!/bin/sh\ncase " $* " in *" rev-list "*) '${real}' "$@"; exec sleep 20;; esac\nexec '${real}' "$@"\n`);
-    await chmod(program, 0o755);
-
-    const env = { PATH: `${dirname(program)}:${process.env['PATH'] ?? ''}` };
+    const env = await withGitThat('rev-list', (real) => `${real}; exec sleep 20`);
     expect(await versions(path, { env, limit: { ...searchLimit, milliseconds: 2_000 } })).toEqual(['stopped', 'two', 'one']);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('what git gives, when it is cut', () => {
+  // The line above each one, what it has and a line feed.
+  const oneVersion = `${'0'.repeat(40)} blob ${String(codeOf('version one').length)}\n${codeOf('version one')}\n`.length;
+  beforeEach(async () => {
+    await commit(path, 'version one', 'version two', 'version six');
+  });
+
+  // What it had started keeps its output open, so its time ends after it did, with exit code 0.
+  it.each([
+    ['ended well', (real: string): string => `${real} | head -c 20; sleep 6 & exit 0`],
+    ['does not end when it is asked to', (): string => `trap '' TERM; exec sleep 6`],
+  ])('is not taken as whole, and comes in its time, when the time ended and any command %s', async (_, does) => {
+    await Promise.all(
+      everyCommand.map(async (command) => {
+        const env = await withGitThat(command, does);
+        const start = performance.now();
+
+        expect(await versions(path, { env, limit: { ...searchLimit, milliseconds: 1_000 } }), command).toContain('stopped');
+        expect(performance.now() - start, command).toBeLessThan(3_000);
+      }),
+    );
+  });
+
+  it.each(everyCommand)('is not taken as whole when %s fails on something that this clone does not have', async (command) => {
+    git('config', 'extensions.partialClone', 'origin');
+    const env = await withGitThat(command, (real) => `${real} | head -c 20; exit 128`);
+
+    expect(await versions(path, { env })).toContain('version-not-here');
+  });
+
+  it.each([
+    ['in the middle of the second one', oneVersion + 60],
+    ['in the line above the second one', oneVersion + 20],
+    ['just after the first one', oneVersion],
+  ])('gives the versions that came whole, and none that did not, when it is cut %s', async (_, bytes) => {
+    git('config', 'extensions.partialClone', 'origin');
+    const env = await withGitThat('cat-file --batch', (real) => `${real} | head -c ${String(bytes)}; exit 128`);
+
+    expect(await versions(path, { env })).toEqual(['version six', 'version-not-here']);
+  });
+
+  // Why a command failed is asked to git too, in the time that is left.
+  it.each([
+    ['whether the clone is partial', '*" config "*) exec sleep 6;; *"cat-file --batch") exit 128;;'],
+    ['whether it works with what is given in place of the real history', '*"cat-file --batch") [ -n "$GIT_NO_REPLACE_OBJECTS" ] && exit 128; exec sleep 6;;'],
+  ])('says that it stopped when its time ends while it asks %s', async (_, does) => {
+    const env = await withGitThat('--no-literal-pathspecs', () => `case "$*" in ${does} esac`);
+
+    expect(await versions(path, { env, limit: { ...searchLimit, milliseconds: 1_000 } })).toEqual(['stopped']);
+  });
+
+  it('says that a version is not here when it went away since git was asked which there are', async () => {
+    const id = git('rev-parse', `HEAD:${path}`);
+    const env = await withGitThat('cat-file --batch', (real) => `sed 's/^${id}$/${'1'.repeat(40)}/' | ${real}; exit`);
+
+    expect(await versions(path, { env })).toEqual(['version-not-here', 'version two', 'version one']);
+  });
+
+  it('starts nothing when there is no time left', async () => {
+    const ran = join(folder, 'ran');
+    const env = await withGitThat('--no-literal-pathspecs', () => `echo "$*" >> '${ran}'`);
+
+    expect(new Set(await versions(path, { env, limit: { ...searchLimit, milliseconds: 0 } }))).toEqual(new Set(['stopped']));
+    expect(existsSync(ran)).toBe(false);
+  });
+});
+
+describe('a repository where git is told to give one thing in place of another', () => {
+  const blobOf = (commitish: string): string => git('rev-parse', `${commitish}:${path}`);
+
+  it('gives the text that each version really had, and not the one of git replace', async () => {
+    await commit('src/other.ts', 'other');
+    await commit(path, 'one', 'two');
+    git('replace', blobOf('HEAD~1'), git('rev-parse', 'HEAD:src/other.ts'));
+    expect(git('cat-file', 'blob', blobOf('HEAD~1'))).toBe(codeOf('other').trim());
+
+    expect(await versions(path)).toEqual(['two', 'one']);
+  });
+
+  it.each([
+    ['git replace', () => { git('replace', '--graft', 'HEAD'); return Promise.resolve({}); }],
+    ['a file of grafts', async () => { await writeFile(join(root, '.git', 'info', 'grafts'), `${git('rev-parse', 'HEAD')}\n`); return {}; }],
+    ['a file of grafts that the environment says', async () => { await writeFile(join(folder, 'grafts'), `${git('rev-parse', 'HEAD')}\n`); return { GIT_GRAFT_FILE: join(folder, 'grafts') }; }],
+  ])('gives the versions of the real history when %s cuts it', async (_, cut) => {
+    await commit(path, 'one', 'two', 'three');
+    const env = await cut();
+    git('reflog', 'expire', '--expire=now', '--all');
+    expect(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: root, env: environmentWith(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()).toBe('1');
+
+    expect(await versions(path, { env })).toEqual(['three', 'two', 'one']);
+  });
+
+  it.each([
+    ['git replace', () => { git('replace', '--graft', 'HEAD'); return Promise.resolve(); }],
+    ['a file of grafts', () => writeFile(join(root, '.git', 'info', 'grafts'), `${git('rev-parse', 'HEAD')}\n`)],
+  ])('says that the history is not whole when %s cuts it and the rest is not there any more', async (_, cut) => {
+    await commit(path, 'one', 'two', 'three');
+    const before = git('rev-parse', 'HEAD~1');
+    await cut();
+    await rm(join(root, '.git', 'objects', before.slice(0, 2), before.slice(2)));
+    git('reflog', 'expire', '--expire=now', '--all');
+
+    expect(await versions(path)).toEqual(['history-not-whole', 'three']);
   });
 });
 

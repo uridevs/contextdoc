@@ -38,7 +38,7 @@ async function runCheck(repository) {
     },
     clock: { now: notUsed },
     ids: { next: notUsed },
-    git: { config: notUsed, head: notUsed, root: () => Promise.resolve(repository), history: notUsed, past: { versionsOf: notUsed } },
+    git: { config: notUsed, head: notUsed, root: () => Promise.resolve(repository), history: notUsed, past: { versionsOf: notUsed, now: notUsed } },
   });
   const claims = [...printed.matchAll(/^capabilities\/\S+: clm-\w+: (.*)$/gm)].map(([, text = '']) => text);
   // 0 is that there is nothing to review, and 1 that there is. Anything else was not measured.

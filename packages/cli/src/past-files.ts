@@ -23,31 +23,52 @@ interface Output {
  * `problem`: what to say when git cannot be read.
  */
 export function pastFilesIn(cwd: string, env: CliEnvironment['env'], problem: (error: unknown) => Promise<CommandError>): PastFiles {
-  const options = {
-    cwd,
-    encoding: 'buffer',
-    maxBuffer: 2 ** 28,
-    // In a partial clone, git asks the remote for what is missing. Older versions do not know the first of these two, and the second stops them.
-    env: { ...env, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' },
-  } as const;
+  // In a partial clone, git asks the remote for what is missing. Older versions do not know the first of these two, and the second stops them.
+  const asItIsSet = { ...env, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' };
+  // What each id really has, and the parents that each commit really has: a repository can name others, with git replace or in a file of
+  // grafts. Of a file that is there git gives advice before its errors, so this one can be nowhere.
+  const real = { ...asItIsSet, GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null/none' };
 
-  async function git(args: string[], end: number, input = ''): Promise<Output> {
+  /** Runs git until it ends or its time does, and then nothing of it is waited for. With no time left, it is not started. */
+  async function ask(args: string[], end: number, input = '', its: CliEnvironment['env'] = real): Promise<{ text: Buffer; isStopped: boolean; error?: unknown }> {
+    const left = end - performance.now();
+    if (left <= 0) return { text: Buffer.alloc(0), isStopped: true };
     // A setting of the person can have every path read as it is written, or run a program each time that the index is read.
-    const running = run('git', ['--no-literal-pathspecs', '-c', 'core.fsmonitor=false', ...args], { ...options, timeout: Math.max(1, Math.ceil(end - performance.now())) });
+    const running = run('git', ['--no-literal-pathspecs', '-c', 'core.fsmonitor=false', ...args], { cwd, encoding: 'buffer', maxBuffer: 2 ** 28, env: its });
+    const { child } = running;
     // When git ends before it reads all, how it ended says why.
-    running.child.stdin?.on('error', () => undefined).end(input);
+    child.stdin?.on('error', () => undefined).end(input);
+    // It only reads, so it leaves nothing half done. How it ends does not say that it was stopped: it can have ended just before, with more to be read.
+    let isStopped = false as boolean;
+    const timer = setTimeout(() => {
+      isStopped = true;
+      child.kill('SIGKILL');
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, left);
     try {
-      return { text: (await running).stdout };
+      return { text: (await running).stdout, isStopped };
     } catch (error) {
+      // Node also stops it when it gives too much.
       const { killed, stdout } = error as { killed?: boolean; stdout?: Buffer };
-      if (killed !== true && !(await isPartial())) throw await problem(error);
-      return { text: stdout ?? Buffer.alloc(0), gap: killed === true ? 'stopped' : 'version-not-here' };
+      return { text: stdout ?? Buffer.alloc(0), isStopped: isStopped || killed === true, error };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  /** Whether the clone was made without some of the objects, which git would bring later. */
-  function isPartial(): Promise<boolean> {
-    return run('git', ['config', '--local', '--get-regexp', '^(remote\\..*\\.promisor|extensions\\.partialclone)$'], options).then(() => true, () => false);
+  async function git(args: string[], end: number, input = ''): Promise<Output> {
+    const { text, isStopped, error } = await ask(args, end, input);
+    if (isStopped) return { text, gap: 'stopped' };
+    if (error === undefined) return { text };
+    // Whether the clone was made without some of the objects, which git would bring later.
+    const partial = await ask(['config', '--local', '--get-regexp', '^(remote\\..*\\.promisor|extensions\\.partialclone)$'], end);
+    if (partial.error === undefined) return { text, gap: 'version-not-here' };
+    // When it only works with what the repository names in place of the real history, the rest of that one is not there.
+    const replaced = await ask(args, end, input, asItIsSet);
+    if (replaced.error === undefined) return { text, gap: 'history-not-whole' };
+    if (partial.isStopped || replaced.isStopped) return { text, gap: 'stopped' };
+    throw await problem(error);
   }
 
   /** The ids of what the file had, the newest first, each one once. A link and a submodule are not the text of the file. */
@@ -87,22 +108,25 @@ export function pastFilesIn(cwd: string, env: CliEnvironment['env'], problem: (e
     if (here.some(({ size }) => size > biggestVersion)) yield { gap: 'version-too-big' };
 
     for (const some of inParts(here.filter(({ size }) => size <= biggestVersion))) {
-      const { text } = await git(['cat-file', '--batch'], end, linesOf(some.map(({ id }) => id)));
+      const { text, gap } = await git(['cat-file', '--batch'], end, linesOf(some.map(({ id }) => id)));
       let at = 0;
-      for (const { size } of some) {
-        // Each one is that line, what it has, and a line feed.
-        const start = text.indexOf('\n', at) + 1;
-        at = start + size + 1;
-        if (performance.now() >= end || at > text.length) {
-          yield { gap: 'stopped' };
+      for (const { id, size } of some) {
+        // Each one is that line, what it has, and a line feed. Of one that went away since, only a line, which says so.
+        const line = `${id} blob ${String(size)}\n`;
+        const lineEnd = text.indexOf('\n', at) + 1;
+        const isHere = text.toString('latin1', at, lineEnd) === line;
+        const next = isHere ? lineEnd + size + 1 : lineEnd;
+        if (performance.now() >= end || lineEnd === 0 || next > text.length) {
+          yield { gap: performance.now() >= end ? 'stopped' : gap ?? 'version-not-here' };
           return;
         }
-        yield { code: anchoringOf(path, text.subarray(start, start + size)) };
+        yield isHere ? { code: anchoringOf(path, text.subarray(lineEnd, lineEnd + size)) } : { gap: 'version-not-here' };
+        at = next;
       }
     }
   }
 
-  return { versionsOf };
+  return { versionsOf, now: () => performance.now() };
 }
 
 const linesOf = (ids: readonly string[]): string => ids.map((id) => `${id}\n`).join('');
