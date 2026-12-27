@@ -1,0 +1,453 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  CommandError,
+  addCapability,
+  addClaim,
+  askToConfirm,
+  askToUnlink,
+  codeOfBefore,
+  confirmClaim,
+  createMemoryStore,
+  encodeId,
+  initStore,
+  linkClaim,
+  parseDocument,
+  readCapability,
+  readRecorded,
+  searchLimit,
+  serializeDocument,
+  tiesBefore,
+  unlinkClaim,
+  type Anchoring,
+  type ChangeRecord,
+  type Claim,
+  type CodeText,
+  type ConfirmContext,
+  type LinkClaimInput,
+  type PastFiles,
+  type PastVersion,
+  type SearchLimit,
+  type Store,
+  type TestResolution,
+  type TieBefore,
+  type UnlinkInput,
+  type Unresolved,
+} from '../../src/index.js';
+import { peopleRecord } from '../../src/testing/index.js';
+
+// ADR-0025, "The code of before": what the last answer that confirms left, and the code that gives that value.
+
+const agent = { type: 'agent', name: 'Claude Code', model: 'a-model' } as const;
+const [ada, pedro] = ['Ada Example', 'Pedro Example'];
+const [price, notice, whole] = ['src/pricing.ts#priceOrder', 'src/notice.ts#sendNotice', 'src/limits.ts'];
+const [bulkTest, taxTest] = ['test/pricing.test.ts#takes 10 % off', 'test/pricing.test.ts#adds the tax'];
+const [pricing, rule] = ['order-pricing', 'clm-00000002'];
+const reason = 'It has nothing to do with it.';
+
+let store: Store;
+let context: ConfirmContext;
+/** What each target has now. */
+let code: Map<string, string>;
+let now: string;
+let who: string;
+
+/** The code of some targets, as this or an older version of their files has it. */
+function codeWith(has: ReadonlyMap<string, string>): Anchoring & CodeText {
+  const valueOf = (target: string, rules = 'v1'): Promise<Extract<TestResolution, { ok: true }> | Unresolved> => {
+    const found = has.get(target);
+    if (rules !== 'v1') return Promise.resolve({ ok: false, reason: 'cannot-be-compared', problem: 'update it' });
+    if (found === 'broken') return Promise.resolve({ ok: false, reason: 'cannot-be-read', problem: 'a syntax error' });
+    return Promise.resolve(found === undefined ? { ok: false, reason: 'not-there', problem: 'write it well' } : { ok: true, fingerprint: `v1:${found}`, pieces: [] });
+  };
+  const textOf = async (target: string): ReturnType<CodeText['textOf']> => {
+    const found = await valueOf(target);
+    return found.ok ? { ok: true, passages: [{ line: 3, text: `text of ${has.get(target) ?? ''}` }] } : found;
+  };
+  return {
+    resolve: ({ path, symbol }, rules) => valueOf(`${path}#${symbol}`, rules),
+    resolveSignature: async ({ path, symbol }, rules) => {
+      const found = await valueOf(`${path}#${symbol}`, rules);
+      return found.ok ? { ...found, fingerprint: `${found.fingerprint} from outside`, leavesOut: true, returnsNotWritten: [] } : found;
+    },
+    resolveFile: valueOf,
+    resolveTest: ({ path, title }, rules) => valueOf(`${path}#${title}`, rules),
+    textOf: (path, symbol) => textOf(symbol === undefined ? path : `${path}#${symbol}`),
+    textOfTest: (path, title) => textOf(`${path}#${title}`),
+  };
+}
+
+beforeEach(async () => {
+  let next = 0;
+  [now, who] = ['2026-12-26T09:00:00Z', ada];
+  code = new Map([[price, 'sum'], [notice, 'twice'], [whole, '5'], [bulkTest, '9000'], [taxTest, '9360']]);
+  store = createMemoryStore();
+  context = {
+    store,
+    anchoring: codeWith(code),
+    clock: { now: () => new Date(now) },
+    ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, (next += 1)]) },
+    nameInGit: () => Promise.resolve(who),
+  };
+  await initStore(store, { project: 'sample-app' });
+  const people = peopleRecord({ id: 'a1', list: [ada, pedro] });
+  await store.write('change', people.name, people.text);
+  await addCapability(store, { id: pricing, title: 'Order price', summary: 'The price.', owners: [], paths: [] });
+  await addClaim(context, {
+    ...{ capability: pricing, kind: 'rule', audience: 'both', text: 'Five or more copies get 10% off.', alternatives: [], actor: agent },
+    ...{ sources: [{ type: 'ticket', ref: 'SHOP-12' }], atCommit: '0123456789abcdef0123456789abcdef01234567' },
+  });
+});
+
+/** Each step is some minutes after the one before, and gives the file of its record. */
+function later(): void {
+  now = new Date(Date.parse(now) + 600_000).toISOString().replace('.000Z', 'Z');
+}
+async function link(targets: readonly string[], more: Partial<LinkClaimInput> = {}): Promise<string> {
+  later();
+  return (await linkClaim(context, { claim: rule, targets, actor: agent, ...more })).changeFile;
+}
+const linkTest = (target: string): Promise<string> => link([], { tests: [{ target, strength: 'asserts-real' }] });
+async function confirm(name = ada): Promise<string> {
+  later();
+  who = name;
+  return (await confirmClaim(context, await askToConfirm(context, rule))).changeFile;
+}
+async function letGo(change: Partial<UnlinkInput>, name = pedro): Promise<string> {
+  later();
+  who = name;
+  return (await unlinkClaim(context, await askToUnlink(context, { claim: rule, targets: [], tests: [], reason, ...change }))).changeFile;
+}
+const nameOf = (file: string): string => file.slice('changes/'.length);
+const idOf = (file: string): string => nameOf(file).replace(/\.yaml$/, '');
+
+async function claimNow(): Promise<Claim> {
+  const [claim] = (await readCapability(store, pricing)).claims;
+  if (claim === undefined) throw new Error('there is none');
+  return claim;
+}
+async function editClaim(change: (claim: Claim) => Claim): Promise<void> {
+  const capability = await readCapability(store, pricing);
+  await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims: capability.claims.map(change) }));
+}
+async function editRecord(file: string, change: (record: ChangeRecord) => ChangeRecord, to = file): Promise<void> {
+  const read = parseDocument('changeRecord', (await store.read('change', idOf(file))) ?? '');
+  if (!read.ok) throw new Error('the record cannot be read');
+  await store.write('change', idOf(to), serializeDocument('changeRecord', change(read.value)));
+}
+/** What the records say when some of their files are not there. */
+async function before(...deleted: readonly string[]): Promise<TieBefore[]> {
+  const without: Store = { ...store, files: async (kind) => (await store.files(kind)).filter(({ name }) => !deleted.map(nameOf).includes(name)) };
+  return tiesBefore(await claimNow(), await readRecorded(without));
+}
+/** Of each tie, in few words: its target, its value of before or why there is none, and who confirmed it. */
+async function inFewWords(...deleted: readonly string[]): Promise<string[]> {
+  return (await before(...deleted)).map(({ target, tie, confirmed, isTied, letGo: gone }) => {
+    const value = 'fingerprint' in tie ? tie.fingerprint : tie.because;
+    return `${target}: ${value}${confirmed === undefined ? '' : `, ${confirmed.name}`}${gone.length === 0 ? '' : `, let go ${String(gone.length)}`}${isTied ? '' : ', not tied'}`;
+  });
+}
+
+describe('the value of before', () => {
+  it('is the one that the last confirm left, with who did it and when, and not the one of the tie now', async () => {
+    await link([price]);
+    await linkTest(bulkTest);
+    const file = await confirm();
+    await editClaim((claim) => ({ ...claim, anchors: claim.anchors.map((tie) => ({ ...tie, fingerprint: 'v1:by hand' })) }));
+
+    const confirmed = { name: ada, recordedAt: now, file };
+    expect(await before()).toEqual([
+      { target: price, kind: 'code', isTied: true, tie: { target: price, mode: 'body', fingerprint: 'v1:sum' }, confirmed, letGo: [] },
+      { target: bulkTest, kind: 'test', isTied: true, tie: { target: bulkTest, fingerprint: 'v1:9000', strength: 'asserts-real', acceptedIn: (await claimNow()).answeredIn }, confirmed, letGo: [] },
+    ]);
+  });
+
+  it('is the one with which it was first tied when nobody has confirmed', async () => {
+    await link([price, whole]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum`, `${whole}: v1:5`]);
+  });
+
+  it('is the one with which it was first tied when it was tied after the last confirm, and says that nobody confirmed it', async () => {
+    await link([price]);
+    await confirm();
+    await link([notice]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice`]);
+  });
+
+  it('is still the one of the last confirm when the code changed, was let go and was tied again, with who let it go and why', async () => {
+    await link([price]);
+    await confirm();
+    code.set(price, 'other');
+    const file = await letGo({ targets: [price] });
+    const recordedAt = now;
+    await link([price]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}, let go 1`]);
+    expect((await before())[0]?.letGo).toEqual([{ name: pedro, recordedAt, why: reason, file }]);
+  });
+
+  it('is also given of what was let go since and is not tied', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    await confirm();
+    await letGo({ targets: [notice], tests: [bulkTest] });
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice, ${ada}, let go 1, not tied`, `${bulkTest}: v1:9000, ${ada}, let go 1, not tied`]);
+  });
+
+  it('is also given of what was let go when nobody has confirmed, and of what was tied after the confirm', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    expect(await inFewWords()).toEqual([`${price}: v1:sum`, `${notice}: v1:twice, let go 1, not tied`]);
+
+    await confirm();
+    await link([whole]);
+    await letGo({ targets: [whole] });
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${whole}: v1:5, let go 1, not tied`]);
+  });
+
+  it('counts the first of several ties, and each time that it was let go, the last one first', async () => {
+    await link([price]);
+    for (const [index, value] of ['second', 'third'].entries()) {
+      code.set(price, value);
+      await letGo({ targets: [price], reason: `Reason ${String(index)}.` });
+      await link([price]);
+    }
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, let go 2`]);
+    expect((await before())[0]?.letGo.map(({ why }) => why)).toEqual(['Reason 1.', 'Reason 0.']);
+  });
+
+  it('does not take the value of a tie that was let go before the last confirm as the one of a later tie', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    await confirm();
+    code.set(notice, 'later');
+    await link([notice]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:later`]);
+  });
+
+  it('is of a tie of another branch when its clock was before the confirm', async () => {
+    await link([price]);
+    await confirm();
+    const file = await link([notice]);
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'link' ? { ...one, recordedAt: '2026-01-01T00:00:00Z' } : one)) }));
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice`]);
+  });
+
+  it('has the part of the code that counted then, whatever counts now', async () => {
+    await link([price]);
+    await confirm();
+    await letGo({ targets: [price] });
+    await link([price], { signature: true });
+
+    expect((await claimNow()).anchors).toMatchObject([{ mode: 'signature' }]);
+    expect((await before()).map(({ tie }) => tie)).toEqual([{ target: price, mode: 'body', fingerprint: 'v1:sum' }]);
+  });
+
+  it('is of the last confirm that there is, past the answers that only let go', async () => {
+    await link([price, notice, whole]);
+    await confirm(pedro);
+    await letGo({ targets: [notice] }, ada);
+    await letGo({ targets: [whole] }, ada);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${pedro}`, `${whole}: v1:5, ${pedro}, let go 1, not tied`, `${notice}: v1:twice, ${pedro}, let go 1, not tied`]);
+  });
+
+  it('is also of somebody whom nobody ever added to the list', async () => {
+    await link([price]);
+    const file = await confirm();
+    await editRecord(file, (record) => ({ ...record, actor: { type: 'human', name: 'Zoe Example' } }));
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, Zoe Example`]);
+  });
+
+  it('is said once of a target that the claim has twice', async () => {
+    await link([price]);
+    await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...claim.anchors] }));
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum`]);
+  });
+});
+
+describe('the value of before, when nobody knows it', () => {
+  it('is not given when the last answer is not there, also of what a link has', async () => {
+    await link([price]);
+    const file = await confirm();
+    await link([notice]);
+
+    expect(await inFewWords(file)).toEqual([`${price}: record-not-there`, `${notice}: record-not-there`]);
+  });
+
+  it('is not given when the confirm behind an answer is not there, and that answer still says what it let go', async () => {
+    await link([price, notice]);
+    const file = await confirm();
+    await letGo({ targets: [notice] });
+
+    expect(await inFewWords(file)).toEqual([`${price}: record-not-there`, `${notice}: record-not-there, let go 1, not tied`]);
+  });
+
+  it('is given when only a record before the last confirm is not there', async () => {
+    await link([price, notice]);
+    const file = await letGo({ targets: [notice] });
+    await confirm();
+
+    expect(await inFewWords(file)).toEqual([`${price}: v1:sum, ${ada}`]);
+  });
+
+  it('is not given when the answers come one after another in a ring', async () => {
+    await link([price, notice]);
+    const file = await letGo({ targets: [notice] });
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'unlink' ? { ...one, after: record.id } : one)) }));
+
+    expect(await inFewWords()).toEqual([`${price}: records-in-a-ring`, `${notice}: records-in-a-ring, let go 1, not tied`]);
+  });
+
+  it('is not given when the record of the confirm is in two files with a wrong name that do not say the same', async () => {
+    await link([price]);
+    const file = await confirm();
+    const [one, other] = ['-one.yaml', '-other.yaml'].map((end) => file.replace('.yaml', end));
+    if (one === undefined || other === undefined) throw new Error('there are two');
+    await editRecord(file, (record) => record, one);
+    await editRecord(file, (record) => record, other);
+    expect(await inFewWords(file)).toEqual([`${price}: v1:sum, ${ada}`]);
+
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((its) => (its.op === 'confirm' ? { ...its, anchors: its.anchors.map((tie) => ({ ...tie, fingerprint: 'v1:other' })) } : its)) }), other);
+    expect(await inFewWords(file)).toEqual([`${price}: records-differ`]);
+  });
+
+  it('is not given of a tie that no record has', async () => {
+    await link([price]);
+    await confirm();
+    const file = await link([notice]);
+    await letGo({ targets: [price] });
+
+    expect(await inFewWords(file)).toEqual([`${notice}: no-record-of-tie`, `${price}: v1:sum, ${ada}, let go 1, not tied`]);
+  });
+});
+
+/** Versions of files, the newest first, or the reason why one is not read. */
+type Versions = Readonly<Record<string, readonly (Readonly<Record<string, string>> | Extract<PastVersion, { gap: unknown }>['gap'])[]>>;
+
+function git(files: Versions): PastFiles & { asked: [string, SearchLimit][]; read: number } {
+  const its = {
+    asked: [] as [string, SearchLimit][],
+    read: 0,
+    async *versionsOf(path: string, limit: SearchLimit): AsyncGenerator<PastVersion> {
+      its.asked.push([path, limit]);
+      await Promise.resolve();
+      for (const version of files[path] ?? []) {
+        its.read += 1;
+        yield typeof version === 'string' ? { gap: version } : { code: codeWith(new Map(Object.entries(version).map(([name, value]) => [name === '' ? path : `${path}#${name}`, value]))) };
+      }
+    },
+  };
+  return its;
+}
+
+describe('the code of before', () => {
+  const [pricingFile, noticeFile, testFile] = ['src/pricing.ts', 'src/notice.ts', 'test/pricing.test.ts'];
+  const codeIn = async (files: PastFiles): Promise<unknown[]> => (await codeOfBefore(files, await before())).map(({ code: its }) => its);
+
+  it('is the one of the newest version that gives the value of before', async () => {
+    await link([price]);
+    await confirm();
+    const past = git({ [pricingFile]: [{ priceOrder: 'newest' }, {}, { priceOrder: 'broken' }, { priceOrder: 'sum' }, { priceOrder: 'sum' }] });
+
+    expect(await codeIn(past)).toEqual([{ found: true, passages: [{ line: 3, text: 'text of sum' }] }]);
+    expect(past.read).toBe(4);
+  });
+
+  it('is given with what was asked of it', async () => {
+    await link([price]);
+    const asked = await before();
+
+    expect(await codeOfBefore(git({}), asked)).toEqual(asked.map((one) => ({ ...one, code: { found: false, because: [{ is: 'in-no-version' }] } })));
+  });
+
+  it('is compared by what counted then: the signature, the file or the test', async () => {
+    await link([price], { signature: true });
+    await link([whole]);
+    await linkTest(bulkTest);
+    const past = git({
+      [pricingFile]: [{ priceOrder: 'other' }, { priceOrder: 'sum' }],
+      [whole]: [{ '': '6' }, { '': '5' }],
+      [testFile]: [{ 'takes 10 % off': '8000' }, { 'takes 10 % off': '9000' }],
+    });
+
+    expect(await codeIn(past)).toEqual(['sum', '5', '9000'].map((text) => ({ found: true, passages: [{ line: 3, text: `text of ${text}` }] })));
+  });
+
+  it('is looked for once in each file, however many ties are of it, each file with its part of the time', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    await linkTest(taxTest);
+    const past = git({
+      [testFile]: [{ 'takes 10 % off': '9000' }, { 'takes 10 % off': 'older', 'adds the tax': '9360' }, {}],
+      [noticeFile]: [{ sendNotice: 'other' }],
+    });
+
+    expect(await codeIn(past)).toMatchObject([{ found: false }, { found: false }, { found: true }, { found: true }]);
+    const limit = { ...searchLimit, milliseconds: searchLimit.milliseconds / 3 };
+    expect(past.asked).toEqual([pricingFile, noticeFile, testFile].map((path) => [path, limit]));
+    expect(past.read).toBe(3);
+  });
+
+  it('is not looked for when nobody knows its value, and says why', async () => {
+    await link([price]);
+    const file = await confirm();
+    const past = git({ [pricingFile]: [{ priceOrder: 'sum' }] });
+
+    expect((await codeOfBefore(past, await before(file))).map(({ code: its }) => its)).toEqual([{ found: false, because: [{ is: 'record-not-there' }] }]);
+    expect(past.asked).toEqual([]);
+  });
+
+  it('says each thing that was not looked at, once, and does not say then that no version has it', async () => {
+    await link([price]);
+    const past = git({ [pricingFile]: ['history-not-whole', { priceOrder: 'other' }, 'version-not-here', 'version-too-big', 'version-too-big', 'stopped'] });
+
+    expect(await codeIn(past)).toEqual([
+      { found: false, because: [{ is: 'history-not-whole' }, { is: 'version-not-here' }, { is: 'version-too-big' }, { is: 'stopped' }] },
+    ]);
+  });
+
+  it('says that no version has it when what was not looked at is of another file', async () => {
+    await link([price, notice]);
+
+    expect(await codeIn(git({ [noticeFile]: ['stopped'] }))).toEqual([{ found: false, because: [{ is: 'in-no-version' }] }, { found: false, because: [{ is: 'stopped' }] }]);
+  });
+
+  it('says that the value has rules that this version does not have', async () => {
+    await link([price]);
+    const asked = (await before()).map((one) => ({ ...one, tie: { target: price, mode: 'body' as const, fingerprint: 'v9:sum' } }));
+
+    expect((await codeOfBefore(git({ [pricingFile]: [{ priceOrder: 'sum' }] }), asked)).map(({ code: its }) => its)).toEqual([{ found: false, because: [{ is: 'cannot-be-compared' }] }]);
+  });
+
+  it('says what git says when it cannot be read, of each tie, and does not stop', async () => {
+    await link([price, notice]);
+    const failing: PastFiles = {
+      // eslint-disable-next-line @typescript-eslint/require-await, require-yield
+      async *versionsOf(path) {
+        throw new CommandError(`cannot read ${path}`);
+      },
+    };
+
+    expect(await codeIn(failing)).toEqual([pricingFile, noticeFile].map((path) => ({ found: false, because: [{ is: 'git-cannot-be-read', problem: `cannot read ${path}` }] })));
+  });
+
+  it('does not hide a bug', async () => {
+    await link([price]);
+    const failing: PastFiles = {
+      // eslint-disable-next-line @typescript-eslint/require-await, require-yield
+      async *versionsOf() {
+        throw new Error('a bug');
+      },
+    };
+
+    await expect(codeIn(failing)).rejects.toThrow('a bug');
+  });
+});

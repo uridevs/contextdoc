@@ -36,6 +36,7 @@ export { timestampOf, type Clock } from './ports/clock.js';
 export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';
 export { createMemoryStore } from './ports/memory-store.js';
 export type { FileHistory, History, VersionInGit } from './ports/history.js';
+export type { Gap, PastFiles, PastVersion, SearchLimit } from './ports/past-files.js';
 export type { FoundFile, RepositoryFiles } from './ports/repository-files.js';
 export {
   InvalidStoreIdError,
@@ -54,6 +55,7 @@ export { CommandError, StoreToMendError } from './use-cases/command-error.js';
 export { addCapability, assertCapabilityId, initStore, readCapability, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';
+export { codeOfBefore, searchLimit, tiesBefore, type CodeOfBefore, type LetGo, type TieBefore, type TieWithCode, type WhyNoCode, type WhyNoValue } from './use-cases/before.js';
 export { oneInEachLine } from './use-cases/people.js';
 export { askToChangePeople, changePeople, type ChangePeopleQuestion, type PeopleToChange } from './use-cases/change-people.js';
 export { askToStartPeople, startPeople, type StartPeopleQuestion } from './use-cases/start-people.js';

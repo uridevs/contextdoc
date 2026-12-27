@@ -29,7 +29,7 @@ export interface ClaimRecords {
    */
   added: { file: string; change: string; claim: Claim }[];
   /** The ties that each record of link made, in the order of the files. */
-  linked: RecordedTies[];
+  linked: (RecordedTies & { recordedAt: string })[];
   /** In the order of the files. Two of one change only when that record is in several files with wrong names. */
   answers: RecordedAnswer[];
 }
@@ -52,7 +52,7 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
           break;
         }
         case 'link':
-          of(operation.claim).linked.push({ file, anchors: operation.anchors ?? [], tests: operation.tests ?? [] });
+          of(operation.claim).linked.push({ file, recordedAt: operation.recordedAt, anchors: operation.anchors ?? [], tests: operation.tests ?? [] });
           break;
         case 'confirm':
         case 'unlink':
@@ -90,7 +90,7 @@ export function answersBack(claim: Claim, its: ClaimRecords | undefined): Answer
 }
 
 /** The same, past the one that confirmed the claim: every answer that there is on the way back. */
-function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<AnswersBack, 'answers' | 'stops'> {
+export function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<AnswersBack, 'answers' | 'stops'> {
   const answers: RecordedAnswer[][] = [];
   const seen = new Set<string>();
   let group = lastAnswersOf(claim, its);
