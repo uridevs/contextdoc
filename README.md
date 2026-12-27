@@ -33,14 +33,14 @@ pnpm build
 node packages/cli/dist/bin.js init
 ```
 
-Run `init` by itself, as here: it asks a question, and would take what is pasted after it. Then:
+Run `init` by itself, as here: it asks a question, and would take what is pasted after it. Then these, with the id of a claim in place of each `<…>`, and with code and a test of your own in place of those of `src/pricing.ts`. `confirm` asks a question too, so run it by itself:
 
 ```sh
 node packages/cli/dist/bin.js people
 node packages/cli/dist/bin.js capability add order-pricing --title "Order pricing" --summary "How the price of an order is computed." --owner "Ada Example" --path src/pricing.ts
 node packages/cli/dist/bin.js claim add order-pricing --kind rule --audience both --text "Five or more copies of one title get 10% off that title." --source ticket:SHOP-12
 node packages/cli/dist/bin.js show order-pricing
-node packages/cli/dist/bin.js link <claim id that show printed> src/pricing.ts#priceOrder src/pricing.ts#BULK_QUANTITY --test "asserts-real:test/pricing.test.ts#takes 10% off from five copies"
+node packages/cli/dist/bin.js link <claim id that show printed> src/pricing.ts#priceOrder src/pricing.ts#BULK_QUANTITY --test "asserts-real:test/pricing.test.ts#takes 10 % off from five copies of the same title"
 node packages/cli/dist/bin.js link <another claim id> src/pricing.ts#priceOrder --signature
 node packages/cli/dist/bin.js confirm <claim id that show printed>
 node packages/cli/dist/bin.js check
