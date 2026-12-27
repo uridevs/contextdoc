@@ -474,11 +474,13 @@ describe('the question of a change of the list', () => {
 
   const others = 'Who stays out because they are not in all its last records, and this command does not name them:';
   it.each<[string, string[], string[], string]>([
-    ['removing one of them', ['remove', marta], ['Who is taken out:', `  ${marta}`, others, `  ${ada}`, ''], 'Remove 1 person from the list of who can answer? Only y or yes removes them: '],
-    ['adding one of them', ['add', marta], ['Who comes in:', `  ${marta}`, others, `  ${ada}`, ''], 'Add 1 person to the list of who can answer? Only y or yes adds them: '],
+    ['removing one of them', ['remove', marta], ['Who is taken out:', `  ${marta}`, others, `  ${ada}`, ''], 'Remove 1 person from the list of who can answer, and leave 1 other out of it? Only y or yes does both: '],
+    ['adding one of them', ['add', marta], ['Who comes in:', `  ${marta}`, others, `  ${ada}`, ''], 'Add 1 person to the list of who can answer, and leave 1 other out of it? Only y or yes does both: '],
+    ['adding somebody new', ['add', 'Luis Example'], ['Who comes in:', '  Luis Example', others, `  ${ada}`, `  ${marta}`, ''], 'Add 1 person to the list of who can answer, and leave 2 others out of it? Only y or yes does both: '],
     ['adding both', ['add', marta, ada], ['Who comes in:', `  ${ada}`, `  ${marta}`, ''], 'Add 2 people to the list of who can answer? Only y or yes adds them: '],
-    ['adding only themselves', ['add', pedro], ['Named, and already in all its last records:', `  ${pedro}`, others, `  ${ada}`, `  ${marta}`, ''], 'Settle the list of who can answer as it is shown? Only y or yes settles it: '],
-    ['adding themselves and another', ['add', pedro, marta], ['Who comes in:', `  ${marta}`, 'Named, and already in all its last records:', `  ${pedro}`, others, `  ${ada}`, ''], 'Add 1 person to the list of who can answer? Only y or yes adds them: '],
+    ['adding only themselves', ['add', pedro], ['Named, and already in all its last records:', `  ${pedro}`, others, `  ${ada}`, `  ${marta}`, ''], 'Settle the list of who can answer as it is shown, and leave 2 people out of it? Only y or yes does both: '],
+    ['removing both', ['remove', marta, ada], ['Who is taken out:', `  ${ada}`, `  ${marta}`, ''], 'Remove 2 people from the list of who can answer? Only y or yes removes them: '],
+    ['adding themselves and another', ['add', pedro, marta], ['Who comes in:', `  ${marta}`, 'Named, and already in all its last records:', `  ${pedro}`, others, `  ${ada}`, ''], 'Add 1 person to the list of who can answer, and leave 1 other out of it? Only y or yes does both: '],
   ])('names, after a join, who stays out without being named: %s', async (_, args, lines, last) => {
     await joined();
     const question = await asks(...args);
@@ -494,6 +496,7 @@ describe('the question of a change of the list', () => {
     expect(await asks('add', 'marta example')).toContain(`\n${alike}\n  marta example\n  ${marta}\n\n`);
     expect(await asks('add', 'Mar\u200Bta Example')).toContain(`\n${alike}\n  Mar{U+200B}ta Example\n  ${marta}\n\n`);
     expect(await asks('add', 'Ana', 'ana')).toContain(`\n${alike}\n  ana\n  Ana\n\n`);
+    expect(await asks('add', 'marta example', 'PEDRO EXAMPLE')).toContain(`\n${alike}\n  PEDRO EXAMPLE\n  ${pedro}\n${alike}\n  marta example\n  ${marta}\n\n`);
     expect(await asks('add', '\u200B')).toContain('\nLook well at this one, because nothing of it is seen:\n  {U+200B}\n\n');
     expect(await asks('add', '\u200B', '\u00AD')).toContain('\nLook well at these, because nothing of them is seen:\n  {U+00AD}\n  {U+200B}\n\n');
     expect(await asks('add', ada)).not.toContain('Look well');
@@ -534,9 +537,11 @@ describe('what changes while it asks', () => {
 
 /** What people says to whoever is not on the list, with the name as a command has it, or in words when none can. */
 function howToGoOn(name: string, quoted?: string): string {
+  // Without it, a name that starts with a hyphen is read as an option.
+  const add2 = name.startsWith('-') ? 'ctxdoc people add --' : 'ctxdoc people add';
   const [add, set] = quoted === undefined
-    ? ['  2. Add the new one, with ctxdoc people add and the name between quotes, and answer y.\n', '  3. Set the new one again, with git config user.name and the name between quotes.\n']
-    : [`  2. Add the new one, and answer y:\n    ctxdoc people add ${quoted}\n`, `  3. Set the new one again:\n    git config user.name ${quoted}\n`];
+    ? [`  2. Add the new one, with ${add2} and the name between quotes, and answer y.\n`, '  3. Set the new one again, with git config user.name and the name between quotes.\n']
+    : [`  2. Add the new one, and answer y:\n    ${add2} ${quoted}\n`, `  3. Set the new one again:\n    git config user.name ${quoted}\n`];
   return (
     `You are not on it: git config user.name is ${name}.\n` +
     'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:\n' +
@@ -587,6 +592,8 @@ describe('people', () => {
   it.each([
     ["Pedro O'Brien", "'Pedro O'\\''Brien'"],
     ['Pedro $(id) `id` "x" !1', `'Pedro $(id) \`id\` "x" !1'`],
+    ['-rf', "'-rf'"],
+    ['--json', "'--json'"],
   ])('gives the name quoted for a shell, which reads the same: %s', async (name, quoted) => {
     await record({ id: 'a1', list: [ada] });
     git('config', 'user.name', name);
@@ -595,15 +602,39 @@ describe('people', () => {
     if (process.platform !== 'win32') expect(execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' })).toBe(name);
   });
 
+  it.each(['-rf', '--json', '--', '-Pedro Example'])('gives the steps for a name that starts with a hyphen, and they work: %s', async (name) => {
+    await record({ id: 'a1', list: [ada, pedro] });
+    git('config', 'user.name', name);
+    expect((await shown()).stdout).toContain(`\n    ctxdoc people add -- '${name}'\n  3. Set the new one again:\n    git config user.name '${name}'\n`);
+    git('config', 'user.name', pedro);
+    expect((await run(['people', 'add', '--', name])).code).toBe(0);
+    git('config', 'user.name', name);
+    expect(await json()).toMatchObject({ inGit: { name, onTheList: true } });
+  });
+
   it.each([
     ['Pedro\u200B Example', 'Pedro{U+200B} Example'],
-    ['-Pedro Example', '-Pedro Example'],
+    ['-Pedro\u200B Example', '-Pedro{U+200B} Example'],
     ['Pedro \\Example', 'Pedro \\Example'],
   ])('says it in words when a command could not have the name: %j', async (name, seen) => {
     await record({ id: 'a1', list: [ada] });
     git('config', 'user.name', name);
     const { stdout } = await shown();
     expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(seen));
+  });
+
+  it('tells whoever is in only some of the last records who can put them on the list, and not how to go on with another name', async () => {
+    await record({ id: 'a1', list: [ada, pedro] });
+    await record({ id: 'b1', list: [marta, pedro] });
+    git('config', 'user.name', marta);
+    const { stdout } = await shown();
+    expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(
+      `You are not on it: git config user.name is ${marta}, which is in one of its last records and not in all of them.\n` +
+        'To be on it, ask somebody who can answer to add you with ctxdoc people add.\n',
+    );
+    git('config', 'user.name', 'Luis Example');
+    const other = (await shown()).stdout;
+    expect(other.slice(other.indexOf('You are not on it'))).toBe(howToGoOn('Luis Example', "'Luis Example'"));
   });
 
   it('does not say how to go on with another name while something has to be mended', async () => {
@@ -634,6 +665,13 @@ describe('people', () => {
       expect(failed.stdout).toContain(`These are not in all of them:\n  ${ada}\n  ${marta}\n`);
     }
     expect(await json()).toMatchObject({ list: [pedro], notInAll: [ada, marta], lastDiffer: { file: files[0] } });
+  });
+
+  it('names everybody who is not in all the last records, however many they are', async () => {
+    await record({ id: 'a1', list: [ada, 'Luis Example', pedro] });
+    await record({ id: 'b1', list: [marta, 'Nora Example', pedro] });
+    const names = `These are not in all of them:\n  ${ada}\n  Luis Example\n  ${marta}\n  Nora Example\n`;
+    for (const command of ['people', 'check', 'lint']) expect((await run([command], pipe)).stdout).toContain(names);
   });
 
   it('shows what there is while a record cannot be read, and says which one', async () => {

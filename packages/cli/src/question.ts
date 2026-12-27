@@ -14,13 +14,14 @@ export interface QuestionPrinter {
 // Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
 export const confirmPrompt = (claim: string): string => `Confirm ${claim}? Only y or yes confirms it: `;
 export const startPrompt = 'Start the list of who can answer? Only y or yes starts it: ';
-/** It says how many people, because it is what is read, and a name given without quotes is several. */
-export function changePrompt({ change, names, now }: ChangePeopleQuestion): string {
-  if (change === 'remove') return `Remove ${countOfPeople(names)} from the list of who can answer? Only y or yes removes them: `;
+/** It says how many people, also of those who stay out without being named, because it is what is read, and a name given without quotes is several. */
+export function changePrompt({ change, names, now, out }: ChangePeopleQuestion): string {
+  const others = `, and leave ${String(out.length)} ${out.length === 1 ? 'other' : 'others'} out of it? Only y or yes does both: `;
+  if (change === 'remove') return `Remove ${countOfPeople(names)} from the list of who can answer${out.length === 0 ? '? Only y or yes removes them: ' : others}`;
   const comeIn = names.filter((one) => !now.includes(one));
   // While the last records do not say the same, a change that adds nobody can still settle them.
-  if (comeIn.length === 0) return 'Settle the list of who can answer as it is shown? Only y or yes settles it: ';
-  return `Add ${countOfPeople(comeIn)} to the list of who can answer? Only y or yes adds them: `;
+  if (comeIn.length === 0) return `Settle the list of who can answer as it is shown, and leave ${countOfPeople(out)} out of it? Only y or yes does both: `;
+  return `Add ${countOfPeople(comeIn)} to the list of who can answer${out.length === 0 ? '? Only y or yes adds them: ' : others}`;
 }
 
 const countOfPeople = (names: readonly string[]): string => `${String(names.length)} ${names.length === 1 ? 'person' : 'people'}`;
