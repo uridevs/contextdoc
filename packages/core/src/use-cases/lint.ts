@@ -365,7 +365,7 @@ function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecor
 }
 
 /** Change records are kept as <date>-<id>, the layout of docs/architecture.md. */
-export function hasRightName(name: string, record: ChangeRecord): boolean {
+function hasRightName(name: string, record: ChangeRecord): boolean {
   const day = dayOf(record);
   const rest = `-${record.id}${storeLayout.change.extension}`;
   return day === undefined ? name.endsWith(rest) && /^\d{4}-\d\d-\d\d$/.test(name.slice(0, -rest.length)) : name === `${day}${rest}`;

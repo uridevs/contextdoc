@@ -1,9 +1,9 @@
 import type { ChangeRecord } from '../model/schemas.js';
 import { parseDocument } from '../model/serialize.js';
 import type { FileHistory, History } from '../ports/history.js';
-import { sortIds, storeLayout, type Store } from '../ports/store.js';
+import { sortIds, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
-import { hasRightName, isOfNewerVersion, readRecorded } from './lint.js';
+import { isOfNewerVersion, readRecorded } from './lint.js';
 import { comesAfterItself, notWhatItLeft, peopleByChange, whatItSaysOfPeople, type OfPeople } from './people.js';
 
 /**
@@ -206,8 +206,16 @@ function versionOf(file: string, record: ChangeRecord, source: Source): Version 
   return { ...source, ...(people !== undefined && { people }), said: JSON.stringify(record) };
 }
 
-/** Whether a record can be the one of a file. One whose name is not as the tool writes it can hold any. */
+/**
+ * Whether a record can be the one of a file: the one of the same change, whatever day the name has, because a wrong day stops nobody. A
+ * file whose name is not as the tool writes it can hold any.
+ */
 function isOfThisFile(file: string, record: ChangeRecord): boolean {
-  const name = file.slice(storeLayout.change.folder.length + 1);
-  return !/^\d{4}-\d\d-\d\d-chg-[0-9a-z]{8}\.yaml$/.test(name) || hasRightName(name, record);
+  const change = changeInName(file);
+  return change === undefined || change === record.id;
+}
+
+/** The change that the name of a record says, when it is written as the tool writes it: <date>-<id>, the layout of docs/architecture.md. */
+export function changeInName(file: string): string | undefined {
+  return /^changes\/\d{4}-\d\d-\d\d-(chg-[0-9a-z]{8})\.yaml$/.exec(file)?.[1];
 }

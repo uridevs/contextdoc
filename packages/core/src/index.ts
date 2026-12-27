@@ -56,7 +56,7 @@ export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } 
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';
 export { askToStartPeople, startPeople, type StartPeopleQuestion } from './use-cases/start-people.js';
 export type { AnswerContext } from './use-cases/two-steps.js';
-export { waysOut, type WayOut } from './use-cases/way-out.js';
+export { changeInName, waysOut, type WayOut } from './use-cases/way-out.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { lintStore, waysOut, type WayOut } from '@contextdoc/core';
 import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
@@ -197,6 +197,31 @@ describe('the way out in git', () => {
     const given = await ways();
     expect(given).toEqual([{ file: fileOf('a2'), do: 'take-out', ...how }]);
     await works(given);
+  });
+
+  // Its name has a day that is not the one of the record, which lint names and which stops nobody.
+  const otherDay = fileOf('a1').replace('-17-', '-18-');
+  const atOtherDay = (): string => join(root, '.contextdoc', otherDay);
+
+  it('is the commit that has it good under the same name, also when that name has another day', async () => {
+    await mkdir(dirname(atOtherDay()), { recursive: true });
+    await writeFile(atOtherDay(), peopleRecord(first).text);
+    const good = commit();
+    await writeFile(atOtherDay(), '');
+    for (const then of [() => undefined, () => { git('add', '--all'); }, commit]) {
+      then();
+      expect(await ways()).toEqual([{ file: otherDay, do: 'restore', from: 'commit', commit: good }]);
+    }
+  });
+
+  it('is to take it out, when it was given another name and git never had it good under that one', async () => {
+    await made(first);
+    commit();
+    await rename(pathOf('a1'), atOtherDay());
+    await writeFile(atOtherDay(), '');
+    expect(await ways()).toEqual([{ file: otherDay, do: 'take-out', added: false, inCommits: false }]);
+    commit();
+    expect(await ways()).toEqual([{ file: otherDay, do: 'take-out', added: true, inCommits: true }]);
   });
 
   it('is what was added, when only that is good', async () => {

@@ -150,6 +150,17 @@ describe('the way out of a file that stops the commands', () => {
     expect(await ways()).toEqual([fromCommit('a1', 'c2')]);
   });
 
+  it('is a version of the same change, whatever day the name of the file has', async () => {
+    const [good, other] = [textOf(first), `changes/${keyOf('a1').replace('-17-', '-18-')}.yaml`];
+    git.set(other, committed(textOf({ id: 'a9', list: [ada] }), good));
+    for (const spoiled of ['', without(good, ada)]) {
+      await store.write('change', keyOf('a1').replace('-17-', '-18-'), spoiled);
+      expect(await ways()).toEqual([{ file: other, do: 'restore', from: 'commit', commit: 'c2' }]);
+    }
+    git.set(other, { ...none, added: { text: good } });
+    expect(await ways()).toEqual([{ file: other, do: 'restore', from: 'added' }]);
+  });
+
   it('is to get the whole history first, whatever the part that is there has', async () => {
     await now('a1', without(await made(first), ada));
     git.set(fileOf('a1'), { ...committed(textOf(first)), whole: false });
