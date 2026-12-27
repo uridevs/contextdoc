@@ -124,7 +124,8 @@ function firstTied(target: string, kind: KindOfTie, { added, linked }: ClaimReco
   const before = letGoIn(older);
   if (before.length === 0) return first.tie;
   const lastLetGo = Math.max(...before.map(({ at }) => at));
-  const later = made.filter(({ at }) => at >= lastLetGo);
+  // The clocks have only seconds: one made in that same second can be the one that was let go.
+  const later = made.filter(({ at }) => at > lastLetGo);
   // With none after it, the clock of the link that came later was behind.
   const canBe = later.length > 0 ? later : made;
   const others = canBe.filter((one) => !isAmong(before)(one));

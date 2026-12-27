@@ -281,6 +281,29 @@ describe('the value of before', () => {
     expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:later`]);
   });
 
+  it('is not that one either when it was tied and let go in the same second, and the clock of the later link is before', async () => {
+    await link([price]);
+    const first = await link([notice]);
+    await letGo({ targets: [notice] });
+    await clockOfLink(first, now);
+    await confirm();
+    code.set(notice, 'later');
+    await clockOfLink(await link([notice]), '2026-12-26T09:15:00Z');
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: order-not-known`]);
+  });
+
+  it('is the one of a link of the same second in which the tie was let go, when it has another value', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    const letGoAt = now;
+    await confirm();
+    code.set(notice, 'later');
+    await clockOfLink(await link([notice]), letGoAt);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:later`]);
+  });
+
   it('is the one of the later link also when that is the one that was let go, and the link of that one had another', async () => {
     await link([price]);
     const first = await link([notice]);
