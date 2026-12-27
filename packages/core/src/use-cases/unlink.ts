@@ -143,9 +143,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
 
 function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs = [] }: Claim, { targets, tests, reason }: Omit<UnlinkInput, 'claim'>): void {
   if (targets.length + tests.length === 0) throw new CommandError('nothing to let go of was given: name some code or a test that the claim is tied to. Nothing was saved');
-  if (withoutWhatIsNotSeen(reason) === '') throw new CommandError('a reason is needed, to be kept with the answer. Nothing was saved');
-  const wrong = problemsOfNewTexts({ reason });
-  if (wrong.length > 0) throw new CommandError('the reason is not valid. Nothing was saved', wrong);
+  assertReason(reason);
 
   // As they are stored, and not as a link would take them today: an old tie can be let go too.
   const isIn = (ties: readonly { target: string }[], target: string): boolean => ties.some((tie) => tie.target === target);
@@ -162,6 +160,13 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
   // Of one that it has and was given in another way, the problem itself says what to do.
   const whereToLook = given.every((target) => isIn([...anchors, ...testRefs], target)) ? '' : `: ctxdoc show ${capability.id} says what it is tied to`;
   if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved${whereToLook}`, problems);
+}
+
+/** Of every answer that needs one. */
+export function assertReason(reason: string): void {
+  if (withoutWhatIsNotSeen(reason) === '') throw new CommandError('a reason is needed, to be kept with the answer. Nothing was saved');
+  const wrong = problemsOfNewTexts({ reason });
+  if (wrong.length > 0) throw new CommandError('the reason is not valid. Nothing was saved', wrong);
 }
 
 /** The ties to those targets, and the others, each in the order of the claim. */

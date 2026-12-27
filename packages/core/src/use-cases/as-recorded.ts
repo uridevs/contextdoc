@@ -160,6 +160,36 @@ export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyR
   });
 }
 
+/** A tie that a record of a claim has and the claim does not, when nobody can tell whether somebody let go of it. */
+export interface TieNotKnown {
+  target: string;
+  /** The record that has it. */
+  file: string;
+  /** The answer that let go of it and does not lead to the claim as it is: it was left out in a conflict, or saved by half. */
+  letGoIn?: string;
+  /** Where the way back from its last answer stops before one that confirms: what was answered there can have let go of it. */
+  stops?: Pick<NonNullable<AnswersBack['stops']>, 'change' | 'inRing'>;
+}
+
+/** The ties of that kind, which tiesNotThere does not give and check does not name. What an answer on the way back says of a tie is known. */
+export function tiesNotKnown(claim: Claim, its: ClaimRecords | undefined): TieNotKnown[] {
+  if (its === undefined) return [];
+  const { answers } = everyAnswerBack(claim, its);
+  const { confirmed, stops } = answersBack(claim, its);
+  const stopsAt = answers.length === 0 && claim.answeredIn !== undefined ? { change: claim.answeredIn, inRing: false } : stops;
+  const those = [...its.answers.map(({ file, answer: { anchors, tests = [] } }) => ({ file, anchors, tests })), ...tiesBesidesAnswers(its)];
+  return (['anchors', 'tests'] as const).flatMap((kind) => {
+    const recorded = new Map(those.flatMap((one) => one[kind].map(({ target }) => [target, one.file])));
+    return [...recorded].flatMap(([target, file]): TieNotKnown[] => {
+      if (isTo(target, claim[kind]) || lastSaid(target, kind, answers) !== undefined) return [];
+      const letGo = its.answers.filter(({ answer }) => letsGoOf(target, kind, answer)).at(-1);
+      const lost = confirmed ? undefined : stopsAt;
+      if (letGo === undefined && lost === undefined) return [];
+      return [{ target, file, ...(letGo !== undefined && { letGoIn: letGo.file }), ...(lost !== undefined && { stops: { change: lost.change, inRing: lost.inRing } }) }];
+    });
+  });
+}
+
 /** The answers that can have let go of a tie that only a record of link has: also one that was left out in a conflict. */
 function letGoOfALink({ answers }: ClaimRecords): readonly RecordedAnswer[] {
   return answers;
@@ -275,10 +305,19 @@ interface Difference {
  * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives.
  */
 export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = []): string[] {
+  return [...inWords(claim, its, differences(claim, its)), ...whyNotTiedToAll(claim, its, notThere)];
+}
+
+/** The part of it that is about the ties that are not there. */
+export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, notThere: readonly TieNotThere[]): string[] {
+  return inWords(claim, its, notThere.map(isNotThere));
+}
+
+function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[]): string[] {
   const [inDoubt, saysSo] = [claim.status === 'in-doubt' || isLeftInDoubt(its), saysInDoubt(claim, its)];
   // To mend the claim piece by piece would lead out of a doubt that it no longer says, and so would taking out what an answer left.
   const leadsOut = ({ takesOut, notByGit }: Difference): boolean => inDoubt && notByGit !== true && (!saysSo || takesOut === true);
-  return [...differences(claim, its), ...notThere.map(isNotThere)].map((one) => `${one.is}: ${leadsOut(one) ? putBackTheClaim : one.mend}`);
+  return reasons.map((one) => `${one.is}: ${leadsOut(one) ? putBackTheClaim : one.mend}`);
 }
 
 function isNotThere({ target, file, in: where }: TieNotThere): Difference {

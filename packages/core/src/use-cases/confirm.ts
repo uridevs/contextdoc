@@ -117,7 +117,7 @@ function assertInferred(shown: ShownClaim, stored: Claim): void {
   }
 }
 
-async function codeInQuestion(anchoring: CodeText, { target, mode }: Anchor): Promise<CodeInQuestion> {
+export async function codeInQuestion(anchoring: CodeText, { target, mode }: Anchor): Promise<CodeInQuestion> {
   const [path, symbol] = splitTarget(target);
   const text = await (mode === 'file' ? anchoring.textOf(path) : anchoring.textOf(path, symbol));
   // Its value was the same a moment ago, so something is changing it.
@@ -125,7 +125,7 @@ async function codeInQuestion(anchoring: CodeText, { target, mode }: Anchor): Pr
   return { target, mode, passages: text.passages };
 }
 
-async function testInQuestion(anchoring: Anchoring & CodeText, { target, strength, fingerprint }: TestRef): Promise<TestInQuestion> {
+export async function testInQuestion(anchoring: Anchoring & CodeText, { target, strength, fingerprint }: TestRef): Promise<TestInQuestion> {
   const [path, title] = splitTarget(target);
   const its = { target, ...(strength !== undefined && { strength }), fingerprint };
   const notAccepted = (why: string, passages: readonly Passage[] = []): TestInQuestion => ({ ...its, changed: false, passages, whyNotAccepted: why });

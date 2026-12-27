@@ -3,7 +3,7 @@ import { changeId, claimId, isAnswerOp, type Capability, type ChangeRecord, type
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, tiesNotThere, whyNotAsRecorded, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
+import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, tiesNotThere, whyNotAsRecorded, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -234,7 +234,7 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
  * it says, and the one that confirmed it, all that those before it do. The claim is shown as it is, and only check and
  * lint name them, until an answer says that they were lost.
  */
-function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
+export function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
   if (!isAnswered(claim, recorded)) return [];
   const { byClaim, changeFiles, names } = recorded;
   const { confirmed, stops } = answersBack(claim, byClaim.get(claim.id));
@@ -243,6 +243,33 @@ function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
     // One that is good is not in doubt without that record.
     ...(lost.has(claim.provenance.changeId) ? [] : whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: saysInDoubt(claim, byClaim.get(claim.id)) })),
     ...(confirmed && stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) && !lost.has(stops.change) ? [answerIsMissing(stops.change, names)] : []),
+  ];
+}
+
+/** A record about a claim that is not there. */
+export interface LostRecord {
+  change: string;
+  /** Whether it is the one that brought the claim, or an answer. */
+  is: 'add' | 'answer';
+  /** What to do to have it back. */
+  putBack: string;
+}
+
+/**
+ * Every record about a claim that is not there, also those that an earlier answer named: that answer can be lost too. One that
+ * is there and says another thing is not lost. When a record brought the claim, that is the one, whatever change the claim names.
+ */
+export function lostRecordsOf(claim: Claim, { byClaim, changeFiles, names }: Recorded): LostRecord[] {
+  const its = byClaim.get(claim.id);
+  const { answeredIn, provenance: { changeId: brought, recordedAt } } = claim;
+  const { stops } = everyAnswerBack(claim, its);
+  const isLost = (change: string | undefined): change is string => change !== undefined && !changeFiles.has(change);
+  const putBack = (lost: Parameters<typeof howToPutBack>[0]): string => howToPutBack(lost, names).slice(': '.length);
+  const isAddLost = (its?.added ?? []).length === 0 && isLost(brought);
+  const answers = new Set([answeredIn, stops?.change, ...saidToBeLost(claim, its)].filter(isLost).filter((change) => !isAddLost || change !== brought));
+  return [
+    ...(isAddLost ? [{ change: brought, is: 'add' as const, putBack: putBack({ changeId: brought, recordedAt }) }] : []),
+    ...[...answers].map((change) => ({ change, is: 'answer' as const, putBack: putBack({ changeId: change, recordedAt: change === answeredIn ? whenItWasAnswered(claim) : undefined }) })),
   ];
 }
 
