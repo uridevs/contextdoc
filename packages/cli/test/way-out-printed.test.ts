@@ -172,6 +172,20 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(await readFile(path(clone), 'utf8')).toBe(good.text);
   });
 
+  it('says that there is nowhere to bring the rest of the history from, in a clone with a part of it and no remote', async () => {
+    await writeFile(path(), good.text);
+    commit();
+    await writeFile(path(), '');
+    commit();
+    const clone = join(folder, 'the $HOME clone');
+    gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
+    gitAt(clone, 'remote', 'remove', 'origin');
+    const { code, stdout } = await run(['lint'], { cwd: clone, store: storeIn(clone) });
+    expect(code).toBe(1);
+    expect(stdout).toContain(`  ${file}: git has only a part of its history here, and the good version can be in the rest. There is no remote to bring it from, so look for this file in another copy of the repository\n`);
+    expect(commandsIn(stdout)).toEqual([]);
+  });
+
   it('what was added is back, when only that is good', async () => {
     await writeFile(path(), good.text);
     git('add', '--all');

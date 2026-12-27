@@ -170,6 +170,8 @@ interface Repository {
   git: (args: string[], input?: string) => Promise<Buffer>;
   lines: Lines;
   whole: boolean;
+  /** Asked only when it is not whole. */
+  noRemote: boolean;
   hasCommits: boolean;
   /** The path of each file that can hold a change record, of all the commits, and the one of the folder, both from the root. */
   records: () => Promise<{ prefix: string; paths: string[] }>;
@@ -198,6 +200,7 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
     if (its.dotGit === undefined) return undefined;
     throw new CommandError(`cannot read the history of the store: git does not use ${shownPath(await realOf(cwd), its.dotGit)}, and says "${firstLineOf(stderr, cwd)}". Correct that first`);
   }
+  const noRemote = isPart === 'true' && (await lines(['remote'])).length === 0;
   const hasCommits = await lines(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).then(() => true, (error: unknown) => {
     // It ends so, and in silence, when the branch has no commits yet.
     if (exitOf(error).code === 1) return false;
@@ -214,11 +217,11 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
     const paths = (await git(args, `${commits.join('\n')}\n`)).toString('utf8').split('\0');
     return { prefix, paths: [...new Set(paths)].filter((path) => path !== '') };
   }
-  return { git, lines, whole: isPart !== 'true', hasCommits, records: () => (records ??= findRecords()) };
+  return { git, lines, whole: isPart !== 'true', noRemote, hasCommits, records: () => (records ??= findRecords()) };
 }
 
 /** Reads only: none of these commands writes the index, not even to bring it up to date, as git status does. */
-async function historyOf({ git, lines, whole, hasCommits }: Repository, name: string): Promise<FileHistory> {
+async function historyOf({ git, lines, whole, noRemote, hasCommits }: Repository, name: string): Promise<FileHistory> {
   const textOf = async (blob: string): Promise<VersionText> => {
     const bytes = await git(['cat-file', 'blob', blob]);
     return isUtf8(bytes) ? { text: bytes.toString('utf8') } : {};
@@ -267,7 +270,7 @@ async function historyOf({ git, lines, whole, hasCommits }: Repository, name: st
     versions.push({ commit: its, ...text });
   }
   const blob = /^\d+ ([0-9a-f]+) 0\t/.exec(added[0] ?? '')?.[1];
-  return { whole, versions, ...(added.length > 0 && { added: blob === undefined ? {} : (texts.get(blob) ?? (await textOf(blob))) }) };
+  return { whole, ...(noRemote && { noRemote }), versions, ...(added.length > 0 && { added: blob === undefined ? {} : (texts.get(blob) ?? (await textOf(blob))) }) };
 }
 
 /** That a commit left the file so. */

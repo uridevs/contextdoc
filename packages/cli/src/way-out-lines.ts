@@ -37,7 +37,10 @@ function linesOf(way: WayOut, folder: string): Line[] {
   const where = folder === '.' ? '' : `, in ${folder}`;
   switch (way.do) {
     case 'get-history': {
-      const what = 'git has only a part of its history here, and the good version can be in the rest. Get all of it';
+      const isPart = 'git has only a part of its history here, and the good version can be in the rest';
+      // With no remote, git fetch does nothing and says that all went well.
+      if (way.noRemote === true) return [say(`${isPart}. There is no remote to bring it from, so look for this file in another copy of the repository`)];
+      const what = `${isPart}. Get all of it`;
       return at === undefined ? [say(`${what}, with git fetch --unshallow${where}`)] : [say(what), { command: `${at.git} fetch --unshallow` }];
     }
     case 'restore': {

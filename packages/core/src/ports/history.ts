@@ -15,6 +15,8 @@ export interface History {
 export interface FileHistory {
   /** False in a clone that has only the last part of the history: a good version can be in the part that is missing. */
   whole: boolean;
+  /** When it is not whole: the repository has no remote to bring the rest from. */
+  noRemote?: boolean;
   /**
    * Each version that a commit left: first the one of the current commit, and then all of them, the newest first, also of commits that no
    * branch has any more. The last one is the first that git had. One that came back is there each time.

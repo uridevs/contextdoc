@@ -172,6 +172,8 @@ describe('the way out of a file that stops the commands', () => {
     await now('a1', without(await made(first), ada));
     git.set(fileOf('a1'), { ...committed(textOf(first)), whole: false });
     expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'get-history' }]);
+    git.set(fileOf('a1'), { ...committed(textOf(first)), whole: false, noRemote: true });
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'get-history', noRemote: true }]);
   });
 
   it('is to update when it is of a newer version, and git is not asked', async () => {

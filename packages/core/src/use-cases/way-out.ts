@@ -17,8 +17,8 @@ export type WayOut = { file: string } & (
   | { do: 'let-open' }
   /** Nobody knows what git has, until git can be read. */
   | { do: 'mend-git'; why: readonly string[] }
-  /** The clone does not have the whole history, and what is missing can have the good version. */
-  | { do: 'get-history' }
+  /** The clone does not have the whole history, and what is missing can have the good version. With no remote, only another copy has it. */
+  | { do: 'get-history'; noRemote?: true }
   | { do: 'restore'; from: 'commit'; commit: string }
   /** From what was added with git add. */
   | { do: 'restore'; from: 'added' }
@@ -41,6 +41,7 @@ type Version = Source & { file: string; record: ChangeRecord; people?: OfPeople;
 interface InGit {
   why?: readonly string[];
   whole: boolean;
+  noRemote: boolean;
   /** The ones that can be read as this change: the one that was added, the one of the current commit, and the older ones, the newest first. */
   versions: Version[];
   /** The first thing that git had of it, when it is one of those. When it is not, the good one may never have been in git. */
@@ -329,9 +330,9 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
   async function wayTo(file: string, version: Version | undefined): Promise<DistributedOmit<WayOut, 'file'>> {
     if (because.get(file) === 'newer') return { do: 'update' };
     if (because.get(file) === 'not-opened') return { do: 'let-open' };
-    const { why, whole, versions, hasNewer, added, inCommits } = await gitOf(file);
+    const { why, whole, noRemote, versions, hasNewer, added, inCommits } = await gitOf(file);
     if (why !== undefined) return { do: 'mend-git', why };
-    if (!whole) return { do: 'get-history' };
+    if (!whole) return { do: 'get-history', ...(noRemote && { noRemote }) };
     if (version?.from === 'commit') return { do: 'restore', from: 'commit', commit: version.commit };
     if (version?.from === 'added') return { do: 'restore', from: 'added' };
     // That one may be good, and this version cannot tell.
@@ -364,7 +365,7 @@ function isOfTheList(text: string): boolean {
 
 type DistributedOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-const nothing: InGit = { whole: true, versions: [], hasNewer: false, added: false, inCommits: false, inSomeCommit: new Set() };
+const nothing: InGit = { whole: true, noRemote: false, versions: [], hasNewer: false, added: false, inCommits: false, inSomeCommit: new Set() };
 
 /**
  * One version of each record before this one with which its list is what its change left, or undefined when there is none: the first ones
@@ -412,7 +413,7 @@ async function whatGitHas(history: History, file: string): Promise<InGit> {
   } catch (error) {
     return { ...nothing, why: whyNotRead(error) };
   }
-  const { whole, versions, added } = its;
+  const { whole, noRemote = false, versions, added } = its;
   // When a commit has what was added, that commit is named: to put it back from there does the same.
   const sources = new Map<string, Source>(versions.toReversed().flatMap(({ commit, text }) => (text === undefined ? [] : [[text, { from: 'commit', commit }]])));
   const texts = [...(added === undefined ? [] : [added.text]), ...versions.map(({ text }) => text)];
@@ -424,6 +425,7 @@ async function whatGitHas(history: History, file: string): Promise<InGit> {
   const oldest = read.get(texts.at(-1));
   return {
     whole,
+    noRemote,
     versions: [...read.values()],
     ...(oldest !== undefined && { oldest }),
     hasNewer: texts.some((text) => text !== undefined && isOfNewerVersion(text)),
