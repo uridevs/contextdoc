@@ -120,6 +120,10 @@ async function letGo(change: Partial<UnlinkInput>, name = pedro): Promise<string
 const nameOf = (file: string): string => file.slice('changes/'.length);
 const idOf = (file: string): string => nameOf(file).replace(/\.yaml$/, '');
 
+function without<T extends object, K extends keyof T>(all: T, ...names: readonly K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(all).filter(([name]) => !names.some((one) => one === name))) as Omit<T, K>;
+}
+
 async function claimNow(): Promise<Claim> {
   const [claim] = (await readCapability(store, pricing)).claims;
   if (claim === undefined) throw new Error('there is none');
@@ -134,6 +138,11 @@ async function editRecord(file: string, change: (record: ChangeRecord) => Change
   if (!read.ok) throw new Error('the record cannot be read');
   await store.write('change', idOf(to), serializeDocument('changeRecord', change(read.value)));
 }
+const clockOfLink = (file: string, recordedAt: string): Promise<void> =>
+  editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'link' ? { ...one, recordedAt } : one)) }));
+/** As when the code changed after the link and an answer took it as it was: the answers have another value than the link. */
+const valueOfLink = (file: string, fingerprint: string): Promise<void> =>
+  editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'link' ? { ...one, anchors: (one.anchors ?? []).map((tie) => ({ ...tie, fingerprint })) } : one)) }));
 /** What the records say when some of their files are not there. */
 async function before(...deleted: readonly string[]): Promise<TieBefore[]> {
   const without: Store = { ...store, files: async (kind) => (await store.files(kind)).filter(({ name }) => !deleted.map(nameOf).includes(name)) };
@@ -248,6 +257,116 @@ describe('the value of before', () => {
     expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice`]);
   });
 
+  // Two computers whose clocks do not agree, and a tie that was let go before the last confirm.
+  it('is not the one that was let go before the last confirm, when the clock of the later link is before the one of who let it go', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    await confirm();
+    code.set(notice, 'later');
+    await clockOfLink(await link([notice]), '2026-12-26T09:15:00Z');
+    code.set(notice, 'twice');
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:later`]);
+  });
+
+  it('is not that one either when its own clock is after the one of who let it go', async () => {
+    await link([price]);
+    const first = await link([notice]);
+    await letGo({ targets: [notice] });
+    await confirm();
+    await clockOfLink(first, now);
+    code.set(notice, 'later');
+    await link([notice]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:later`]);
+  });
+
+  it('is the one of the later link also when that is the one that was let go, and the link of that one had another', async () => {
+    await link([price]);
+    const first = await link([notice]);
+    await letGo({ targets: [notice] });
+    await valueOfLink(first, 'v1:first');
+    await confirm();
+    const file = await link([notice]);
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice`]);
+
+    await clockOfLink(file, '2026-12-26T09:25:00Z');
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: order-not-known`]);
+  });
+
+  it.each(['twice', 'later'])('is not known when the clock of the first link is after, its value was another than the one let go, and now it is %s', async (value) => {
+    await link([price]);
+    const first = await link([notice]);
+    await letGo({ targets: [notice] });
+    await valueOfLink(first, 'v1:first');
+    await confirm();
+    await clockOfLink(first, now);
+    code.set(notice, value);
+    await link([notice]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: order-not-known`]);
+  });
+
+  it('is the one of the later link of a test too, that was accepted before somebody let go of it', async () => {
+    await linkTest(bulkTest);
+    await link([price]);
+    const file = await letGo({ tests: [bulkTest] });
+    await confirm();
+    const accepted = { target: bulkTest, fingerprint: 'v1:9000', strength: 'asserts-real', acceptedIn: idOf(file).slice('2026-12-26-'.length) } as const;
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'unlink' ? { ...one, from: { tests: [accepted] } } : one)) }));
+    code.set(bulkTest, '8000');
+    await clockOfLink(await linkTest(bulkTest), '2026-12-26T09:25:00Z');
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${bulkTest}: v1:8000`]);
+  });
+
+  it('is not known when each link has a value that was let go, and no clock is after that', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    code.set(notice, 'second');
+    await link([notice]);
+    await letGo({ targets: [notice] });
+    await confirm();
+    code.set(notice, 'twice');
+    await clockOfLink(await link([notice]), '2026-12-26T09:15:00Z');
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: order-not-known`]);
+  });
+
+  it('is the oldest one when two branches tied it and nobody let go of it', async () => {
+    const file = await link([price]);
+    const other = 'chg-000000zz';
+    await editRecord(file, (record) => ({ ...record, id: other }), `changes/2026-12-26-${other}.yaml`);
+    await valueOfLink(file, 'v1:older');
+    await clockOfLink(file, '2026-12-26T09:05:00Z');
+
+    expect(await inFewWords()).toEqual([`${price}: v1:older`]);
+  });
+
+  it('is the one that was let go first since, also when its clock is before the one of who let go of another, and not that of the next', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    await confirm();
+    code.set(notice, 'second');
+    await clockOfLink(await link([notice]), '2026-12-26T09:15:00Z');
+    await letGo({ targets: [notice] });
+    code.set(notice, 'third');
+    await link([notice]);
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:second, let go 1`]);
+  });
+
+  it('is the one that was let go first since, whatever the clocks say', async () => {
+    await link([price]);
+    await confirm();
+    await link([notice]);
+    await letGo({ targets: [notice] });
+    code.set(notice, 'later');
+    await clockOfLink(await link([notice]), '2026-01-01T00:00:00Z');
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice, let go 1`]);
+  });
+
   it('has the part of the code that counted then, whatever counts now', async () => {
     await link([price]);
     await confirm();
@@ -300,6 +419,33 @@ describe('the value of before, when nobody knows it', () => {
     expect(await inFewWords(file)).toEqual([`${price}: record-not-there`, `${notice}: record-not-there, let go 1, not tied`]);
   });
 
+  it.each([
+    ['who confirmed it', (claim: Claim): Claim => ({ ...claim, status: 'in-doubt', provenance: without(claim.provenance, 'confirmedAt') })],
+    ['when somebody confirmed it', (claim: Claim): Claim => ({ ...claim, status: 'in-doubt', provenance: without(claim.provenance, 'confirmedBy') })],
+    ['that it is confirmed', (claim: Claim): Claim => ({ ...claim, provenance: without(claim.provenance, 'confirmedBy', 'confirmedAt') })],
+  ])('is not given when somebody took out by hand which answer was the last one, and the claim still says %s', async (_, change) => {
+    const file = await link([price]);
+    await confirm();
+    await valueOfLink(file, 'v1:first');
+    await editClaim((claim) => change(without(claim, 'answeredIn')));
+
+    expect(await inFewWords()).toEqual([`${price}: answer-not-named`]);
+  });
+
+  it('is not given when what was let go before the last confirm had another value than its link, and no clock is after that', async () => {
+    await link([price]);
+    const first = await link([notice]);
+    await letGo({ targets: [notice] });
+    await valueOfLink(first, 'v1:first');
+    await confirm();
+    code.set(notice, 'later');
+    const file = await link([notice]);
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:later`]);
+
+    await clockOfLink(file, '2026-12-26T09:25:00Z');
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: order-not-known`]);
+  });
+
   it('is given when only a record before the last confirm is not there', async () => {
     await link([price, notice]);
     const file = await letGo({ targets: [notice] });
@@ -326,6 +472,10 @@ describe('the value of before, when nobody knows it', () => {
     expect(await inFewWords(file)).toEqual([`${price}: v1:sum, ${ada}`]);
 
     await editRecord(file, (record) => ({ ...record, delta: record.delta.map((its) => (its.op === 'confirm' ? { ...its, anchors: its.anchors.map((tie) => ({ ...tie, fingerprint: 'v1:other' })) } : its)) }), other);
+    expect(await inFewWords(file)).toEqual([`${price}: records-differ`]);
+
+    // One of them does not have the tie.
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((its) => (its.op === 'confirm' ? { ...its, anchors: [] } : its)) }), other);
     expect(await inFewWords(file)).toEqual([`${price}: records-differ`]);
   });
 

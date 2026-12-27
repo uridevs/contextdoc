@@ -38,6 +38,10 @@ export type WhyNoValue =
   | 'records-in-a-ring'
   /** The record that confirmed the claim is in several files, which do not say the same of it. */
   | 'records-differ'
+  /** The claim says that somebody confirmed it, and not in which record: that was taken out by hand. */
+  | 'answer-not-named'
+  /** It was tied, let go and tied again, and neither the values nor the clocks say which of the links came last. */
+  | 'order-not-known'
   /** No record that can be read made the tie. */
   | 'no-record-of-tie';
 
@@ -50,7 +54,10 @@ export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
   const since = confirmed ? answers.slice(0, -1) : answers;
 
   function whyNobodyKnows(): WhyNoValue | undefined {
-    if (confirmed || claim.answeredIn === undefined) return undefined;
+    if (confirmed) return undefined;
+    // Only an answer leaves any of these.
+    const { status, provenance: { confirmedBy, confirmedAt } } = claim;
+    if (claim.answeredIn === undefined) return status === 'confirmed' || confirmedBy !== undefined || confirmedAt !== undefined ? 'answer-not-named' : undefined;
     if (stops?.inRing === true) return 'records-in-a-ring';
     return stops !== undefined || answers.length === 0 ? 'record-not-there' : undefined;
   }
@@ -59,7 +66,7 @@ export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
     const nobodyKnows = whyNobodyKnows();
     if (nobodyKnows !== undefined) return { tie: { because: nobodyKnows } };
     const said = confirming.map((one) => ({ one, ties: tiesTo(target, one.answer[kind]) }));
-    if (said.every(({ ties }) => ties.length === 0)) return { tie: firstTied(target, kind, its, older) ?? { because: 'no-record-of-tie' } };
+    if (said.every(({ ties }) => ties.length === 0)) return { tie: firstTied(target, kind, its, older, since) };
     const [first] = said;
     const [tie] = first?.ties ?? [];
     const different = new Set(said.flatMap(({ one: { actor, answer }, ties }) => (ties.length === 0 ? [''] : ties.map((its) => JSON.stringify([actor.name, answer.recordedAt, its])))));
@@ -93,16 +100,35 @@ function letGoOf(target: string, kind: KindOfTie, { file, actor, answer }: Recor
 
 /**
  * As a target that the last answer that confirms does not have was first tied. A record of link does not say which answer it comes
- * after, so its clock decides. When several can be the first, the oldest: a value that is too old shows a change that
- * somebody may have seen, and one that is too new would hide one.
+ * after, so what was let go says it as far as it can, and the clocks say the rest. A clock can be wrong, and the value of a tie that was
+ * let go would hide a change: when several can be the one, it says that nobody knows. If nobody ever let go of it, it is the oldest.
  * `older`: the answers before the one that confirms. What was let go in them was another tie.
+ * `since`: the ones after it.
  */
-function firstTied(target: string, kind: KindOfTie, { added, linked }: ClaimRecords, older: readonly RecordedAnswer[]): Anchor | TestRef | undefined {
+function firstTied(target: string, kind: KindOfTie, { added, linked }: ClaimRecords, older: readonly RecordedAnswer[], since: readonly RecordedAnswer[][]): TieBefore['tie'] {
+  const letGoIn = (answers: readonly RecordedAnswer[]): { at: number; tie: Anchor | TestRef }[] =>
+    answers.flatMap(({ answer }) => (answer.op === 'unlink' ? tiesTo(target, answer.from[kind]).map((tie) => ({ at: Date.parse(answer.recordedAt), tie })) : []));
+  // By its value: an answer can change what a test proves, and whether it is accepted.
+  const isAmong = (ties: readonly { tie: Anchor | TestRef }[]) => ({ tie }: { tie: Anchor | TestRef }): boolean => ties.some((one) => one.tie.fingerprint === tie.fingerprint);
+
   const made = [...added.map(({ claim }) => ({ recordedAt: claim.provenance.recordedAt, ties: claim[kind] })), ...linked.map((one) => ({ recordedAt: one.recordedAt, ties: one[kind] }))]
     .flatMap(({ recordedAt, ties }) => tiesTo(target, ties).map((tie) => ({ at: Date.parse(recordedAt), tie })))
     .sort((one, other) => one.at - other.at);
-  const lastLetGo = Math.max(...older.flatMap((one) => letGoOf(target, kind, one).map(({ recordedAt }) => Date.parse(recordedAt))));
-  return (made.find(({ at }) => at >= lastLetGo) ?? made[0])?.tie;
+  const [first, last] = [made[0], made.at(-1)];
+  if (first === undefined || last === undefined) return { because: 'no-record-of-tie' };
+
+  // The first that was let go since is the first that was tied. It has the value that the claim had, so it counts only when a record made it.
+  const firstLetGo = made.find(isAmong(since.map(letGoIn).findLast((ties) => ties.length > 0) ?? []));
+  if (firstLetGo !== undefined) return firstLetGo.tie;
+
+  const before = letGoIn(older);
+  if (before.length === 0) return first.tie;
+  const lastLetGo = Math.max(...before.map(({ at }) => at));
+  const later = made.filter(({ at }) => at >= lastLetGo);
+  // With none after it, the clock of the link that came later was behind.
+  const canBe = later.length > 0 ? later : made;
+  const others = canBe.filter((one) => !isAmong(before)(one));
+  return (others.length > 0 ? others : canBe).every(isAmong([last])) ? last.tie : { because: 'order-not-known' };
 }
 
 /** The code that gives the value of before, or every reason why nobody can say which it was. */
