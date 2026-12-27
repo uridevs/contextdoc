@@ -137,8 +137,30 @@ async function leftOut(other: () => Promise<unknown>): Promise<void> {
   await store.write('capability', pricing, side);
 }
 
+/** The ties of a record of link in the one that brought the claim, and no record of that link. */
+async function asIfAdded(file: string): Promise<string> {
+  const id = nameOf(file).replace('.yaml', '');
+  const change = (await claimNow()).provenance.changeId;
+  const added = (await store.list('change')).find((name) => name.endsWith(change)) ?? '';
+  const [of, to] = await Promise.all([id, added].map(async (name) => {
+    const read = parseDocument('changeRecord', (await store.read('change', name)) ?? '');
+    if (!read.ok) throw new Error(read.problems.join());
+    return read.value;
+  }));
+  if (of === undefined || to === undefined) throw new Error('a record is not there');
+  const anchors = of.delta.flatMap((one) => (one.op === 'link' ? (one.anchors ?? []) : []));
+  await store.write('change', added, serializeDocument('changeRecord', { ...to, delta: to.delta.map((one) => (one.op === 'add' ? { ...one, claim: { ...one.claim, anchors } } : one)) }));
+  await store.write('change', id, serializeDocument('changeRecord', { ...of, status: 'discarded' }));
+  return `changes/${added}.yaml`;
+}
+
 const problems = async (where = store): Promise<string[]> => (await lintStore(where)).map(({ file, problem }) => `${file}: ${problem}`);
-const isNot = (target: string, file: string, its = ''): string => `is not tied to ${target}, and ${file}${its} has that tie: put it back as it is there`;
+const isNot = (target: string, file: string, its = ''): string => `is not tied to ${target}, and ${file}${its} has that tie: put it back as it is there, or let it go with ctxdoc unlink`;
+/** The same when an answer that the claim does not go back to let it go. */
+const wasLetGoIn = (target: string, file: string, other: string): string =>
+  `is not tied to ${target}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: put it back as it is there, or let it go with ctxdoc unlink`;
+/** The same when only a record has a doubt, which putting back the tie alone would hide. */
+const inDoubt = 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was';
 /** Lint and check name it, with the claim, the target and the file, and show and the views have the claim in doubt. */
 async function isNamed(...reasons: readonly string[]): Promise<void> {
   const wrong = reasons.map((reason) => `capabilities/${pricing}.yaml: claim ${rule} ${reason}`);
@@ -263,6 +285,58 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     await isNamed(isNot(notice, file, ', its last answer,'));
   });
 
+  it.each([['link', false], ['claim add', true]])('when it was let go in doubt in a side that was left out, and git took it out of the claim all the same: a tie of %s', async (_, ofAdd) => {
+    let file = await link([price, notice]);
+    if (ofAdd) file = await asIfAdded(file);
+    code.set(notice, 'once');
+    let other = '';
+    await leftOut(async () => { other = await letGo({ targets: [notice] }); });
+    await takeOut(notice);
+    const [is] = wasLetGoIn(notice, file, other).split(': put it back');
+    await isNamed(`${String(is)}: ${inDoubt}`);
+  });
+
+  it.each([['link', false], ['claim add', true]])('when an answer that let it go was left out, and it was taken out later: a tie of %s', async (_, ofAdd) => {
+    let file = await link([price, notice]);
+    if (ofAdd) file = await asIfAdded(file);
+    let other = '';
+    await leftOut(async () => { other = await letGo({ targets: [notice] }); });
+    await nothingIsNamed();
+    await takeOut(notice);
+    await isNamed(wasLetGoIn(notice, file, other));
+  });
+
+  it('when the side that was left out tied it and let it go', async () => {
+    await link([price, whole]);
+    const files: string[] = [];
+    await leftOut(async () => { files.push(await link([notice]), await letGo({ targets: [notice] })); });
+    const [file = '', other = ''] = files;
+    await isNamed(wasLetGoIn(notice, file, other));
+    await letGo({ targets: [whole] });
+    expect((await problems()).join()).toContain(wasLetGoIn(notice, file, other));
+    await letGo({ targets: [notice] });
+    await nothingIsNamed('in-doubt');
+  });
+
+  it('with the last record that has it when an answer does, also when one that was left out let it go', async () => {
+    await link([price, notice]);
+    const file = await confirm();
+    let other = '';
+    await leftOut(async () => { other = await letGo({ targets: [notice] }); });
+    await takeOut(notice);
+    await isNamed(wasLetGoIn(notice, `${file}, its last answer,`, other));
+  });
+
+  it('and says nothing of an answer that let it go while one on the way back is not there', async () => {
+    await link([price, notice, whole]);
+    const first = await letGo({ targets: [whole] });
+    const file = await confirm();
+    await leftOut(() => letGo({ targets: [notice] }));
+    await takeOut(notice);
+    deleted.add(nameOf(first));
+    expect((await problems()).join()).toContain(isNot(notice, file, ', its last answer,'));
+  });
+
   it('with the last record of link that has it, and one line for each tie', async () => {
     await link([price, notice]);
     await takeOut(notice);
@@ -298,7 +372,7 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     const file = await linkTest(taxTest);
     await leftOut(async () => { code.set(price, 'x'); await letGo({ targets: [price] }); code.set(price, 'sum'); });
     await takeOut(taxTest);
-    await isNamed(`is not tied to ${taxTest}, and ${file} has that tie: put the claim back from git as it was. Without that it stays in doubt`);
+    await isNamed(`is not tied to ${taxTest}, and ${file} has that tie: ${inDoubt}`);
   });
 
   it('so it cannot be confirmed, and what is let go of it leaves it in doubt', async () => {
@@ -319,9 +393,31 @@ describe('a tie that is not in the claim is not named', () => {
     await nothingIsNamed('confirmed');
   });
 
-  it('when it was let go in the side that was left out', async () => {
+  it('when it was let go in the side that was kept', async () => {
+    await link([price]);
+    await leftOut(() => link([whole]));
+    await link([whole, notice]);
+    await letGo({ targets: [whole, notice] });
+    await nothingIsNamed();
+  });
+
+  it('when it was let go in the side that was left out, and the claim still has it', async () => {
     await link([price, notice]);
     await leftOut(() => letGo({ targets: [notice] }));
+    await nothingIsNamed();
+  });
+
+  it('when letting go of it was saved by half and then done again', async () => {
+    await link([price, notice]);
+    await leftOut(() => letGo({ targets: [notice] }));
+    await letGo({ targets: [notice] });
+    await nothingIsNamed();
+  });
+
+  it('when it was let go, tied again and then taken out: nobody can tell that from putting it back and undoing that', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    await link([notice]);
     await takeOut(notice);
     await nothingIsNamed();
   });
@@ -373,6 +469,97 @@ describe('a tie that is not in the claim is not named', () => {
     await takeOut(notice);
     spoiled.add(nameOf(other));
     expect((await problems()).join()).toContain(`is not tied to ${notice}`);
+  });
+});
+
+describe('unlink, on a tie that is not there', () => {
+  const operationIn = async (file: string): Promise<unknown> => {
+    const read = parseDocument('changeRecord', (await store.read('change', nameOf(file).replace('.yaml', ''))) ?? '');
+    return read.ok ? read.value.delta[0] : read.problems;
+  };
+
+  it('asks about it as about any other, and says which file has it', async () => {
+    const file = await link([price, notice]);
+    const other = await linkTest(bulkTest);
+    code.set(notice, 'once');
+    await takeOut(notice);
+    await takeOut(bulkTest);
+    expect(await askToUnlink(context, asked({ targets: [price, notice], tests: [bulkTest] }))).toMatchObject({
+      status: 'in-doubt',
+      why: [`In doubt: it ${isNot(notice, file)}`, `In doubt: it ${isNot(bulkTest, other)}`],
+      goes: {
+        code: [{ target: price, is: 'same' }, { target: notice, mode: 'body', is: 'changed', now: 'v1:once', onlyIn: file }],
+        tests: [{ target: bulkTest, strength: 'asserts-real', is: 'same', onlyIn: other }],
+      },
+      stays: { code: [], tests: [] },
+      leaves: { inDoubt: true, noCode: true },
+    });
+    expect((await askToUnlink(context, asked({ targets: [price] }))).goes.code[0]).not.toHaveProperty('onlyIn');
+  });
+
+  it('leaves the claim in doubt, no longer names it, and keeps it in its record as the other has it', async () => {
+    await link([price, notice]);
+    code.set(notice, 'once');
+    await takeOut(notice);
+    const last = await letGo({ targets: [notice] });
+    expect(await operationIn(last)).toMatchObject({ op: 'unlink', status: 'in-doubt', anchors: [{ target: price }], from: { anchors: [{ target: notice, mode: 'body', fingerprint: 'v1:twice' }] } });
+    expect((await claimNow()).status).toBe('in-doubt');
+    await nothingIsNamed('in-doubt');
+  });
+
+  it('does the same in a claim that was confirmed and in one that was in doubt, with a test as it was accepted', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    await confirm();
+    const accepted = (await claimNow()).tests;
+    await takeOut(bulkTest);
+    expect(await operationIn(await letGo({ tests: [bulkTest] }))).toMatchObject({ status: 'in-doubt', from: { tests: accepted } });
+    await nothingIsNamed('in-doubt');
+    await takeOut(notice);
+    const last = await letGo({ targets: [notice] });
+    expect(await operationIn(last)).toMatchObject({ status: 'in-doubt', from: { anchors: [{ target: notice }] } });
+    await nothingIsNamed('in-doubt');
+    // Put back by hand, a record has it: nobody can tell, and the claim is still in doubt.
+    await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, { target: notice, mode: 'body', fingerprint: 'v1:twice' }] }));
+    await nothingIsNamed('in-doubt');
+  });
+
+  it('keeps the one of the file that it names when two records of link have other values', async () => {
+    await link([price]);
+    await leftOut(() => link([notice]));
+    deleted.add(nameOf(`changes/${(await store.list('change')).at(-1) ?? ''}.yaml`));
+    code.set(notice, 'once');
+    let file = '';
+    await leftOut(async () => { file = await link([notice]); });
+    deleted.clear();
+    expect((await askToUnlink(context, asked({ targets: [notice] }))).goes.code).toMatchObject([{ onlyIn: file }]);
+    expect(await operationIn(await letGo({ targets: [notice] }))).toMatchObject({ from: { anchors: [{ fingerprint: 'v1:once' }] } });
+  });
+
+  it('is refused for one that no record has, and for one that is given as the other kind', async () => {
+    const file = await link([price, notice]);
+    const other = await linkTest(bulkTest);
+    await takeOut(notice);
+    await takeOut(bulkTest);
+    const problemsOf = (change: Partial<UnlinkInput>): Promise<unknown> => askToUnlink(context, asked(change)).then(() => [], (error: unknown) => (error instanceof CommandError ? error.problems : error));
+    expect(await problemsOf({ targets: [whole] })).toEqual([`${whole}: the claim is not tied to it`]);
+    expect(await problemsOf({ targets: [bulkTest] })).toEqual([`${bulkTest}: ${other} has that tie of the claim as a test: give it with --test`]);
+    expect(await problemsOf({ tests: [notice] })).toEqual([`${notice}: ${file} has that tie of the claim as code, and not as a test`]);
+  });
+
+  it('ends what is said when the record that let go of a tie is lost for ever', async () => {
+    const file = await link([price, notice]);
+    await confirm();
+    deleted.add(nameOf(await letGo({ targets: [notice] })));
+    expect((await problems()).join()).toContain('If nobody has that record, take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status');
+    await editClaim(({ provenance: { recordedBy, recordedAt, changeId, atCommit }, ...before }) => {
+      const claim: Claim = { ...before, status: 'inferred', provenance: { recordedBy, recordedAt, changeId, atCommit } };
+      delete claim.answeredIn;
+      return claim;
+    });
+    await isNamed(isNot(notice, file));
+    await letGo({ targets: [notice] });
+    await nothingIsNamed('in-doubt');
   });
 });
 

@@ -146,11 +146,15 @@ function whatStillCounts({ goes, stays }: UnlinkQuestion): string[] {
 }
 
 function linesOfCodeTies({ code }: TiesInQuestion): string[] {
-  return code.map(({ target, mode, is }) => `  Code (${modeNames[mode]}, ${nowInWords[is]}): ${target}`);
+  return code.flatMap(({ target, mode, is, onlyIn }) => [`  Code (${modeNames[mode]}, ${nowInWords[is]}): ${target}`, ...notInTheClaim(onlyIn)]);
 }
 
 function linesOfTestTies({ tests }: TiesInQuestion): string[] {
-  return tests.map(({ target, strength, is }) => `  Test (${whatItProves(strength)}, ${nowInWords[is]}): ${target}`);
+  return tests.flatMap(({ target, strength, is, onlyIn }) => [`  Test (${whatItProves(strength)}, ${nowInWords[is]}): ${target}`, ...notInTheClaim(onlyIn)]);
+}
+
+function notInTheClaim(file: string | undefined): string[] {
+  return file === undefined ? [] : [`    It is not in the claim, and ${file} has it.`];
 }
 
 /** What a yes leaves, besides the ties, and what it means. */

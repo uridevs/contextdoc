@@ -139,10 +139,9 @@ async function tie(
  * value that they have: a new one would hide that what it is tied to changed.
  */
 function putBack<T extends Anchor | TestRef>(made: T, notThere: readonly TieNotThere[]): { tie: T; problem?: string } {
-  const its = notThere.find(({ target }) => target === made.target);
+  const its = notThere.find(({ target, kind }) => target === made.target && kind === ('mode' in made ? 'anchors' : 'tests'));
   if (its === undefined) return { tie: made };
-  // Of its own kind, because it has its target.
-  const ties = its.ties as readonly T[];
+  const ties = its.ties.map(({ tie }) => tie as T);
   const refused = (why: string): { tie: T; problem: string } => ({ tie: made, problem: `${made.target}: ${its.file} has that tie of the claim${why}` });
   if ('mode' in made && ties.every((tie) => 'mode' in tie && tie.mode !== made.mode)) {
     return refused(`, and what counts there is ${made.mode === 'body' ? `${linkedTo.signature}: give it with` : `${linkedTo.body}: give it without`} --signature`);

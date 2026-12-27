@@ -110,18 +110,22 @@ function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<Answ
 /** A tie that the records of a claim have and the claim does not. */
 export interface TieNotThere {
   target: string;
+  kind: KindOfTie;
   /** The record that has it: the first answer back from the last one that does or, when none does, the last of link. */
   file: string;
   /** Which one that is. */
   in: 'last-answer' | 'answer' | 'link';
-  /** As it can be put back: as that answer has it or, when none does, as any record of link. */
-  ties: readonly (Anchor | TestRef)[];
+  /** As it can be put back: as that answer has it or, when none does, as any record of link. The one of `file` is the first. */
+  ties: readonly { file: string; tie: Anchor | TestRef }[];
+  /** The last record that let go of it and is not on the way back from the last answer, so it does not count. */
+  letGoIn?: string;
 }
 
 /**
  * The ties that a claim has to have and does not (ADR-0024). Going back from its last answer, the first that has one or let
- * go of it counts. When none does, it has to be there if a record of link, or the one that brought the claim, has it and
- * nobody let go of it. It cannot be told while an answer on that way is not there, or any record cannot be read.
+ * go of it counts. When none does, it has to be there if a record of link, or the one that brought the claim, has it, also
+ * when an answer that is not on that way let go of it: one left out in a conflict, or saved by half. It cannot be told while
+ * an answer on that way is not there, or any record cannot be read.
  */
 export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyRecordIsRead: boolean): TieNotThere[] {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
@@ -129,39 +133,38 @@ export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyR
   const { answers, stops } = everyAnswerBack(claim, its);
   const isWhole = stops === undefined && (claim.answeredIn === undefined || answers.length > 0);
   const others = tiesBesidesAnswers(its);
+  // While one on the way is not there, nobody knows which are behind it.
+  const offTheWay = isWhole ? its.answers.filter((one) => !answers.flat().includes(one)) : [];
   return (['anchors', 'tests'] as const).flatMap((kind) => {
     const recorded = [...answers.flat().map(({ answer }) => answer), ...others].flatMap((one) => (one[kind] ?? []).map(({ target }) => target));
     return [...new Set(recorded)].flatMap((target): TieNotThere[] => {
       if (isTo(target, claim[kind])) return [];
       const said = lastSaid(target, kind, answers);
       if (said === 'let-go') return [];
-      if (said !== undefined) return [{ target, file: said.file, in: said.isLast ? 'last-answer' : 'answer', ties: said.ties }];
-      const linked = others.flatMap((one) => one[kind].filter((tie) => tie.target === target).map((tie) => ({ file: one.file, tie })));
-      const last = linked.at(-1);
-      if (last === undefined || !isWhole || !everyRecordIsRead || letGoOfALink(its).some(({ answer }) => letsGoOf(target, kind, answer))) return [];
-      return [{ target, file: last.file, in: 'link', ties: linked.map(({ tie }) => tie) }];
+      const letGoIn = offTheWay.filter(({ answer }) => letsGoOf(target, kind, answer)).at(-1)?.file;
+      const its = { target, kind, ...(letGoIn !== undefined && { letGoIn }) };
+      if (said !== undefined) return [{ ...its, file: said.file, in: said.isLast ? 'last-answer' : 'answer', ties: said.ties }];
+      const linked = others.flatMap((one) => one[kind].filter((tie) => tie.target === target).map((tie) => ({ file: one.file, tie }))).reverse();
+      const [last] = linked;
+      if (last === undefined || !isWhole || !everyRecordIsRead) return [];
+      return [{ ...its, file: last.file, in: 'link', ties: linked }];
     });
   });
 }
 
-/** The answers that can have let go of a tie that only a record of link has: also one that was left out in a conflict. */
-function letGoOfALink({ answers }: ClaimRecords): readonly RecordedAnswer[] {
-  return answers;
-}
-
-type KindOfTie = 'anchors' | 'tests';
+export type KindOfTie = 'anchors' | 'tests';
 
 function letsGoOf(target: string, kind: KindOfTie, answer: RecordedAnswer['answer']): boolean {
   return answer.op === 'unlink' && isTo(target, answer.from[kind]);
 }
 
 /** What the first of the answers that speaks of a tie says of it. Of an answer that is there several times, nobody knows which one is good. */
-function lastSaid(target: string, kind: KindOfTie, answers: AnswersBack['answers']): 'let-go' | { file: string; isLast: boolean; ties: (Anchor | TestRef)[] } | undefined {
+function lastSaid(target: string, kind: KindOfTie, answers: AnswersBack['answers']): 'let-go' | { file: string; isLast: boolean; ties: TieNotThere['ties'] } | undefined {
   for (const [index, group] of answers.entries()) {
     if (group.some(({ answer }) => letsGoOf(target, kind, answer))) return 'let-go';
     const [first] = group;
     if (first === undefined || !group.every(({ answer }) => isTo(target, answer[kind]))) continue;
-    return { file: first.file, isLast: index === 0, ties: group.flatMap(({ answer }) => (answer[kind] ?? []).filter((tie) => tie.target === target)) };
+    return { file: first.file, isLast: index === 0, ties: group.flatMap(({ file, answer }) => (answer[kind] ?? []).filter((tie) => tie.target === target).map((tie) => ({ file, tie }))) };
   }
   return undefined;
 }
@@ -241,6 +244,8 @@ interface Difference {
   mend: string;
   /** When what to do takes something out of the claim. */
   takesOut?: true;
+  /** What to do in its place when it would lead out of a doubt. If not given, to put the claim back from git. */
+  inDoubt?: string;
   /** When putting the claim back from git may not mend it. */
   notByGit?: true;
 }
@@ -257,11 +262,16 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
   const [inDoubt, saysSo] = [claim.status === 'in-doubt' || isLeftInDoubt(its), saysInDoubt(claim, its)];
   // To mend the claim piece by piece would lead out of a doubt that it no longer says, and so would taking out what an answer left.
   const leadsOut = ({ takesOut, notByGit }: Difference): boolean => inDoubt && notByGit !== true && (!saysSo || takesOut === true);
-  return [...differences(claim, its), ...notThere.map(isNotThere)].map((one) => `${one.is}: ${leadsOut(one) ? putBackTheClaim : one.mend}`);
+  return [...differences(claim, its), ...notThere.map(isNotThere)].map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim) : one.mend}`);
 }
 
-function isNotThere({ target, file, in: where }: TieNotThere): Difference {
-  return { is: `is not tied to ${target}, and ${file}${where === 'last-answer' ? ', its last answer,' : ''} has that tie`, mend: 'put it back as it is there' };
+function isNotThere({ target, file, in: where, letGoIn }: TieNotThere): Difference {
+  const doesNotCount = letGoIn === undefined ? '' : `. ${letGoIn} let it go, and is not among the answers that the claim goes back to`;
+  return {
+    is: `is not tied to ${target}, and ${file}${where === 'last-answer' ? ', its last answer,' : ''} has that tie${doesNotCount}`,
+    mend: 'put it back as it is there, or let it go with ctxdoc unlink',
+    inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was',
+  };
 }
 
 function differences(claim: Claim, its: ClaimRecords): Difference[] {
@@ -290,7 +300,7 @@ function tiesOfAnswersBefore(claim: Claim, its: ClaimRecords): RecordedTies[] {
   const before = <T extends Anchor | TestRef>(kind: KindOfTie, ties: readonly T[]): { file: string; ties: T[] }[] =>
     ties.flatMap(({ target }) => {
       const said = lastSaid(target, kind, answers);
-      return said === undefined || said === 'let-go' || said.isLast ? [] : [{ file: said.file, ties: said.ties as T[] }];
+      return said === undefined || said === 'let-go' || said.isLast ? [] : [{ file: said.file, ties: said.ties.map(({ tie }) => tie as T) }];
     });
   return [
     ...before('anchors', claim.anchors).map(({ file, ties }) => ({ file, anchors: ties, tests: [] })),

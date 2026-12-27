@@ -572,21 +572,22 @@ describe('the messages about a claim that was left in doubt', () => {
       expect(await lintNow()).toEqual([`claim ${rule} has another status than changes/${left}.yaml, its last answer: put back "in-doubt"`]);
     });
 
-    it('say to put the claim back when answeredIn is taken out too, and name no more claims than before', async () => {
+    it('say to put the claim back when answeredIn is taken out too, and name the tie that was let go: no answer of the claim says so any more', async () => {
       await writeOver();
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
       const back = 'put the claim back from git as it was. Without that it stays in doubt';
-      // Nothing in the other one tells it from a side of a join that was kept whole.
+      const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was`;
       expect(await lintNow()).toEqual(
         wasConfirmed
           ? [
               `claim ${rule} says who confirmed it or when, and names no answer: ${back}`,
               `claim ${rule} is tied to ${bulkTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
               `claim ${rule} is tied to ${taxTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
+              isLetGo,
             ]
-          : [],
+          : [isLetGo],
       );
-      if (wasConfirmed) expect(await messages()).not.toMatch(leadsOut);
+      expect(await messages()).not.toMatch(leadsOut);
     });
 
     it('say the same of what else was changed by hand, and of a status "confirmed" that names no answer', async () => {
