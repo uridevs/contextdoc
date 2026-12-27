@@ -32,6 +32,7 @@ import {
   showCapability,
   showPeople,
   startPeople,
+  statusInWords,
   testStrengths,
   waysOut,
   whyNotOneLine,
@@ -644,11 +645,11 @@ function withoutEmail(key: string, value: unknown): unknown {
   return key === 'email' ? undefined : value;
 }
 
-/** A claim as show prints it: why it is in doubt or not checked, what else has to be reviewed, and the code and the tests it is tied to. */
+/** A claim as show prints it: whether it is tied to no code, why it is in doubt or not checked, what else has to be reviewed, and the code and the tests it is tied to. */
 function claimLines(claim: ShownClaim): string[] {
-  const { id, status, kind, audience, text, anchors, tests = [] } = claim;
+  const { id, kind, audience, text, anchors, tests = [] } = claim;
   return [
-    `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
+    `- ${id} [${statusInWords(claim)}] ${kind}, ${audience}: ${text}`,
     ...linesOfWhy(claim).map((line) => `  - ${line}`),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
     ...tests.map((test) => {

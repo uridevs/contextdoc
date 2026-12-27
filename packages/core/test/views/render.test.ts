@@ -176,6 +176,18 @@ describe('renderCapabilityViews', () => {
     }
   });
 
+  it('says in both views that a claim is not tied, after its status and without taking its place', () => {
+    const claims: ShownClaim[] = [purpose, { ...ruleBoth, notTied: true }, { ...edge, notTied: true }, decision];
+    for (const view of Object.values(views(capability(claims)))) {
+      expect([...view.text.matchAll(/_\((.*)\)_$/gm)].map(([, said]) => said)).toEqual([
+        'confirmed, clm-00000001',
+        'inferred, not tied, clm-00000002',
+        'in-doubt, not tied, clm-00000005',
+        'confirmed, clm-00000006',
+      ]);
+    }
+  });
+
   it('says why under a claim, in both views, as text and after its alternatives and sources', () => {
     const why = {
       records: ['has another text: put back "*Five*"'],

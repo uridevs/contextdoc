@@ -30,8 +30,15 @@ export type ShownStatus = Claim['status'] | 'not-checked';
 /** A claim as every command shows it: its status is the one that is shown, and not always the one that is stored. */
 export interface ShownClaim extends Omit<Claim, 'status'> {
   status: ShownStatus;
+  /** Only in a claim that has no code and could have some: it informs, and takes no place of its status (ADR-0025). */
+  notTied?: true;
   /** Only when there is something to say. */
   why?: Why;
+}
+
+/** The status as a person reads it, with the mark of a claim that is tied to no code. */
+export function statusInWords({ status, notTied }: ShownClaim): string {
+  return notTied === true ? `${status}, not tied` : status;
 }
 
 /** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
@@ -84,6 +91,8 @@ export async function shownClaims(claims: readonly Claim[], recorded: Recorded, 
     return {
       ...claim,
       status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
+      // What a capability is for is not in one piece of code. A test is not code.
+      ...(claim.anchors.length === 0 && claim.kind !== 'purpose' && { notTied: true as const }),
       ...(records.length + code.length + tests.length > 0 && { why: { records, code, tests } }),
     };
   });

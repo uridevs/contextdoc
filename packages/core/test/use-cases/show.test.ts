@@ -103,7 +103,7 @@ async function shown(id: string, from: Store = store): Promise<{ status: ShownCl
   expect(review && { status: review.status, why: { records: review.records, code: review.code, tests: review.tests } }).toEqual(why && { status, why });
   for (const path of new Set([...claim.anchors, ...(claim.tests ?? [])].map(({ target }) => target.split('#', 1)[0] ?? ''))) {
     const ofFile = (await claimsOfFile({ ...reading, files }, path)).flatMap((one) => one.claims).find((one) => one.id === id);
-    expect({ status: ofFile?.status, why: ofFile?.why }, path).toEqual({ status, why });
+    expect({ status: ofFile?.status, why: ofFile?.why, notTied: ofFile?.notTied }, path).toEqual({ status, why, notTied: claim.notTied });
   }
   const [summary] = await listCapabilities(reading);
   expect(summary?.claims[status]).toBe(claims.filter((one) => one.status === status).length);
@@ -239,6 +239,67 @@ describe('what is shown of a claim', () => {
   it('does not take a bug for code that cannot be read', async () => {
     code.set(price, new TypeError('a bug'));
     await expect(showCapability(context, 'order-pricing')).rejects.toThrow(TypeError);
+  });
+});
+
+describe('the mark of a claim that is tied to no code', () => {
+  /** The claims of the capability that have it, once it is sure that no other value of it is given and that no file stores it. */
+  async function marked(reading: { store: Store; anchoring?: Anchoring } = context): Promise<string[]> {
+    const { claims } = await showCapability(reading, 'order-pricing');
+    for (const claim of claims) expect('notTied' in claim ? claim.notTied : true).toBe(true);
+    for (const kind of ['capability', 'change'] as const) {
+      for (const id of await store.list(kind)) expect(await store.read(kind, id)).not.toContain('notTied');
+    }
+    return claims.filter((claim) => 'notTied' in claim).map(({ id }) => id);
+  }
+
+  it('is on every kind but a purpose, and not on one that is tied to code', async () => {
+    const added = [];
+    for (const kind of ['purpose', 'edge-case', 'decision', 'constraint'] as const) {
+      const { claim } = await addClaim(context, {
+        ...{ capability: 'order-pricing', kind, audience: 'both', text: `One more: ${kind}.`, alternatives: [], actor: ada },
+        ...{ sources: [{ type: 'ticket', ref: 'SHOP-12' }], atCommit: '0123456789abcdef0123456789abcdef01234567' },
+      });
+      added.push(claim.id);
+    }
+    expect(await marked()).toEqual([euros, ...added.slice(1)]);
+    // It does not depend on whether the code can be looked at.
+    expect(await marked({ store })).toEqual([euros, ...added.slice(1)]);
+  });
+
+  it('is on a rule that has only tests, also when it is asked for by the file of the test', async () => {
+    await linkClaim(context, { claim: euros, targets: [], tests: [{ target: bulkTest, strength: 'asserts-real' }], actor: ada });
+    expect(await marked()).toEqual([euros]);
+    const [capability] = await claimsOfFile({ ...context, files }, 'test/pricing.test.ts');
+    // The first one is tied to code in other files, which are not given here.
+    expect(capability?.claims.map(({ id, anchors, notTied }) => ({ id, anchors, notTied }))).toEqual([
+      { id: bulk, anchors: [], notTied: undefined },
+      { id: euros, anchors: [], notTied: true },
+    ]);
+  });
+
+  it('does not take the place of the doubt, and does not come from code that is gone or cannot be read', async () => {
+    await edit('capability', 'order-pricing', 'Prices are in euros.', 'Prices are in dollars.');
+    code.delete(price);
+    code.set(quantity, { ok: false, reason: 'cannot-be-read', problem: 'line 2' });
+    expect(await marked()).toEqual([euros]);
+    const { claims } = await showCapability(context, 'order-pricing');
+    expect(claims.map(({ status }) => status)).toEqual(['not-checked', 'in-doubt', 'in-doubt']);
+  });
+
+  it('changes nothing of check, which does not name it', async () => {
+    expect(await marked()).toEqual([euros]);
+    expect(await checkClaims(context)).toEqual({ checked: 2, toReview: [], problems: [], notRead: [] });
+    await edit('capability', 'order-pricing', 'Prices are in euros.', 'Prices are in dollars.');
+    const { toReview } = await checkClaims(context);
+    expect(toReview.map(({ claim }) => claim)).toEqual([euros]);
+    expect(toReview[0]).not.toHaveProperty('notTied');
+  });
+
+  it('is not on a retired claim', async () => {
+    expect(await marked()).toEqual([euros]);
+    await edit('capability', 'order-pricing', 'text: Prices are in euros.\n    status: inferred', 'text: Prices are in euros.\n    status: retired');
+    expect(await marked()).toEqual([]);
   });
 });
 

@@ -6,7 +6,7 @@ Four principles shape the design:
 
 1. **Record only what the code does not say.** Purpose, rules, edge cases, decisions and constraints. What the code does is derived from the code.
 2. **Capture intent while the change is made.** The agent and the person who make a change know why. A week later nobody does.
-3. **Anchor every claim to code and check it.** A claim whose code changed is marked in doubt by a deterministic check.
+3. **Anchor claims to code and check them.** A claim whose code changed is marked in doubt by a deterministic check. One with no code says so, unless it says what the capability is for.
 4. **Spend human review in proportion to risk.** Agents propose. People confirm, and only what a machine cannot check.
 
 The decisions behind this document are in [`docs/adr/`](adr/README.md).
@@ -156,6 +156,8 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 | `confirmed`, `in-doubt` | `retired` | It no longer applies |
 
 A claim is also shown as `not-checked`, which is never stored, while some of its code cannot be read or compared and nothing puts it in doubt, whatever it was before. Without the repository, that is every claim tied to code.
+
+A claim with no code is also shown as `not tied`, next to its status, unless it is a purpose. A test is not code, so a rule that has only tests is shown so too. The mark is worked out each time and never stored, and it only informs: `check` does not name it and ends the same.
 
 Only a person confirms a claim, with a name that is on the list. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
 

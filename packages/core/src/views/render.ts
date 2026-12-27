@@ -1,7 +1,7 @@
 import type { Claim, SourceRef } from '../model/schemas.js';
 import { visible } from '../model/texts.js';
 import type { ShownCapability } from '../use-cases/show.js';
-import { linesOfWhy, type ShownClaim } from '../use-cases/shown.js';
+import { linesOfWhy, statusInWords, type ShownClaim } from '../use-cases/shown.js';
 
 export interface RenderedView {
   id: string;
@@ -59,7 +59,7 @@ function sourceLine(source: SourceRef): string {
 }
 
 function claimLines(item: ShownClaim, audience: Audience): string[] {
-  const lines = [`- ${oneLine(item.text)} _(${item.status}, ${item.id})_`];
+  const lines = [`- ${oneLine(item.text)} _(${statusInWords(item)}, ${item.id})_`];
   for (const alternative of item.alternatives ?? []) lines.push(`  - Alternative: ${oneLine(alternative)}`);
   if (audience === 'technical') lines.push(...item.sources.map(sourceLine));
   lines.push(...linesOfWhy(item).map((line) => `  - ${oneLine(line)}`));

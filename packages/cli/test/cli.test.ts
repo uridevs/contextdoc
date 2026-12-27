@@ -1091,7 +1091,7 @@ describe('ctxdoc show', () => {
         'Owners: Ada Example, Zoe Example',
         'Paths: src/pricing.ts',
         'Claims:',
-        '- clm-00000002 [inferred] rule, both: Five or more copies of one title get 10% off that title.',
+        '- clm-00000002 [inferred, not tied] rule, both: Five or more copies of one title get 10% off that title.',
         '',
       ].join('\n'),
     );
