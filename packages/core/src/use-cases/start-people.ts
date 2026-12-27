@@ -1,13 +1,12 @@
-import { asOneName, intentOfPeople } from '../model/person-names.js';
+import { asOneName } from '../model/person-names.js';
 import type { ChangeRecord, Claim } from '../model/schemas.js';
-import { serializeDocument } from '../model/serialize.js';
-import { timestampOf } from '../ports/clock.js';
-import { documentPath, sortIds, type Store } from '../ports/store.js';
+import { sortIds, type Store } from '../ports/store.js';
 import { lastAnswersOf } from './as-recorded.js';
 import { nameToAnswer } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
 import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
+import { lastRecordsOf, writePeople, type LastRecords } from './people-record.js';
 import { linesOfWhoAnswers, type People } from './people.js';
 import { questionOf, saveAsShown, type AnswerContext } from './two-steps.js';
 
@@ -23,7 +22,7 @@ export interface StartPeopleQuestion {
   /** Whoever is in one of the last records and will not be on the list. */
   out: readonly string[];
   /** The last records of the list, which the new one comes after. None when the store has no list. */
-  last: readonly { change: string; file: string }[];
+  last: LastRecords;
   /** Whoever gave the last answer of a claim. With no last records, it is a sign that the store had a list and lost it. */
   answered: readonly string[];
 }
@@ -35,15 +34,10 @@ export function askToStartPeople(context: AnswerContext): Promise<StartPeopleQue
 
 /** The second step, for a yes: the record is written only if everything is as it was shown. */
 export function startPeople(context: AnswerContext, shown: StartPeopleQuestion): Promise<{ changeRecord: ChangeRecord; changeFile: string }> {
-  const { store } = context;
-  return saveAsShown(store, shown, () => prepare(context), async ({ question }) => {
-    const recordedAt = timestampOf(context.clock);
-    const changeRecord = started(question, { change: context.ids.next('chg'), recordedAt });
-    // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
-    const changeName = `${recordedAt.slice(0, 10)}-${changeRecord.id}`;
-    await store.write('change', changeName, serializeDocument('changeRecord', changeRecord));
-    return { changeRecord, changeFile: documentPath('change', changeName) };
-  });
+  return saveAsShown(context.store, shown, () => prepare(context), ({ question: { name, list, last } }) =>
+    // Nobody was in all the last ones, so everybody on the list is added.
+    writePeople(context, { name, list, add: list, last }),
+  );
 }
 
 async function prepare({ store, nameInGit }: AnswerContext): Promise<{ question: StartPeopleQuestion }> {
@@ -52,14 +46,14 @@ async function prepare({ store, nameInGit }: AnswerContext): Promise<{ question:
   const claims = await claimsOf(store);
   const recorded = await readRecorded(store);
   assertNamesCanBeStored(recorded);
-  const { people, changeFiles } = recorded;
+  const { people } = recorded;
   assertCanStart(name, people);
   return {
     question: {
       name,
       list: [name],
       out: people.inSome.filter((one) => one !== name),
-      last: people.last.map((change) => ({ change, file: changeFiles.get(change) ?? '' })),
+      last: lastRecordsOf(recorded),
       answered: whoAnswered(claims, recorded),
     },
   };
@@ -86,22 +80,4 @@ async function claimsOf(store: Store): Promise<Claim[]> {
 /** Never the author of a record that no claim names: that answer was saved by half, or is not the last one. */
 function whoAnswered(claims: readonly Claim[], { byClaim }: Recorded): string[] {
   return sortIds(new Set(claims.flatMap((claim) => lastAnswersOf(claim, byClaim.get(claim.id)).map(({ actor }) => asOneName(actor.name)))));
-}
-
-function started({ name, list, last }: StartPeopleQuestion, { change, recordedAt }: { change: string; recordedAt: string }): ChangeRecord {
-  const names = sortIds(list);
-  return {
-    contextdoc: 1,
-    id: change,
-    origin: 'manual',
-    actor: { type: 'human', name },
-    intent: intentOfPeople,
-    decisions: [],
-    rules: [],
-    refs: { commits: [] },
-    files: [],
-    // Nobody was in all the last ones, so everybody on the list is added.
-    delta: [{ op: 'people', recordedAt, ...(last.length > 0 && { after: last.map((one) => one.change) }), list: names, add: names }],
-    status: 'applied',
-  };
 }
