@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -76,7 +76,7 @@ const commandsIn = (printed: string): string[] => printed.split('\n').filter((li
 const placeholder = 'PUT_THE_ID_HERE';
 const inBash = (command: string, cwd: string): string => execFileSync('bash', ['-c', command], { cwd, env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 /** Every id that the commands of a file show: those of the commits, each in its line, and the one that was added. */
-const idsIn = (shown: string): string[] => [...shown.matchAll(/^(?: {2}id )?([0-9a-f]{12,})(?: |$)/gm)].map(([, id]) => id ?? '');
+const idsIn = (shown: string): string[] => [...shown.matchAll(/^(?: {2}id )?([0-9a-f]{40,})(?: |$)/gm)].map(([, id]) => id ?? '');
 /** What lint says of each file, in a terminal, where the other lines are cut: the file, and the commands that it gives. */
 async function saidIn(cwd: string, store = storeIn()): Promise<{ file: string; commands: string[] }[]> {
   const stdout = (await run(['lint'], { cwd, store, width: 80 })).stdout.replace(/\n {6}/g, '');
@@ -149,6 +149,9 @@ const link = good.text.replace(/delta:[^]*status/, 'delta: []\nstatus').replace(
 /** One of the list whose list no change left. */
 const neverGood = good.text.replace(/ {4}add:[^]*status/, 'status');
 const spoil = (): Promise<void> => writeFile(path(), good.text.replace(`- ${ada}\n`, `- ${pedro}\n`));
+
+/** What follows the search, wherever it is given. The folder is the one of the store, as it is seen from where the person is. */
+const ifError = (its = inRoot): string => `  If that command prints an error, it has not looked in everything. Do not take the file out of the store until git fsck, in ${its}, ends well and you have run that command again.`;
 
 const runsBash = process.platform !== 'win32';
 
@@ -294,8 +297,8 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     const before = await everything();
     const [{ commands } = { commands: [] }] = await saidIn(root);
     const { put, lists: [log = ''] } = partsOf(commands);
-    expect(idsIn(inBash(log, root))).toEqual([id.slice(0, 12)]);
-    expect(inBash(put.replace(placeholder, id.slice(0, 12)), root)).toBe(noContent);
+    expect(idsIn(inBash(log, root))).toEqual([id]);
+    expect(inBash(put.replace(placeholder, id), root)).toBe(noContent);
     expect(await everything()).toEqual(before);
   });
 
@@ -411,7 +414,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     for (const [key, value] of [['color.ui', 'always'], ['grep.lineNumber', 'true'], ['grep.column', 'true'], ['grep.patternType', 'fixed'], ['submodule.recurse', 'true'], ['core.abbrev', '5']] as const) git('config', key, value);
     await writeFile(secondPath(), '');
     const [{ commands } = { commands: [] }] = await saidIn(root);
-    expect(inBash(partsOf(commands).search, root)).toBe(`  id ${git('rev-parse', '--short=12', `HEAD:${inRoot}/${secondFile}`)}  chg-000000a2\n`);
+    expect(inBash(partsOf(commands).search, root)).toBe(`  id ${git('rev-parse', `HEAD:${inRoot}/${secondFile}`)}  chg-000000a2\n`);
   });
 
   it('the search gives nothing when git keeps nothing yet, though the file has that line', async () => {
@@ -420,6 +423,62 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     await writeFile(path(), neverGood);
     const [{ commands } = { commands: [] }] = await saidIn(root);
     expect(inBash(partsOf(commands).search, root)).toBe('');
+  });
+
+  it('when another object of git is damaged, the search prints an error, and what is said is not to take the file out until git is well', async () => {
+    await writeFile(path(), good.text);
+    git('add', '--all');
+    const goodId = git('rev-parse', `:${inRoot}/${file}`);
+    await writeFile(path(), '');
+    git('add', '--all');
+    // The search reads by id and ends at the damaged one, so that one goes before.
+    const code = join(root, 'src', 'code.ts');
+    let id = goodId;
+    for (let one = 0; id >= goodId; one += 1) {
+      await writeFile(code, `export const one = ${String(one)};\n`);
+      id = git('hash-object', '--', 'src/code.ts');
+    }
+    git('add', '--all');
+    const object = join(root, '.git', 'objects', id.slice(0, 2), id.slice(2));
+    const whole = await readFile(object);
+    await rm(object);
+    await writeFile(object, whole.subarray(0, -6));
+    const { stdout } = await run(['lint']);
+    const [search = ''] = commandsIn(stdout);
+    const { stdout: found, stderr } = spawnSync('bash', ['-c', search], { cwd: root, env: env(), encoding: 'utf8' });
+    expect(stderr).toMatch(/^(error|fatal): /m);
+    expect(idsIn(found)).not.toContain(goodId);
+    expect(git('cat-file', 'blob', goodId)).toBe(good.text.trim());
+    expect(stdout).toContain(`${search}\n${ifError()}\n`);
+    expect(stdout.indexOf(ifError())).toBeLessThan(stdout.indexOf('take it out of the store, in'));
+    expect((await run(['lint'], { cwd: storeIn() })).stdout).toContain('Do not take the file out of the store until git fsck ends well and you have run that command again.\n');
+    expect(() => git('fsck')).toThrow();
+    // What it says to do, and then the good one is found.
+    await writeFile(object, whole);
+    git('fsck');
+    expect(await follow(root, { [file]: good.text })).toEqual([file]);
+    await isGood();
+  });
+
+  it.each(['blob:none', 'tree:0'])('the good one of an older commit is back in a clone with --filter=%s, with the id as it is printed', async (filter) => {
+    await writeFile(path(), good.text);
+    commit();
+    const id = git('rev-parse', `HEAD:${inRoot}/${file}`);
+    await writeFile(path(), '');
+    commit();
+    git('config', 'uploadpack.allowFilter', 'true');
+    git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+    const clone = join(folder, 'the $HOME clone');
+    gitAt(folder, 'clone', '--quiet', `--filter=${filter}`, `file://${root}`, clone);
+    const [{ commands } = { commands: [] }] = await saidIn(clone, storeIn(clone));
+    const { see, put, lists: [log = ''], search } = partsOf(commands);
+    expect(inBash(search, clone)).toBe('');
+    const ids = idsIn(inBash(log, clone));
+    expect(ids).toContain(id);
+    expect(inBash(put.replace(placeholder, id), clone)).toBe('');
+    expect(inBash(see.replace(placeholder, id), clone)).toBe(good.text);
+    expect(await readFile(path(clone), 'utf8')).toBe(good.text);
+    expect(await run(['lint'], { cwd: clone, store: storeIn(clone) })).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
   it('the good one is back while a merge is not finished', async () => {
@@ -503,6 +562,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     const { code, stdout } = await run(['lint'], { cwd: clone, store: storeIn(clone) });
     expect(code).toBe(1);
     expect(stdout).toContain(`  ${file}: git has only a part of its history here, and there is no remote to bring the rest from. This looks for this record in everything that git keeps here, and gives the id of each one that it finds:\n`);
+    expect(stdout).toContain(`\n${ifError(storeIn(clone).slice(clone.length + 1))}\n`);
     expect(stdout).toContain('\n  If it finds no good one, look for this file in another copy of the repository.\n');
     expect(stdout).not.toContain('take it out of the store');
     // The part that is there can have it.
@@ -587,7 +647,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
   const spec = "':(top,glob)**/*chg-000000a1*'";
   const ids = "sed -E -e '/^:([^ ]+ ){3}0+ /d' -e 's/^:([^ ]+ ){3}([^ ]+) [A-Z][0-9]*[[:space:]]+/  id \\2  /'";
   const putBack = `    id=PUT_THE_ID_HERE; if ! ${inFolder} cat-file blob "$id" >/dev/null 2>&1; then echo '${noContent.trim()}'; elif ${inFolder} cat-file blob "$id" | grep -q '^id:.*chg-000000a1'; then ${inFolder} cat-file blob "$id" > '${inRoot}/${file}' && ${inFolder} add -- ':(literal)${good.name}.yaml'; else echo '${notGood().trim()}'; fi`;
-  const search = `    ${inFolder} cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' | sed -n 's/^blob //p' | xargs ${inFolder} grep --full-name --no-color -a -G -e '^id:.*chg-000000a1' | sed -nE 's/^([0-9a-f]{12})[0-9a-f]{28,}:.*(chg-[0-9a-z]{8}).*/  id \\1  \\2/p'`;
+  const search = `    ${inFolder} cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' | sed -n 's/^blob //p' | xargs ${inFolder} grep --full-name --no-color -a -G -e '^id:.*chg-000000a1' | sed -nE 's/^([0-9a-f]{40,}):.*(chg-[0-9a-z]{8}).*/  id \\1  \\2/p'`;
   const firstCanBe = '  The first id can be the one of the spoiled version itself: then what it prints is empty, or is what the file has now.';
   const lookAndPut = ['  Look at one whole before you put it back, with its id in place of PUT_THE_ID_HERE:', `    ${inFolder} cat-file blob PUT_THE_ID_HERE`, '  Put back the good one, with the same id:', putBack];
 
@@ -599,30 +659,31 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(stdout).toContain([
       heading,
       `  ${file}: these are the versions that git has of it, also in other branches, tags and stashes and in what was undone, from the newest, each one with its id:`,
-      `    ${inFolder} ${log} --raw --abbrev=12 --no-color --date=iso --format='%n%ad, %an: %s' -- ${spec} | ${ids}`,
+      `    ${inFolder} ${log} --raw --no-abbrev --no-color --date=iso --format='%n%ad, %an: %s' -- ${spec} | ${ids}`,
       firstCanBe,
       ...lookAndPut,
       ifNone,
       search,
+      ifError(),
       ifNoneEither,
       last,
       '',
     ].join('\n'));
-    const id = git('rev-parse', '--short=12', `HEAD:${inRoot}/${file}`);
+    const id = git('rev-parse', `HEAD:${inRoot}/${file}`);
     expect(inBash(commandsIn(stdout)[0] ?? '', root)).toMatch(new RegExp(`^\\n\\d{4}-\\d\\d-\\d\\d [^,]+, ${ada}: Change\\n\\n?  id ${id}  .*${good.name}\\.yaml\\n$`));
   });
 
   it('says where it looked when it finds no version, and gives what looks in everything', async () => {
     await writeFile(path(), '');
-    expect((await run(['lint'])).stdout).toContain([heading, `  ${file}: ${notFound}`, search, ...lookAndPut, `${onlyIfNone}take it out of the store, in ${inRoot}.`, last, ''].join('\n'));
+    expect((await run(['lint'])).stdout).toContain([heading, `  ${file}: ${notFound}`, search, ifError(), ...lookAndPut, `${onlyIfNone}take it out of the store, in ${inRoot}.`, last, ''].join('\n'));
   });
 
   it('says of one that was only added that it is in no commit, and gives its id', async () => {
     await writeFile(path(), good.text);
     git('add', '--all');
     await writeFile(path(), '');
-    const added = `    ${inFolder} rev-parse --short=12 ':./${good.name}.yaml'`;
-    const rest = [...lookAndPut, ifNone, search, ifNoneEither, last, ''];
+    const added = `    ${inFolder} rev-parse ':./${good.name}.yaml'`;
+    const rest = [...lookAndPut, ifNone, search, ifError(), ifNoneEither, last, ''];
     expect((await run(['lint'])).stdout).toContain([heading, `  ${file}: a version was added with git add and is in no commit. This gives its id:`, added, ...rest].join('\n'));
     await writeFile(path(), 'nothing');
     git('commit', '--quiet', '--message', 'Good');
@@ -642,7 +703,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     const [list = '', see = '', search = '', ...others] = commandsIn(stdout);
     expect(others).toEqual([]);
     expect(stdout).toContain('  To put back the good one, copy what that prints into the file.\n');
-    expect(inBash(search, root)).toBe(`  id ${git('rev-parse', '--short=12', `HEAD:${inRoot}/${file}`)}  chg-000000a1\n`);
+    expect(inBash(search, root)).toBe(`  id ${git('rev-parse', `HEAD:${inRoot}/${file}`)}  chg-000000a1\n`);
     expect(() => inBash(see, root)).toThrow();
     expect(idsIn(inBash(list, root)).map((id) => inBash(see.replace(placeholder, id), root))).toEqual([good.text]);
     await writeFile(strange, 'nothing');
@@ -791,7 +852,8 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     const { stdout } = await run(['lint'], { store });
     const inWords = `First go to the folder of the store, ${marked}/.contextdoc.`;
     const fromThere = [
-      "    git cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' | sed -n 's/^blob //p' | xargs git grep --full-name --no-color -a -G -e '^id:.*chg-000000a1' | sed -nE 's/^([0-9a-f]{12})[0-9a-f]{28,}:.*(chg-[0-9a-z]{8}).*/  id \\1  \\2/p'",
+      "    git cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' | sed -n 's/^blob //p' | xargs git grep --full-name --no-color -a -G -e '^id:.*chg-000000a1' | sed -nE 's/^([0-9a-f]{40,}):.*(chg-[0-9a-z]{8}).*/  id \\1  \\2/p'",
+      ifError(`${marked}/.contextdoc`),
       '  git cat-file blob, with that id, prints one whole. Look at it before you copy it into the file.',
     ];
     expect(commandsIn(stdout)).toEqual([fromThere[0]]);
@@ -803,14 +865,14 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     await writeFile(join(store, file), '');
     const hadIt = (await run(['lint'], { store })).stdout;
     expect(commandsIn(hadIt)).toEqual([fromThere[0]]);
-    expect(idsIn(inBash(fromThere[0] ?? '', store))).toEqual([git('rev-parse', '--short=12', `HEAD:${name}/.contextdoc/${file}`)]);
+    expect(idsIn(inBash(fromThere[0] ?? '', store))).toEqual([git('rev-parse', `HEAD:${name}/.contextdoc/${file}`)]);
     expect(hadIt).toContain([
       `  ${file}: look at the versions that git has of it, also in other branches, tags and stashes and in what was undone, with git log --all --reflog --full-history -m --root --no-renames --raw --no-abbrev, in ${marked}/.contextdoc. In the lines that start with a colon, the id is the one just before the letter`,
       '  The first id can be the one of the spoiled version itself: then what it prints is empty, or is what the file has now.',
       `  ${file}: a version was added with git add and is in no commit. git ls-files --stage, in ${marked}/.contextdoc, shows its id, which is the second number of its line`,
       '  git cat-file blob, with that id, prints one whole. Look at it before you copy it into the file.',
       `  If none is good, git can still keep one that nothing names any more, such as one that was added and then written over. ${inWords} This looks for this record in everything that git keeps here, and gives the id of each one that it finds, for the same commands:`,
-      fromThere[0],
+      ...fromThere.slice(0, 2),
       '  If none of those is good either, correct the file by hand, or take it out of the store.',
       '',
     ].join('\n'));

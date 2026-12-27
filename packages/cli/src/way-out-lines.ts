@@ -87,7 +87,7 @@ const inFolder = (folder: string): string => (folder === '.' ? '' : `, in ${fold
 /**
  * The tool does not choose: git shows the versions that it has, each one with its id, and the person looks at one and writes its id in the
  * command that puts it back. It is the id of what was in the file, because in that commit the file can have another name or be in another
- * folder.
+ * folder. It is whole: in a clone made with --filter, git brings what is missing only for a whole one.
  */
 function linesToChoose(way: Way<'choose'>, folder: string): Line[] {
   const { file, change, inCommits, merging, added, before } = way;
@@ -105,10 +105,10 @@ function linesToChoose(way: Way<'choose'>, folder: string): Line[] {
   } else {
     // By the change, in any folder and with any name, and with none, every record that was there. When the name of the file does not say it, all of its folder too.
     const specs = `${change !== undefined && file.includes(change) ? '' : '. '}':(top,glob)**/*${change ?? 'chg-'}*'`;
-    if (inCommits) lines.push(`  ${file}: these are the versions that git has of it, ${places}, from the newest, each one with its id:`, { command: `${git} ${log} --raw --abbrev=12 --no-color --date=iso --format='%n%ad, %an: %s' -- ${specs} | ${onlyIds}` }, firstCanBe);
+    if (inCommits) lines.push(`  ${file}: these are the versions that git has of it, ${places}, from the newest, each one with its id:`, { command: `${git} ${log} --raw --no-abbrev --no-color --date=iso --format='%n%ad, %an: %s' -- ${specs} | ${onlyIds}` }, firstCanBe);
     if (added) {
       const its = inCommits ? `  Besides, ${addedOnly}, so it is not there` : `  ${file}: ${addedOnly}`;
-      lines.push(...(placeOf(file, folder) === undefined ? [`${its}. git ls-files --stage shows its id, which is the second number of its line.`] : [`${its}. This gives its id:`, { command: `${git} rev-parse --short=12 ':./${posix.basename(file)}'` }]));
+      lines.push(...(placeOf(file, folder) === undefined ? [`${its}. git ls-files --stage shows its id, which is the second number of its line.`] : [`${its}. This gives its id:`, { command: `${git} rev-parse ':./${posix.basename(file)}'` }]));
     }
   }
   return [
@@ -139,6 +139,8 @@ function linesToSearch(why: string, { file, change }: Wanted, folder: string, wh
   return [
     `${why}${from} This looks for ${what} in everything that git keeps here, and gives the id of each one that it finds${whatFor}:`,
     { command: `${git} cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' | sed -n 's/^blob //p' | xargs ${git} grep --full-name --no-color -a -G -e ${lineOf(change)} | ${onlyFound}` },
+    // Git ends at the first object that it cannot read, and leaves out those that come after it.
+    `  If that command prints an error, it has not looked in everything. Do not take the file out of the store until git fsck${folder === '.' ? '' : `${inFolder(folder)},`} ends well and you have run that command again.`,
   ];
 }
 
@@ -146,7 +148,7 @@ function linesToSearch(why: string, { file, change }: Wanted, folder: string, wh
 const lineOf = (change = 'chg-'): string => `'^id:.*${change}'`;
 
 /** From "<id>:" and the line, with the numbers that git can be set to put between them, the id and the change. */
-const onlyFound = `sed -nE 's/^([0-9a-f]{12})[0-9a-f]{28,}:.*(chg-[0-9a-z]{8}).*/  id \\1  \\2/p'`;
+const onlyFound = `sed -nE 's/^([0-9a-f]{40,}):.*(chg-[0-9a-z]{8}).*/  id \\1  \\2/p'`;
 
 /**
  * How to see one version whole and how to put it back. With nothing chosen, or with an id that is not of a version of that record, the
