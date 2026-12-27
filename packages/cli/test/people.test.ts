@@ -487,7 +487,7 @@ describe('the question of a change of the list', () => {
   });
 
   it('of adding names apart whoever was taken out before, and says why', async () => {
-    const reason = (those: string): string => `Look well at ${those}, because a change of the list took them out before:`;
+    const reason = (those: string): string => `Look well at ${those}, because a change of the list took them out, or left them out, before:`;
     await record({ id: 'a1', list: [ada, marta, pedro] });
     await record({ id: 'a2', after: ['a1'], list: [pedro], add: [], remove: [ada, marta] });
     await record({ id: 'a3', after: ['a2'], list: ['Luis Example', pedro], add: ['Luis Example'] });

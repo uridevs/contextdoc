@@ -8,6 +8,7 @@ import {
   type ChangePeopleQuestion,
   type Claim,
   type ConfirmQuestion,
+  type LostOfTheList,
   type StartPeopleQuestion,
   type TestInQuestion,
   type TestStrength,
@@ -15,7 +16,8 @@ import {
   type TieNow,
   type UnlinkQuestion,
 } from '@contextdoc/core';
-import { linesOfCodeFor } from './lines.js';
+import { linesOfCodeFor, type Line } from './lines.js';
+import { andStoresLost, linesOfLost } from './lost-lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
 export const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
@@ -29,15 +31,24 @@ export interface QuestionPrinter {
 
 // Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
 export const confirmPrompt = (claim: string): string => `Confirm ${claim}? Only y or yes confirms it: `;
-export const startPrompt = 'Start the list of who can answer? Only y or yes starts it: ';
+export const startPrompt = ({ lost }: StartPeopleQuestion): string => promptOf(['Start the list of who can answer', ...andStoresLost(lost)], 'starts it');
 /** It says how many people, also of those who stay out without being named, because it is what is read, and a name given without quotes is several. */
-export function changePrompt({ change, names, now, out }: ChangePeopleQuestion): string {
-  const others = `, and leave ${String(out.length)} ${out.length === 1 ? 'other' : 'others'} out of it? Only y or yes does both: `;
-  if (change === 'remove') return `Remove ${countOfPeople(names)} from the list of who can answer${out.length === 0 ? '? Only y or yes removes them: ' : others}`;
+export function changePrompt({ change, names, now, out, lost }: ChangePeopleQuestion): string {
+  const others = out.length === 0 ? [] : [`leave ${String(out.length)} ${out.length === 1 ? 'other' : 'others'} out of it`];
+  const isLost = andStoresLost(lost);
+  if (change === 'remove') return promptOf([`Remove ${countOfPeople(names)} from the list of who can answer`, ...others, ...isLost], 'removes them');
   const comeIn = names.filter((one) => !now.includes(one));
-  // While the last records do not say the same, a change that adds nobody can still settle them.
-  if (comeIn.length === 0) return `Settle the list of who can answer as it is shown, and leave ${countOfPeople(out)} out of it? Only y or yes does both: `;
-  return `Add ${countOfPeople(comeIn)} to the list of who can answer${out.length === 0 ? '? Only y or yes adds them: ' : others}`;
+  if (comeIn.length > 0) return promptOf([`Add ${countOfPeople(comeIn)} to the list of who can answer`, ...others, ...isLost], 'adds them');
+  // A change that adds nobody can still settle the last records, or store that one is lost and nothing more.
+  if (out.length === 0) return `Leave the list of who can answer as it is, and ${isLost.join('')}? Only y or yes does it: `;
+  return promptOf(['Settle the list of who can answer as it is shown', `leave ${countOfPeople(out)} out of it`, ...isLost], 'does it');
+}
+
+/** All that a yes does, one thing after another. Alone, the first one says what it does in its own words. */
+function promptOf(does: readonly string[], alone: string): string {
+  const [last = '', before] = [does.at(-1), does.slice(0, -1)];
+  if (before.length === 0) return `${last}? Only y or yes ${alone}: `;
+  return `${before.join(', ')}, and ${last}? Only y or yes ${before.length === 1 ? 'does both' : 'does all of it'}: `;
 }
 
 /** It says all that a yes does. */
@@ -176,9 +187,10 @@ function whatIsLeft({ claim, status, stays, leaves }: UnlinkQuestion): string[] 
 }
 
 /** All that a person has to see before starting the list of who can answer. As whom they answer comes last here too. */
-export function printStartQuestion({ name, list, out, last, answered }: StartPeopleQuestion, line: (line: string) => void): void {
+export function printStartQuestion({ name, list, out, last, lost, answered }: StartPeopleQuestion, folder: string, line: (line: Line) => void): void {
   line(forAgents);
   line('');
+  printLost(lost, folder, line);
   if (answered.length > 0) {
     if (last.length === 0) {
       line(`Somebody has already answered here, and there is no list. If the project had one, do not start another: put its change record back from git, in ${storeLayout.change.folder}/, and run this again if it is still needed.`);
@@ -198,16 +210,17 @@ export function printStartQuestion({ name, list, out, last, answered }: StartPeo
 }
 
 /** All that a person has to see before adding people to the list of who can answer, or taking them out. As whom they answer comes last here too. */
-export function printChangeQuestion({ change, names, name, now, list, takenOutBefore, answered, out, youStayOut, alike, nothingSeen }: ChangePeopleQuestion, line: (line: string) => void): void {
+export function printChangeQuestion({ change, names, name, now, list, takenOutBefore, answered, out, youStayOut, lost, alike, nothingSeen }: ChangePeopleQuestion, folder: string, line: (line: Line) => void): void {
   const those = (title: string, its: readonly string[]): void => {
     if (its.length > 0) [title, ...oneInEachLine(its)].forEach(line);
   };
   line(forAgents);
   line('');
+  printLost(lost, folder, line);
   those(wholeList, list);
   if (change === 'add') {
     those('Who comes in:', names.filter((one) => !now.includes(one)));
-    those(`Look well at ${takenOutBefore.length === 1 ? 'this one' : 'these'}, because a change of the list took them out before:`, takenOutBefore);
+    those(`Look well at ${takenOutBefore.length === 1 ? 'this one' : 'these'}, because a change of the list took them out, or left them out, before:`, takenOutBefore);
     those('Already answered here, and what they answered counts after a yes:', answered);
     those('Named, and already in all its last records:', names.filter((one) => now.includes(one)));
   } else {
@@ -221,6 +234,13 @@ export function printChangeQuestion({ change, names, name, now, list, takenOutBe
   line(`The names stay in the files of ${storeLayout.change.folder}/ and in the history of git, also after somebody leaves the list.`);
   if (youStayOut) line('You are one of those who go out: after a yes you will not be able to answer any more.');
   line(answersAs(name));
+}
+
+/** Before anything else: whoever can put it back has nothing to answer yet. The folder is the one of the store, as the person sees it. */
+function printLost(lost: readonly LostOfTheList[], folder: string, line: (line: Line) => void): void {
+  if (lost.length === 0) return;
+  linesOfLost(lost, folder).forEach(line);
+  line('');
 }
 
 function answersAs(name: string): string {

@@ -147,9 +147,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     return false;
   }
 
-  function startIsAccepted(terminal: Terminal, question: StartPeopleQuestion): Promise<boolean> {
-    printStartQuestion(question, out);
-    return saidYes(terminal, startPrompt);
+  function startIsAccepted(terminal: Terminal, question: StartPeopleQuestion, folder: string): Promise<boolean> {
+    printStartQuestion(question, shownPath(environment.cwd, folder), out);
+    return saidYes(terminal, startPrompt(question));
   }
 
   /** Gives the file of the record. */
@@ -213,7 +213,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         return;
       }
       out('');
-      if (!(await startIsAccepted(at.terminal, question))) {
+      if (!(await startIsAccepted(at.terminal, question, folder))) {
         sayNobody('nobody said yes.');
         // The store is what was asked for, and it is there.
         if (exitCode !== STOPPED) exitCode = DONE;
@@ -245,7 +245,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const store = await openStore();
       const context = answerContext(store);
       const question = await askToStartPeople(context);
-      if (!(await startIsAccepted(terminal, question))) {
+      if (!(await startIsAccepted(terminal, question, store.folder))) {
         out('Nothing was saved: the list of who can answer was not started.');
         return;
       }
@@ -274,7 +274,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         const store = await openStore();
         const context = answerContext(store);
         const question = await askToChangePeople(context, { change, names });
-        printChangeQuestion(question, out);
+        printChangeQuestion(question, shownPath(environment.cwd, store.folder), out);
         if (!(await saidYes(terminal, changePrompt(question)))) {
           out('Nothing was saved: the list of who can answer did not change.');
           return;
