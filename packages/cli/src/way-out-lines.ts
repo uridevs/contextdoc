@@ -7,6 +7,8 @@ import type { Line } from './lines.js';
 // a folder between single quotes when it has more than letters. For any other, it is said in words.
 
 const heading = 'These files stop every command that stores a name, an owner or an answer. What to do with each one:';
+/** Also those that no branch has any more, where the good version can be too. */
+const everyCommit = '--all --reflog';
 const again = 'Then run ctxdoc lint again: it can name something that this was hiding.';
 
 /** The folder is the one of the store, as the person sees it from where they are. None when there is nothing to do. */
@@ -52,7 +54,7 @@ function linesOf(way: WayOut, folder: string): Line[] {
       // By the change, in any folder and with any name, and with none, every record that was there. So the name of the file does not count.
       const git = way.inCommits ? gitAt(way.file, folder) : at?.git;
       if (git === undefined) return [say(`${what}${where}`)];
-      const command = way.inCommits ? `log --all --name-status -- ':(top,glob)**/*${way.change ?? 'chg-'}*'` : `show ':./${posix.basename(way.file)}'`;
+      const command = way.inCommits ? `log ${everyCommit} --name-status -- ':(top,glob)**/*${way.change ?? 'chg-'}*'` : `show ':./${posix.basename(way.file)}'`;
       return [say(what), { command: `${git} ${command}` }];
     }
     case 'take-out': {
@@ -61,7 +63,7 @@ function linesOf(way: WayOut, folder: string): Line[] {
       if (at === undefined) return [say(`${what}${where}${look}`)];
       return [
         say(`${what}${look}`),
-        ...(way.inCommits ? [{ command: `${at.git} log -- ${at.spec}` }] : []),
+        ...(way.inCommits ? [{ command: `${at.git} log ${everyCommit} -- ${at.spec}` }] : []),
         { command: way.added ? `${at.git} rm -f -- ${at.spec}` : `rm -- ${at.path}` },
       ];
     }

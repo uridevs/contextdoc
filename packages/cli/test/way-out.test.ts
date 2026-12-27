@@ -297,6 +297,155 @@ describe('the way out in git', () => {
   });
 });
 
+describe('what no branch has any more is still something that git has', () => {
+  const amend = (): void => {
+    git('add', '--all');
+    git('commit', '--quiet', '--amend', '--message', 'Change');
+  };
+
+  it.each<[string, () => void]>([
+    ['the last commit was changed', amend],
+    ['the last commit was undone, and another was made in its place', () => { git('reset', '--quiet', '--soft', 'HEAD~1'); commit(); }],
+  ])('the good one comes back when %s', async (_what, then) => {
+    const text = await made(first);
+    const good = commit();
+    await write('a1', without(text, ada));
+    then();
+    const given = await ways();
+    expect(given).toEqual([restore('a1', good)]);
+    await works(given);
+  });
+
+  it('the good one comes back when only an older stash has it', async () => {
+    const text = await made(first);
+    git('add', '--all');
+    git('stash', '--quiet');
+    await writeFile(join(root, 'other.txt'), 'other');
+    git('add', '--all');
+    git('stash', '--quiet');
+    await write('a1', '');
+    const [way, ...others] = await ways();
+    expect(others).toEqual([]);
+    expect(way).toMatchObject({ file: fileOf('a1'), do: 'restore', from: 'commit' });
+    expect(git('show', `${way?.do === 'restore' && way.from === 'commit' ? way.commit : ''}:.contextdoc/${fileOf('a1')}`)).toBe(text.trim());
+  });
+
+  it('is looked at when it had another name', async () => {
+    await made(first);
+    commit();
+    await rename(pathOf('a1'), join(root, '.contextdoc', fileOf('a1').replace('-17-', '-18-')));
+    await writeFile(join(root, '.contextdoc', fileOf('a1').replace('-17-', '-18-')), '');
+    amend();
+    expect(await ways()).toEqual([{ file: fileOf('a1').replace('-17-', '-18-'), do: 'look', change: 'chg-000000a1', inCommits: true }]);
+  });
+});
+
+describe('what was corrected later does not go back', () => {
+  const link = peopleRecord({ id: 'b1', list: [ada] }).text.replace(/delta:[^]*status/, 'delta: []\nstatus');
+  const corrected = link.replace(/intent: .*/, 'intent: Corrected.');
+  const textNow = (at: string): Promise<string> => readFile(pathOf('b1', at), 'utf8');
+  const inCopy = (): string => join(folder, 'copy');
+
+  it('the version of the last commit goes before an older one', async () => {
+    await write('b1', link);
+    commit();
+    await write('b1', corrected);
+    const last = commit();
+    await write('b1', '');
+    const given = await ways();
+    expect(given).toEqual([restore('b1', last)]);
+    await works(given);
+    expect(await textNow(inCopy())).toBe(corrected);
+  });
+
+  it('the one that was added goes before the one of the last commit', async () => {
+    await write('b1', link);
+    commit();
+    await write('b1', corrected);
+    git('add', '--all');
+    await write('b1', '');
+    const given = await ways();
+    expect(given).toEqual([{ file: fileOf('b1'), do: 'restore', from: 'added' }]);
+    await works(given);
+    expect(await textNow(inCopy())).toBe(corrected);
+  });
+
+  it('a name corrected in the list stays corrected', async () => {
+    const text = await made(first);
+    commit();
+    await write('a1', text.replaceAll(ada, pedro));
+    const last = commit();
+    await write('a1', '');
+    expect(await ways()).toEqual([restore('a1', last)]);
+  });
+
+  it('of the older ones, the newest that can be good', async () => {
+    await write('b1', link);
+    commit();
+    await write('b1', corrected);
+    const good = commit();
+    await write('b1', '');
+    commit();
+    expect(await ways()).toEqual([restore('b1', good)]);
+  });
+
+  it('a version that came back later counts as the newest', async () => {
+    await write('b1', link);
+    commit();
+    await write('b1', corrected);
+    commit();
+    await write('b1', link);
+    const back = commit();
+    await write('b1', '');
+    commit();
+    expect(await ways()).toEqual([restore('b1', back)]);
+  });
+
+  it('the one that the last commit has, also when a merge left out a newer one', async () => {
+    await write('b1', link);
+    commit();
+    git('switch', '--quiet', '--create', 'other');
+    await write('b1', corrected);
+    commit();
+    git('switch', '--quiet', 'main');
+    await writeFile(join(root, 'main.txt'), 'main');
+    commit();
+    git('merge', '--quiet', '--strategy', 'ours', '--message', 'Join', 'other');
+    await write('b1', '');
+    const given = await ways();
+    await works(given);
+    expect(await textNow(inCopy())).toBe(link);
+  });
+
+  it('the one of a commit that was changed goes before those that are older than it, and after those that are newer', async () => {
+    await write('b1', link);
+    commit();
+    await write('b1', corrected);
+    const good = commit();
+    await write('b1', '');
+    git('add', '--all');
+    git('commit', '--quiet', '--amend', '--message', 'Change');
+    expect(await ways()).toEqual([restore('b1', good)]);
+    const again = corrected.replace('Corrected.', 'Corrected again.');
+    await write('b1', again);
+    const last = commit();
+    await write('b1', '');
+    commit();
+    expect(await ways()).toEqual([restore('b1', last)]);
+  });
+
+  it('the list that was good first and spoiled in a later commit is the good one', async () => {
+    const text = await made(first);
+    const good = commit();
+    await write('a1', without(text, ada));
+    commit();
+    await write('a1', '');
+    const given = await ways();
+    expect(given).toEqual([restore('a1', good)]);
+    await works(given);
+  });
+});
+
 describe('when git cannot say', () => {
   it('is to take it out in a folder with no repository, where there is nothing to put back', async () => {
     await write('a1', '');

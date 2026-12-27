@@ -37,10 +37,10 @@ type Version = Source & { file: string; record: ChangeRecord; people?: OfPeople;
 interface InGit {
   why?: readonly string[];
   whole: boolean;
-  /** The ones that can be read as this change, the first one that git had first. */
+  /** The ones that can be read as this change: the one that was added, the one of the current commit, and the older ones, the newest first. */
   versions: Version[];
-  /** Whether the first thing that git had of it is one of those. When it is not, the good one may never have been in git. */
-  startsRight: boolean;
+  /** The first thing that git had of it, when it is one of those. When it is not, the good one may never have been in git. */
+  oldest?: Version;
   hasNewer: boolean;
   added: boolean;
   inCommits: boolean;
@@ -88,7 +88,7 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
     return its;
   }
 
-  /** What a file will have, what it has, and then what git has, the first one that git had first. */
+  /** What a file will have, what it has, and then what git has, in its order. */
   async function versionsOf(file: string): Promise<Version[]> {
     const all = [left.get(file), now.get(file), ...(await gitOf(file)).versions].filter((one) => one !== undefined);
     return all.filter(({ said }, index) => all.findIndex((other) => other.said === said) === index);
@@ -129,9 +129,8 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
       const its = await verdictOfFile(file, isKept);
       // That one will be taken out, and then nothing says that this one is wrong.
       if (its === 'never good') return 'can be good';
-      const { versions, startsRight } = await gitOf(file);
-      const [first] = versions;
-      const isFirstGood = first === undefined || (startsRight && (await verdictOf(first)) === 'can be good');
+      const { versions, oldest } = await gitOf(file);
+      const isFirstGood = versions.length === 0 || (oldest !== undefined && (await verdictOf(oldest)) === 'can be good');
       if (its === 'nobody can tell' || !isFirstGood || (await isElsewhere(file)) !== false) verdict = 'nobody can tell';
     }
     return verdict;
@@ -342,7 +341,7 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
 
 type DistributedOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-const nothing: InGit = { whole: true, versions: [], startsRight: false, hasNewer: false, added: false, inCommits: false };
+const nothing: InGit = { whole: true, versions: [], hasNewer: false, added: false, inCommits: false };
 
 /**
  * One version of each record before this one with which its list is what its change left, or undefined when there is none: the first ones
@@ -391,19 +390,20 @@ async function whatGitHas(history: History, file: string): Promise<InGit> {
     return { ...nothing, why: whyNotRead(error) };
   }
   const { whole, versions, added } = its;
-  const all = [
-    ...versions.map(({ commit, text }) => ({ text, source: { from: 'commit', commit } as const })),
-    ...(added === undefined ? [] : [{ text: added.text, source: { from: 'added' } as const }]),
-  ];
-  const read = all.map(({ text, source }) => {
+  // When a commit has what was added, that commit is named: to put it back from there does the same.
+  const sources = new Map<string, Source>(versions.toReversed().flatMap(({ commit, text }) => (text === undefined ? [] : [[text, { from: 'commit', commit }]])));
+  const texts = [...(added === undefined ? [] : [added.text]), ...versions.map(({ text }) => text)];
+  const read = new Map<string | undefined, Version>();
+  for (const text of new Set(texts)) {
     const its = text === undefined ? undefined : parseDocument('changeRecord', text);
-    return its?.ok === true && isOfThisFile(file, its.value) ? versionOf(file, its.value, source) : undefined;
-  });
+    if (text !== undefined && its?.ok === true && isOfThisFile(file, its.value)) read.set(text, versionOf(file, its.value, sources.get(text) ?? { from: 'added' }));
+  }
+  const oldest = read.get(texts.at(-1));
   return {
     whole,
-    versions: read.filter((one) => one !== undefined),
-    startsRight: read[0] !== undefined,
-    hasNewer: all.some(({ text }) => text !== undefined && isOfNewerVersion(text)),
+    versions: [...read.values()],
+    ...(oldest !== undefined && { oldest }),
+    hasNewer: texts.some((text) => text !== undefined && isOfNewerVersion(text)),
     added: added !== undefined,
     inCommits: versions.length > 0,
   };

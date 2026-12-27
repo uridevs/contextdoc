@@ -15,7 +15,10 @@ export interface History {
 export interface FileHistory {
   /** False in a clone that has only the last part of the history: a good version can be in the part that is missing. */
   whole: boolean;
-  /** Each version that a commit has: first those of the commits before this one, then those of the others, each time the oldest first. */
+  /**
+   * Each version that a commit left: first the one of the current commit, and then all of them, the newest first, also of commits that no
+   * branch has any more. The last one is the first that git had. One that came back is there each time.
+   */
   versions: readonly ({ commit: string } & VersionText)[];
   /** What git add left. None when the file is not added. */
   added?: VersionText;

@@ -196,8 +196,8 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     ([
       ['not added', () => undefined, [/^ {4}rm -- /]],
       ['added', () => { git('add', '--all'); }, [/^ {4}git -C .* rm -f -- /]],
-      ['in a commit', () => { commit(); }, [/^ {4}git -C .* log -- /, /^ {4}git -C .* rm -f -- /]],
-      ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `${inRoot}/${file}`); }, [/^ {4}git -C .* log -- /, /^ {4}rm -- /]],
+      ['in a commit', () => { commit(); }, [/^ {4}git -C .* log --all --reflog -- /, /^ {4}git -C .* rm -f -- /]],
+      ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `${inRoot}/${file}`); }, [/^ {4}git -C .* log --all --reflog -- /, /^ {4}rm -- /]],
     ] as [string, () => void, RegExp[]][]).flatMap(([state, then, expected]) => places.map(([place, from]) => [state, place, then, from, expected] as const)),
   )('the one that git never had good is taken out: %s, from %s', async (_state, _place, then, from, expected) => {
     await writeFile(path(), 'nothing');
@@ -226,6 +226,31 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(shown).toContain(`commit ${old}`);
     expect(shown).toContain(`old/${file}`);
     expect(await readFile(path(), 'utf8')).toBe('');
+  });
+
+  it('the commits that no branch has any more are shown too', async () => {
+    await mkdir(join(root, 'old', 'changes'), { recursive: true });
+    await writeFile(join(root, 'old', file), good.text);
+    const old = commit();
+    git('mv', `old/${file}`, `${inRoot}/${file}`);
+    await writeFile(path(), '');
+    git('add', '--all');
+    git('commit', '--quiet', '--amend', '--message', 'Change');
+    const [command = ''] = commandsIn((await run(['lint'])).stdout);
+    expect(execFileSync('bash', ['-c', command], { cwd: root, env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8' })).toContain(`commit ${old}`);
+  });
+
+  it('what was corrected in the last commit comes back, and not what it had before', async () => {
+    const list = peopleRecord({ id: 'c1', list: [ada] });
+    await writeFile(join(storeIn(), 'changes', `${list.name}.yaml`), list.text);
+    await writeFile(other(), link.replace(/intent: .*/, 'intent: Ask ada@example.com.'));
+    commit();
+    await writeFile(other(), link);
+    commit();
+    await writeFile(other(), '');
+    expect(await doWhatItSays(root)).toHaveLength(1);
+    expect(await readFile(other(), 'utf8')).toBe(link);
+    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
   it.each(['copy.yaml', "it's.yaml", file.slice('changes/'.length).replace('.yaml', '.yml')])('the commits are shown also for a file with another name: %s', async (name) => {

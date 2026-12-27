@@ -31,7 +31,8 @@ beforeEach(async () => {
 });
 
 const none: FileHistory = { whole: true, versions: [] };
-const committed = (...texts: string[]): FileHistory => ({ whole: true, versions: texts.map((text, index) => ({ commit: `c${String(index + 1)}`, text })) });
+/** With the first one that git had first. */
+const committed = (...texts: string[]): FileHistory => ({ whole: true, versions: texts.map((text, index) => ({ commit: `c${String(index + 1)}`, text })).reverse() });
 const ways = (): Promise<WayOut[]> =>
   waysOut({
     store,
