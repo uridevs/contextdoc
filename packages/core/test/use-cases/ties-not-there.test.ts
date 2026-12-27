@@ -651,12 +651,86 @@ describe('link, on a tie that is not there', () => {
     expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one`]);
   });
 
-  it('takes another strength for a test that only a record of link has', async () => {
-    await linkTest(bulkTest);
+  it('is refused when only a record of link has the test, with another strength, and says which', async () => {
+    const file = await linkTest(bulkTest);
     await takeOut(bulkTest);
-    await linkTest(bulkTest, 'runs-only');
-    expect((await claimNow()).tests).toMatchObject([{ target: bulkTest, strength: 'runs-only' }]);
+    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one`]);
+    await linkTest(bulkTest);
     await nothingIsNamed();
+  });
+
+  it('takes the strength of any record of link that has its value, and names the one that has it', async () => {
+    let first = '';
+    await leftOut(async () => { first = await linkTest(bulkTest); });
+    deleted.add(nameOf(first));
+    code.set(bulkTest, '1');
+    await leftOut(() => linkTest(bulkTest, 'runs-only'));
+    deleted.clear();
+    expect(await refused(() => linkTest(bulkTest))).toEqual([expect.stringMatching(/with strength runs-only: give that one$/)]);
+    code.set(bulkTest, '9000');
+    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${first} has that tie of the claim with strength asserts-real: give that one`]);
+    await linkTest(bulkTest);
+    await nothingIsNamed();
+  });
+
+  it('says to put it back by hand when the record has the test with no strength', async () => {
+    const file = await linkTest(bulkTest);
+    const id = nameOf(file).replace('.yaml', '');
+    await store.write('change', id, ((await store.read('change', id)) ?? '').replace(/\n *strength: asserts-real/, ''));
+    await takeOut(bulkTest);
+    expect(await refused(() => linkTest(bulkTest))).toEqual([`${bulkTest}: ${file} has that tie of the claim with no strength: put it back in the claim as it is there`]);
+  });
+
+  describe('while the record of an answer is not there', () => {
+    const untold = (target: string, file: string): string =>
+      `${target}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change`;
+    /** The last answer, made after a link of the notice; or one before it. */
+    async function lost(which: 'last' | 'before'): Promise<{ file: string; change: string }> {
+      const file = await link([price, notice, whole]);
+      const answer = which === 'last' ? await confirm() : await letGo({ targets: [whole] });
+      if (which === 'before') {
+        await takeOut(notice);
+        await letGo({ targets: [price] });
+      }
+      await takeOut(notice);
+      deleted.add(nameOf(answer));
+      return { file, change: nameOf(answer).slice('2026-12-26-'.length, -'.yaml'.length) };
+    }
+
+    it.each([['the last one', 'last', 'has its last answer in'], ['one behind it', 'before', 'has an answer in']] as const)('takes no new value, and says first which record: %s', async (_, which, how) => {
+      const { file, change } = await lost(which);
+      code.set(notice, 'once');
+      const [first, ...others] = await refused(() => link([notice]));
+      expect(first).toContain(`${rule} ${how} ${change}`);
+      expect(first).toContain('which has no change record: put it back, for example from git');
+      expect(others).toEqual([untold(notice, file)]);
+      // Another one, which no record has, is as always.
+      code.set('src/new.ts', '1');
+      await link(['src/new.ts']);
+    });
+
+    it('takes the value that a record has', async () => {
+      await lost('last');
+      await link([notice]);
+      expect((await claimNow()).anchors.at(-1)).toEqual({ target: notice, mode: 'body', fingerprint: 'v1:twice' });
+    });
+
+    it('says the same behind the one that confirmed the claim, but not of a tie that an answer that is there let go of', async () => {
+      await link([price]);
+      await linkTest(bulkTest);
+      const first = await letGo({ targets: [price] });
+      await letGo({ tests: [bulkTest] });
+      await link([notice]);
+      await confirm();
+      deleted.add(nameOf(first));
+      code.set(bulkTest, '1');
+      await link([], { tests: [{ target: bulkTest, strength: 'runs-only' }] });
+      expect((await claimNow()).tests).toMatchObject([{ target: bulkTest, fingerprint: 'v1:1' }]);
+      code.set(price, 'x');
+      const said = await refused(() => link([price]));
+      expect(said[0]).toMatch(/has an answer in chg-\w+, before its last one, which has no change record/);
+      expect(said[1]).toMatch(new RegExp(`^${price}: changes/.* and until then nobody can tell`));
+    });
   });
 
   it('is as always on code that was let go, whatever it has now', async () => {

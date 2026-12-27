@@ -3,7 +3,7 @@ import { changeId, claimId, type Capability, type ChangeRecord, type Claim } fro
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saysInDoubt, tiesNotThere, whyNotAsRecorded, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
+import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saysInDoubt, tiesNotThere, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -282,16 +282,26 @@ function whenItWasAnswered({ answeredIn, tests = [], provenance: { confirmedAt }
 }
 
 /** Why nobody can tell who confirmed a claim, or if somebody did: an answer before its last one cannot be read as one. */
-function whyNoAnswerBefore(claim: Claim, { byClaim, records, changeFiles, names }: Recorded): string[] {
-  const { answers: [last = []], confirmed, stops } = answersBack(claim, byClaim.get(claim.id));
-  if (confirmed || stops === undefined) return [];
-  const { change, file: from, inRing } = stops;
-  if (inRing) return ['has answers that come one after another in a ring: put their records back from git as they were'];
+function whyNoAnswerBefore(claim: Claim, recorded: Recorded): string[] {
+  const back = answersBack(claim, recorded.byClaim.get(claim.id));
+  if (back.confirmed || back.stops === undefined) return [];
+  const isMissing = !back.stops.inRing && !recorded.changeFiles.has(back.stops.change);
+  return [`${whyTheyStop(back.answers, back.stops, recorded)}${isMissing ? `. ${staysInDoubt}` : ''}`];
+}
+
+function whyTheyStop([last = []]: AnswersBack['answers'], { change, file: from, inRing }: NonNullable<AnswersBack['stops']>, { records, changeFiles, names }: Recorded): string {
+  if (inRing) return 'has answers that come one after another in a ring: put their records back from git as they were';
   const file = changeFiles.get(change);
-  if (file === undefined) return [`${answerIsMissing(change, names)}. ${staysInDoubt}`];
-  if (!records.some(({ record }) => record.id === change)) return [`has an answer in ${file}, before its last one, which cannot be read: mend that file first`];
+  if (file === undefined) return answerIsMissing(change, names);
+  if (!records.some(({ record }) => record.id === change)) return `has an answer in ${file}, before its last one, which cannot be read: mend that file first`;
   const which = last.some((one) => one.file === from) ? 'its last answer' : 'an answer';
-  return [`has ${which} in ${from}, which comes after ${change}, and ${file} is not an answer about it: put that record back from git as it was`];
+  return `has ${which} in ${from}, which comes after ${change}, and ${file} is not an answer about it: put that record back from git as it was`;
+}
+
+/** Why the answers of a claim cannot all be read back from its last one, also when one that is there confirmed it. Each to be read after its id. */
+export function whyNotEveryAnswer(claim: Claim, recorded: Recorded): string[] {
+  const { answers, stops } = answersBack(claim, recorded.byClaim.get(claim.id));
+  return stops === undefined ? whyNoAnswer(claim, recorded) : [whyTheyStop(answers, stops, recorded)];
 }
 
 /**

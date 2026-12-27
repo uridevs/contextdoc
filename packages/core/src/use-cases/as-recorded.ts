@@ -89,8 +89,8 @@ export function answersBack(claim: Claim, its: ClaimRecords | undefined): Answer
   return { answers: confirmed ? answers.slice(0, confirming + 1) : answers, confirmed, ...(stops !== undefined && { stops }) };
 }
 
-/** The same, past the one that confirmed the claim: every answer that there is on the way back. */
-function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<AnswersBack, 'answers' | 'stops'> {
+/** The same, past the one that confirmed the claim: every answer that there is on the way back, and whether they are all. */
+function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<AnswersBack, 'answers' | 'stops'> & { isWhole: boolean } {
   const answers: RecordedAnswer[][] = [];
   const seen = new Set<string>();
   let group = lastAnswersOf(claim, its);
@@ -102,9 +102,9 @@ function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<Answ
     group.forEach((one) => { seen.add(one.change); });
     group = (its?.answers ?? []).filter((one) => one.change === change);
     const inRing = seen.has(change);
-    if (inRing || group.length === 0) return { answers, stops: { change, file: next.file, inRing } };
+    if (inRing || group.length === 0) return { answers, stops: { change, file: next.file, inRing }, isWhole: false };
   }
-  return { answers };
+  return { answers, isWhole: claim.answeredIn === undefined || answers.length > 0 };
 }
 
 /** A tie that the records of a claim have and the claim does not. */
@@ -113,8 +113,8 @@ export interface TieNotThere {
   kind: KindOfTie;
   /** The record that has it: the first answer back from the last one that does or, when none does, the last of link. */
   file: string;
-  /** Which one that is. */
-  in: 'last-answer' | 'answer' | 'link';
+  /** Which one that is. 'untold' is any of them, for a tie that tiesNotTold gives. */
+  in: 'last-answer' | 'answer' | 'link' | 'untold';
   /** As it can be put back: as that answer has it or, when none does, as any record of link. The one of `file` is the first. */
   ties: readonly { file: string; tie: Anchor | TestRef }[];
   /** The last record that let go of it and is not on the way back from the last answer, so it does not count. */
@@ -130,8 +130,7 @@ export interface TieNotThere {
 export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyRecordIsRead: boolean): TieNotThere[] {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
   if (its === undefined || claim.status === 'retired') return [];
-  const { answers, stops } = everyAnswerBack(claim, its);
-  const isWhole = stops === undefined && (claim.answeredIn === undefined || answers.length > 0);
+  const { answers, isWhole } = everyAnswerBack(claim, its);
   const others = tiesBesidesAnswers(its);
   // While one on the way is not there, nobody knows which are behind it.
   const offTheWay = isWhole ? its.answers.filter((one) => !answers.flat().includes(one)) : [];
@@ -144,12 +143,39 @@ export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyR
       const letGoIn = offTheWay.filter(({ answer }) => letsGoOf(target, kind, answer)).at(-1)?.file;
       const its = { target, kind, ...(letGoIn !== undefined && { letGoIn }) };
       if (said !== undefined) return [{ ...its, file: said.file, in: said.isLast ? 'last-answer' : 'answer', ties: said.ties }];
-      const linked = others.flatMap((one) => one[kind].filter((tie) => tie.target === target).map((tie) => ({ file: one.file, tie }))).reverse();
+      const linked = tiesTo(target, kind, others);
       const [last] = linked;
       if (last === undefined || !isWhole || !everyRecordIsRead) return [];
       return [{ ...its, file: last.file, in: 'link', ties: linked }];
     });
   });
+}
+
+/**
+ * While an answer on the way back from the last one is not there, the ties that any record of the claim has, and neither the
+ * claim nor the answers that are there say anything of: nobody can tell whether that one let go of them.
+ */
+export function tiesNotTold(claim: Claim, its: ClaimRecords | undefined): TieNotThere[] {
+  if (its === undefined) return [];
+  const { answers, isWhole } = everyAnswerBack(claim, its);
+  if (isWhole) return [];
+  const records = [
+    ...its.answers.flatMap(({ file, answer }) => [...(answer.op === 'unlink' ? [answer.from] : []), answer].map(({ anchors = [], tests = [] }) => ({ file, anchors, tests }))),
+    ...tiesBesidesAnswers(its),
+  ];
+  return (['anchors', 'tests'] as const).flatMap((kind) =>
+    [...new Set(records.flatMap((one) => one[kind].map(({ target }) => target)))].flatMap((target): TieNotThere[] => {
+      const ties = tiesTo(target, kind, records);
+      const [last] = ties;
+      if (last === undefined || isTo(target, claim[kind]) || lastSaid(target, kind, answers) !== undefined) return [];
+      return [{ target, kind, file: last.file, in: 'untold', ties }];
+    }),
+  );
+}
+
+/** The ones that those records have, from the last record. */
+function tiesTo(target: string, kind: KindOfTie, records: readonly RecordedTies[]): { file: string; tie: Anchor | TestRef }[] {
+  return records.flatMap((one) => one[kind].filter((tie) => tie.target === target).map((tie) => ({ file: one.file, tie }))).reverse();
 }
 
 export type KindOfTie = 'anchors' | 'tests';
