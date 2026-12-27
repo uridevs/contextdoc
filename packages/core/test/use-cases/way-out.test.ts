@@ -46,7 +46,7 @@ const made = (one: PeopleRecordCase): Promise<void> => now(one.id, textOf(one));
 type Choose = Extract<WayOut, { do: 'choose' }>;
 type TakeOut = Extract<WayOut, { do: 'take-out' }>;
 const choose = (id: string, how: Partial<Choose> = {}): WayOut => ({ file: fileOf(id), do: 'choose', change: `chg-${id.padStart(8, '0')}`, inCommits: true, added: false, before: [], ...how });
-const takeOut = (id: string, how: Partial<TakeOut> = {}): WayOut => ({ file: fileOf(id), do: 'take-out', holds: 'nothing', before: [], ...how });
+const takeOut = (id: string, how: Partial<TakeOut> = {}): WayOut => ({ file: fileOf(id), do: 'take-out', change: `chg-${id.padStart(8, '0')}`, holds: 'nothing', before: [], ...how });
 const first = { id: 'a1', list: [ada] };
 const second = { id: 'a2', after: ['a1'], list: [ada, pedro], add: [pedro] };
 const without = (text: string, name: string): string => text.replace(`      - ${name}\n`, '');
@@ -121,7 +121,7 @@ describe('the way out of a file that stops the commands', () => {
     instead.set(`${keyOf('a2')}.yaml`, { name: 'copy.yaml', ok: true, text: '' });
     await now('a2', '');
     const its: WayOut = { file: 'changes/copy.yaml', do: 'choose', inCommits: true, added: false, before: [] };
-    const nothing: WayOut = { ...takeOut('a2'), file: 'changes/copy.yaml' };
+    const nothing: WayOut = { file: 'changes/copy.yaml', do: 'take-out', holds: 'nothing', before: [] };
     for (const [path, expected] of [
       [`.contextdoc/${fileOf('a2')}`, its],
       ['.contextdoc/changes/copy.yaml', its],
@@ -137,9 +137,15 @@ describe('the way out of a file that stops the commands', () => {
   it('is to get the whole history first, whatever the part that is there has', async () => {
     await now('a1', '');
     git.set(fileOf('a1'), { ...inCommits(`.contextdoc/${fileOf('a1')}`), whole: false });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'get-history' }]);
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'get-history', change: 'chg-000000a1' }]);
     git.set(fileOf('a1'), { ...none, whole: false, noRemote: true });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'get-history', noRemote: true }]);
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'get-history', change: 'chg-000000a1', noRemote: true }]);
+  });
+
+  it('says that a merge is not finished, also when git has no version of it', async () => {
+    await now('a1', '');
+    git.set(fileOf('a1'), { ...none, merging: true });
+    expect(await ways()).toEqual([takeOut('a1', { merging: true })]);
   });
 
   it('is to update when it is of a newer version, and git is not asked', async () => {
@@ -163,9 +169,9 @@ describe('the way out of a file that stops the commands', () => {
     await expect(waysOut({ store, history: { of: () => Promise.reject(new Error('a bug')) } })).rejects.toThrow('a bug');
   });
 
-  it('is to take it out when the store is in no repository', async () => {
+  it('is to take it out when the store is in no repository, and says so', async () => {
     await now('a1', '');
-    expect(await waysOut({ store, history: { of: () => Promise.resolve(undefined) } })).toEqual([takeOut('a1')]);
+    expect(await waysOut({ store, history: { of: () => Promise.resolve(undefined) } })).toEqual([takeOut('a1', { noGit: true })]);
   });
 
   describe('says what would be lost with one that is to be taken out', () => {

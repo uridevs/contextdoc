@@ -26,6 +26,6 @@ export interface FileHistory {
 export interface VersionInGit {
   /** From the root of the repository. */
   path: string;
-  /** The one that git gives to what the file had. */
+  /** The one that git gives to what the file had, or all zeros where the commit took it out. */
   id: string;
 }

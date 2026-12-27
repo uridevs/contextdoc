@@ -198,8 +198,7 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
     const raw = commits.length === 0 ? [] : partsOf(await git(['diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '-z', '--', ...where], commits));
     return raw.flatMap((part, at) => {
       const id = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(part)?.[1];
-      // All zeros where the commit took it out.
-      return id === undefined || /^0+$/.test(id) ? [] : [{ id, path: raw[at + 1] ?? '' }];
+      return id === undefined ? [] : [{ id, path: raw[at + 1] ?? '' }];
     });
   }
 

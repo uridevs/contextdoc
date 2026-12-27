@@ -16,14 +16,17 @@ export type WayOut = { file: string } & (
   /** Nobody knows what git has, until git can be read. */
   | { do: 'mend-git'; why: readonly string[] }
   /** The clone does not have the whole history, and what is missing can have the good version. With no remote, only another copy has it. */
-  | { do: 'get-history'; noRemote?: true }
+  | { do: 'get-history'; change?: string; noRemote?: true }
   /**
    * Git has versions of it, and a person chooses: nothing here says which one is good. The change is the one to look for. Added is only
    * for a version that git add left, that no commit has and that is not what the file has now. Merging is while a merge is not finished.
    */
   | { do: 'choose'; change?: string; inCommits: boolean; merging?: true; added: boolean; before: readonly string[] }
-  /** Git has no version of it but, at most, the one that is there now, added. What it holds would be lost: a record of the list can be made again, and any other one cannot. */
-  | { do: 'take-out'; holds: 'nothing' | 'list' | 'other'; before: readonly string[] }
+  /**
+   * No other version of it was found where git names what it has, or the store is in no repository. Git can keep one that nothing names, so
+   * that is looked for first. What it holds would be lost: a record of the list can be made again, and any other one cannot.
+   */
+  | { do: 'take-out'; change?: string; holds: 'nothing' | 'list' | 'other'; noGit?: true; merging?: true; before: readonly string[] }
 );
 // Before are the files of the records that it comes after, when it can be read: the changed one can be one of them, and this one be good.
 
@@ -39,22 +42,25 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
   async function wayTo(file: string): Promise<DistributedOmit<WayOut, 'file'>> {
     if (because.get(file) === 'newer') return { do: 'update' };
     if (because.get(file) === 'not-opened') return { do: 'let-open' };
-    let its: FileHistory;
+    let its: FileHistory | undefined;
     try {
-      its = (await history.of(file)) ?? { whole: true, inCommits: [] };
+      its = await history.of(file);
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
       return { do: 'mend-git', why: [error.message, ...error.problems] };
     }
-    if (!its.whole) return { do: 'get-history', ...(its.noRemote === true && { noRemote: true }) };
     const kept = records.find((one) => one.file === file);
     const change = changeAnywhereIn(file) ?? kept?.record.id;
+    const ofIt = change === undefined ? {} : { change };
+    if (its?.whole === false) return { do: 'get-history', ...ofIt, ...(its.noRemote === true && { noRemote: true }) };
     const after = kept === undefined ? [] : (whatItSaysOfPeople(kept)?.after ?? []);
     const before = sortIds(new Set(after.flatMap((one) => changeFiles.get(one) ?? []))).filter((one) => one !== file);
+    if (its === undefined) return { do: 'take-out', ...ofIt, holds: await whatItHolds(file), noGit: true, before };
+    const merging = its.merging === true ? ({ merging: true } as const) : {};
     const versions = its.inCommits.filter(({ path }) => canBe(file, change, path));
     const added = its.added !== undefined && !versions.some(({ id }) => id === its.added);
-    if (versions.length > 0 || added) return { do: 'choose', ...(change !== undefined && { change }), inCommits: versions.length > 0, ...(its.merging === true && { merging: true }), added, before };
-    return { do: 'take-out', holds: await whatItHolds(file), before };
+    if (versions.length > 0 || added) return { do: 'choose', ...ofIt, inCommits: versions.length > 0, ...merging, added, before };
+    return { do: 'take-out', ...ofIt, holds: await whatItHolds(file), ...merging, before };
   }
 
   /** Itself, its change in another file or, when nothing says its change, a record that is no longer here. */

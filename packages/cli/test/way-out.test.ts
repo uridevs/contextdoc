@@ -93,7 +93,8 @@ async function ways(): Promise<WayOut[]> {
 
 type Choose = Extract<WayOut, { do: 'choose' }>;
 const choose = (id: string, how: Partial<Choose> = {}): WayOut => ({ file: fileOf(id), do: 'choose', change: `chg-${id.padStart(8, '0')}`, inCommits: true, added: false, before: [], ...how });
-const nothing = { do: 'take-out', holds: 'nothing', before: [] } as const;
+type TakeOut = Extract<WayOut, { do: 'take-out' }>;
+const takeOut = (id: string, how: Partial<TakeOut> = {}): WayOut => ({ file: fileOf(id), do: 'take-out', change: `chg-${id.padStart(8, '0')}`, holds: 'nothing', before: [], ...how });
 
 describe('what git has of a file', () => {
   const add = (): void => { git('add', '--all'); };
@@ -126,15 +127,15 @@ describe('what git has of a file', () => {
     const text = await made(first);
     await write('a1', '');
     add();
-    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing }]);
+    expect(await ways()).toEqual([takeOut('a1')]);
     await write('a1', without(text, ada));
     expect(await ways()).toEqual([choose('a1', { inCommits: false, added: true })]);
     add();
-    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing, holds: 'list' }]);
+    expect(await ways()).toEqual([takeOut('a1', { holds: 'list' })]);
     // As git stores it, whatever ends the lines in the folder.
     git('config', 'core.autocrlf', 'true');
     await write('a1', without(text, ada).replaceAll('\n', '\r\n'));
-    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing, holds: 'list' }]);
+    expect(await ways()).toEqual([takeOut('a1', { holds: 'list' })]);
     await write('a1', text);
     commit();
     await write('a1', '');
@@ -160,11 +161,46 @@ describe('what git has of a file', () => {
     expect(await ways()).toEqual([choose('a1')]);
   });
 
+  it('is found though only the other side of a merge that is not finished has it', async () => {
+    const start = git('rev-parse', 'HEAD');
+    await made(first);
+    const theirs = commit();
+    git('reset', '--quiet', '--hard', start);
+    git('reflog', 'expire', '--expire=now', '--all');
+    git('merge', '--quiet', '--no-ff', '--no-commit', theirs);
+    await write('a1', '');
+    add();
+    expect(await ways()).toEqual([choose('a1', { merging: true })]);
+  });
+
+  it('is found though only a merge itself made it', async () => {
+    git('switch', '--quiet', '--create', 'other');
+    commit();
+    git('switch', '--quiet', 'main');
+    git('merge', '--quiet', '--no-ff', '--no-commit', 'other');
+    await made(first);
+    commit();
+    await write('a1', '');
+    add();
+    expect(await ways()).toEqual([choose('a1')]);
+  });
+
+  it('is found though git had it only in another folder, or with a name that does not say its change', async () => {
+    const { text } = peopleRecord(first);
+    await mkdir(join(root, 'old'));
+    await writeFile(join(root, 'old', `${keyOf('a1')}.yaml`), text);
+    await writeFile(join(root, '.contextdoc', 'changes', 'copy.yaml'), text);
+    commit();
+    await write('a1', '');
+    await writeFile(join(root, '.contextdoc', 'changes', 'copy.yaml'), '');
+    expect(await ways()).toEqual([choose('a1'), { file: 'changes/copy.yaml', do: 'choose', inCommits: true, added: false, before: [] }]);
+  });
+
   it('is nothing when only another record is in git', async () => {
     await made(first);
     commit();
     await write('a2', '');
-    expect(await ways()).toEqual([{ file: fileOf('a2'), ...nothing }]);
+    expect(await ways()).toEqual([takeOut('a2')]);
   });
 
   it('is the one of its change, when it was given another name or its folder was moved', async () => {
@@ -219,7 +255,7 @@ describe('what git has of a file', () => {
     commit();
     const clone = join(folder, 'clone');
     gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
-    expect(await waysAt(clone)).toEqual([{ file: fileOf('a1'), do: 'get-history' }]);
+    expect(await waysAt(clone)).toEqual([{ file: fileOf('a1'), do: 'get-history', change: 'chg-000000a1' }]);
     gitAt(clone, 'fetch', '--quiet', '--unshallow');
     expect(await waysAt(clone)).toEqual([choose('a1')]);
   });
@@ -238,7 +274,7 @@ describe('when git cannot say', () => {
   it('is to take it out in a folder with no repository, where there is nothing to put back', async () => {
     await write('a1', '');
     await rm(join(root, '.git'), { recursive: true });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing }]);
+    expect(await ways()).toEqual([takeOut('a1', { noGit: true })]);
   });
 
   it('is to mend git when there is no git, or when the repository is broken, and never to take it out', async () => {
@@ -313,7 +349,7 @@ describe('git is asked in the repository of the store', () => {
     expect(await waysAt(root, folder, { GIT_DIR: apart, GIT_WORK_TREE: root })).toEqual([choose('a1')]);
     const other = join(folder, 'other');
     await mkdir(other);
-    expect(await waysAt(root, other, { GIT_DIR: apart })).toEqual([{ file: fileOf('a1'), ...nothing }]);
+    expect(await waysAt(root, other, { GIT_DIR: apart })).toEqual([takeOut('a1', { noGit: true })]);
   });
 
   it('and with the index that a hook is given, when it is of the same repository', async () => {
