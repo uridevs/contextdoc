@@ -65,7 +65,7 @@ interface Capability {
   id: string;                 // slug, e.g. "order-placement"
   title: string;
   summary: string;            // one paragraph, product language
-  owners: string[];           // who confirms product rules
+  owners: string[];           // whom to ask about it: it gives no permission to answer (ADR-0024)
   paths: string[];            // globs, used as routing fallback
   claims: Claim[];            // recorded layer: what the code does not say
   behaviors: Behavior[];      // what the code does: imported or derived, never confirmed
@@ -83,11 +83,11 @@ interface Claim {
   anchors: Anchor[];
   tests?: TestRef[];          // rules and edge cases only
   sources: SourceRef[];       // change, commit, PR, ticket, page, interview
-  provenance: {
+  provenance: {               // who wrote it and who confirmed it: what each answer left is in the change records (ADR-0024)
     recordedBy: Actor;        // { type: 'human' | 'agent', name, model? }
     recordedAt: string;
     changeId: string;
-    confirmedBy?: Actor;      // always a human
+    confirmedBy?: Actor;      // always a human, whom a record of the list ever added
     confirmedAt?: string;
     atCommit: string;
   };
@@ -124,7 +124,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // add | link | confirm | reaffirm | correct | retire, one per claim; the first three are built (ADR-0024)
+  delta: DeltaOp[];           // one per claim: add | link | confirm | reaffirm | correct | retire; or one people, for the list. Built: add, link, confirm and people (ADR-0024)
   status: 'open' | 'applied' | 'discarded';
 }
 ```
@@ -137,7 +137,7 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 <store>/
   contextdoc.yaml           # policy profile and settings
   capabilities/<id>.yaml    # canonical model: capability, claims, anchors
-  changes/<date>-<id>.yaml  # change records with their deltas, also those of the answers: they are the log, and nothing edits one
+  changes/<date>-<id>.yaml  # change records with their deltas, also those of the answers and of the list of who can answer: they are the log, and nothing edits one
   views/                    # generated Markdown, never edited by hand
   .lock/                    # only while a command writes: empty folders, which git does not see (ADR-0024)
 ```
@@ -149,7 +149,7 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 | From | To | When |
 |---|---|---|
 | `proposed` | `inferred` | The delta that carries it is applied: it is written down, and no person stands behind it yet |
-| `inferred` | `confirmed` | A person confirms it |
+| `inferred` | `confirmed` | A person whose name is on the list of [who can answer](#who-can-answer) confirms it |
 | `inferred`, `confirmed` | `in-doubt` | Its code is not the one a person last saw, and no accepted test holds it; or its code is not there; or it is not what its change records say. It is worked out each time a claim is shown, and stored only when a tie of a claim in doubt is changed ([ADR-0025](adr/0025-a-doubt-is-worked-out.md)) |
 | `in-doubt` | `inferred`, `confirmed`, as it was | Its code and its change records are again as they were, and `in-doubt` was not stored |
 | `in-doubt` | `confirmed` | A person reaffirms or corrects it |
@@ -157,7 +157,40 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 
 A claim is also shown as `not-checked`, which is never stored, while some of its code cannot be read or compared and nothing puts it in doubt, whatever it was before. Without the repository, that is every claim tied to code.
 
-Only a person confirms a claim. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
+Only a person confirms a claim, with a name that is on the list. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
+
+## Who can answer
+
+Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-who-resolves-a-claim.md)). It is in the change records and nowhere else: each change of the list writes a `people` record with the whole list as it leaves it. `owners` says whom to ask about a capability, and gives no permission.
+
+- **On the list is whoever is in its last record:** the one that no other comes after, by `after` and not by date. When two branches that changed the list are joined there can be several last ones, and only whoever is in all of them can answer. If they do not say the same, `check` and `lint` fail and name who is not in all of them.
+- **It starts with an answer.** `init` makes the store, and then asks the person at the terminal whether to start the list, with them alone on it. `people start` asks the same later. Until somebody says yes, nobody can confirm a claim.
+- **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. Then it takes only somebody who is in one of the last records. There is no command yet to change the list in another way.
+- **Who somebody is** is the name in `git config user.name`, read at that moment and shown in the question. `CONTEXTDOC_ACTOR_NAME` says who writes a claim, and does not count here. Two names are the same when they are written the same, capital letters included, after Unicode NFC and with every run of spaces as one.
+- **An answer counts if a record of the list ever added who gave it,** also if they are not on the list now. If none did, the claim is in doubt, also when it was confirmed before there was a list.
+- **While a change record cannot be read, or the last one of the list is not what its change left,** no command stores a name, an owner or an answer: that record may be the one that says who is on the list. `check` and `lint` name the file and say what to do with git.
+
+### How a person answers
+
+`confirm`, `people start` and `init` ask in a terminal. They ask nothing when the input or the output is not one, when a tool that runs agents says that it started the command, or when git has no name for the person. The question shows all that the answer will store, and only `y` or `yes` is a yes. What was typed before the question, or just as it appears, does not answer it, but for a key that a very slow connection, such as SSH, delivers late. When something was typed too soon, the program says so and asks again. After a yes all is read again, with the lock that the write uses, and if anything is not what was on the screen, nothing of the answer is saved.
+
+| What happens | `init` | `people start` and `confirm` |
+|---|---|---|
+| A yes, and it was saved | 0 | 0 |
+| Any other answer | 0, and the store has no list | 1 |
+| Nobody can be asked, or the person cannot answer | 0, and the store has no list | 2 |
+| Something changed while it asked | 2, and the store is there | 2 |
+| Ctrl-C at the question | 130, and the store is there | 130 |
+
+The exit code of `init` says whether the store was made, and not whether there is a list: that is why a no is 0 there. The last two rows are the exception, because somebody stopped it or a yes could not be saved.
+
+### What the list does not do
+
+The list avoids slips and shortcuts. It does not prove who answered, and it does not stop somebody, or an agent, who wants to cheat.
+
+- Whoever has in git a name that is on the list can answer.
+- When all the records of the list are missing, anybody can start it again. So a change in them has to be looked at in the pull request.
+- The names go into git with the store, and stay in its history after somebody leaves the list.
 
 ## Policy profiles
 
