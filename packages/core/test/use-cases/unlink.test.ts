@@ -457,6 +457,25 @@ describe('an answer that confirms nothing, among the records', () => {
     expect(await problems()).toBe(`claim ${rule} was confirmed in changes/${confirmed}.yaml, whose actor has an email, and only names are stored: take that email out of that file`);
   });
 
+  it('leaves in doubt a claim that has an e-mail in it, put by hand, and says in which one, also behind the last one and when nobody confirmed', async () => {
+    const withEmail = (record: string): Promise<void> => edit('change', record, `  name: ${pedro}\n`, `  name: ${pedro}\n  email: pedro@example.com\n`);
+    const [start, end] = [`claim ${rule} has`, 'whose actor has an email, and only names are stored: take that email out of that file'];
+    const first = await letGo({ targets: [notice] });
+    await withEmail(first);
+    expect(await problems()).toBe(`${start} its last answer in changes/${first}.yaml, ${end}`);
+    expect((await shown()).status).toBe('in-doubt');
+    await edit('change', first, '  email: pedro@example.com\n', '');
+    expect(await problems()).toBe('');
+
+    await confirm();
+    const [second, third] = [await letGo({ targets: [whole] }), await letGo({ tests: [taxTest] })];
+    await withEmail(second);
+    expect(await problems()).toBe(`${start} an answer in changes/${second}.yaml, ${end}`);
+    await withEmail(third);
+    expect((await problems()).split('\n')).toEqual([`${start} its last answer in changes/${third}.yaml, ${end}`, `${start} an answer in changes/${second}.yaml, ${end}`]);
+    expect(await problems()).not.toContain('@');
+  });
+
   it('counts nothing of a copy of its record that has another name, which is named', async () => {
     const record = await letGo({ targets: [notice] });
     const tie = '      - target: src/new.ts\n        mode: file\n        fingerprint: v1:new\n';

@@ -197,6 +197,7 @@ function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly R
     ...(claim.text === answer.text ? [] : [another('text', answer.text)]),
     ...(claim.status === answer.status ? [] : [another('status', answer.status)]),
     ...whyNotConfirmedSo(claim, last, back),
+    ...whyAnEmailInWhatLetGo(last, back),
     ...letGo.map(({ target }) => `is not tied to ${target}, and ${file}, its last answer, has that tie: put it back as it is there`),
     ...whyNotTiedAsRecorded(claim, [its, ...later]),
   ];
@@ -231,8 +232,21 @@ function whyNotConfirmedSo({ status, provenance: { confirmedBy, confirmedAt } }:
 function whyNotTheSameEmail(confirmedBy: Actor | undefined, { email }: Actor, hasIt: string): string[] {
   if (confirmedBy === undefined || confirmedBy.email === email) return [];
   return confirmedBy.email === undefined
-    ? [`${hasIt}, whose actor has an email, and only names are stored: take that email out of that file`]
+    ? [emailInRecord(hasIt)]
     : ['has an email in its confirmedBy, and only names are stored: take that email out'];
+}
+
+/** The same for the answers that let go of ties, back to the one that confirmed the claim. Nothing in the claim has their author. */
+function whyAnEmailInWhatLetGo(last: RecordedAnswer, { answers: [, ...before] }: AnswersBack): string[] {
+  const hasIt = ({ actor, answer }: RecordedAnswer): boolean => answer.op === 'unlink' && actor.email !== undefined;
+  return [
+    ...(hasIt(last) ? [emailInRecord(`has its last answer in ${last.file}`)] : []),
+    ...before.flatMap((its) => (its.every(hasIt) ? its.slice(0, 1).map(({ file }) => emailInRecord(`has an answer in ${file}`)) : [])),
+  ];
+}
+
+function emailInRecord(hasIt: string): string {
+  return `${hasIt}, whose actor has an email, and only names are stored: take that email out of that file`;
 }
 
 function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): string[] {
