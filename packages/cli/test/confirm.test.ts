@@ -389,7 +389,7 @@ describe('who is not on the list', () => {
 
 describe('a claim that cannot be confirmed', () => {
   it.each<[string, () => Promise<unknown>, string]>([
-    ['in doubt', () => edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6'), `${bulk} is in doubt, so it cannot be confirmed: a person has to reaffirm, correct or retire it`],
+    ['in doubt', () => edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6'), `${bulk} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`],
     ['not checked', () => appendFile(at(pricing), '\nexport function free() { return ; ) }\n'), `${bulk} cannot be confirmed, because some of its code cannot be read or compared`],
     ['confirmed', () => confirm(), `${bulk} is already confirmed`],
     ['one that lacks a record', () => rm(at('.contextdoc/changes/2026-12-17-chg-00000001.yaml')), 'changes/2026-12-17-chg-00000001.yaml'],

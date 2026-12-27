@@ -107,7 +107,7 @@ function assertInferred(shown: ShownClaim): void {
     case 'inferred':
       return;
     case 'in-doubt':
-      throw new CommandError(`${id} is in doubt, so it cannot be confirmed: a person has to reaffirm, correct or retire it. Nothing was saved`, linesOfWhy(shown));
+      throw new CommandError(`${id} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`, linesOfWhy(shown));
     case 'not-checked':
       throw new CommandError(`${id} cannot be confirmed, because some of its code cannot be read or compared: mend that first. Nothing was saved`, linesOfWhy(shown));
     case 'confirmed':

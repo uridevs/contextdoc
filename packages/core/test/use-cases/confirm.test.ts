@@ -498,12 +498,12 @@ describe('something that changes while the question is open', () => {
 
 // Check 7.
 describe('a claim that is not shown as inferred', () => {
-  it('is refused in doubt, with why and with what a person has to do, and no command that is not there yet', async () => {
+  it('is refused in doubt, with why, and names no command that is not there', async () => {
     code.set(price, { value: 'another sum' });
     const why = await refused(() => askToConfirm(context, bulk));
-    expect(why).toContain(`${bulk} is in doubt, so it cannot be confirmed: a person has to reaffirm, correct or retire it`);
+    expect(why).toContain(`${bulk} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`);
     expect(why).toContain(`In doubt: ${price}: has changed since it was linked`);
-    expect(why).not.toMatch(/ctxdoc (reaffirm|correct|retire)/);
+    expect(why).not.toMatch(/reaffirm|correct|retire/);
   });
 
   it('is refused not checked, with the code and why', async () => {
