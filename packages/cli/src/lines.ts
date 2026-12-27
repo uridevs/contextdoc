@@ -11,8 +11,15 @@ const usualColumns = 80;
 /** With less room than this for a text, the terminal cuts it, and nothing can be done. */
 const leastRoom = 8;
 
-/** A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. */
-export function linesFor(line: string, columns: number | undefined): string[] {
+/** What is printed: a line of the tool, or a command for a shell, to be copied. */
+export type Line = string | { command: string };
+
+/**
+ * A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. A command is
+ * never cut: with a line break inside, a shell would run it by halves.
+ */
+export function linesFor(line: Line, columns: number | undefined): string[] {
+  if (typeof line !== 'string') return [`    ${visible(line.command)}`];
   const text = visible(line);
   if (columns === undefined) return [text];
   const [first = '', ...others] = partsOf(text, roomIn(columns, 0), roomIn(columns, goesOn.length));

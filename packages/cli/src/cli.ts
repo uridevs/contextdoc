@@ -30,6 +30,7 @@ import {
   showPeople,
   startPeople,
   testStrengths,
+  waysOut,
   whyNotOneLine,
   type Actor,
   type AnswerContext,
@@ -50,12 +51,13 @@ import {
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
-import { linesFor } from './lines.js';
+import { linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople } from './people-lines.js';
 import { confirmPrompt, modeNames, printQuestion, printStartQuestion, startPrompt } from './question.js';
 import { openRepository, placeIn } from './repository-files.js';
+import { linesOfWaysOut } from './way-out-lines.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h). A command that the person stops while it
@@ -72,12 +74,15 @@ const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed'
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
   let stopCode: number | undefined;
-  const openFolder = (folder: string): OpenedStore =>
-    openDirectory(folder, environment, (code) => {
+  let opened: OpenedStore | undefined;
+  const openFolder = (folder: string): OpenedStore => {
+    opened = openDirectory(folder, environment, (code) => {
       stopCode = code;
     });
+    return opened;
+  };
   // Everything printed goes through one of these two, which mark or escape what is not seen in a text.
-  const out = (line: string): void => {
+  const out = (line: Line): void => {
     environment.stdout(textOfLines(linesFor(line, environment.terminal?.columns('stdout'))));
   };
   const outJson = (value: unknown): void => {
@@ -85,7 +90,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   };
 
   // And what goes wrong, through this one, each line with its own indent.
-  const outError = (...lines: string[]): void => {
+  const outError = (...lines: Line[]): void => {
     environment.stderr(textOfLines(lines.flatMap((line) => linesFor(line, environment.terminal?.columns('stderr')))));
   };
 
@@ -116,6 +121,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
     }
     return store;
+  }
+
+  /** What to do with each file that stops the commands that store a name, an owner or an answer. */
+  async function whatToMend(store: OpenedStore): Promise<Line[]> {
+    const ways = await waysOut({ store, history: environment.git.history(store.folder) });
+    return linesOfWaysOut(ways, shownPath(environment.cwd, store.folder));
   }
 
   function answerContext(store: Store): AnswerContext {
@@ -404,6 +415,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(`The claims of ${file} were not checked, because it cannot be read.`);
       });
       if (problems.length > 0) out(`${String(problems.length)} ${problems.length === 1 ? 'problem' : 'problems'} in the store, named above.`);
+      if (problems.length > 0) (await whatToMend(store)).forEach(out);
       if (toReview.length > 0 || problems.length > 0) exitCode = PROBLEMS_FOUND;
     });
 
@@ -493,11 +505,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 when there is something. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
-      const problems = await lintStore(openFolder(await locateStore(environment, storeOption())));
+      const store = openFolder(await locateStore(environment, storeOption()));
+      const problems = await lintStore(store);
       if (options.json === true) {
         outJson(problems);
       } else {
         problems.forEach(printProblem);
+        if (problems.length > 0) (await whatToMend(store)).forEach(out);
       }
       exitCode = problems.length === 0 ? DONE : PROBLEMS_FOUND;
     });
@@ -512,6 +526,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     }
     if (error instanceof CommandError) {
       outError(`ctxdoc: ${error.message}`, ...error.problems.map((problem) => `  ${problem}`));
+      if (error instanceof StoreToMendError && opened !== undefined) outError(...(await whatToMend(opened).catch(notWhatToMend)));
       return stopCode ?? BAD_USAGE;
     }
     if (error instanceof InvalidStoreIdError) {
@@ -557,6 +572,12 @@ function personAt({ env, terminal }: CliEnvironment, command: string): { termina
 function whatToCommit(files: readonly string[]): string {
   const [these, they] = files.length === 1 ? ['this file', 'it is'] : ['these files', 'they are'];
   return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} in it, the list does not count on the other computers.`;
+}
+
+/** What was refused has been said, so when what to do cannot be found out, lint is what says why. */
+function notWhatToMend(error: unknown): Line[] {
+  if (error instanceof CommandError) return ['ctxdoc lint says what to do.'];
+  throw error;
 }
 
 function textOfLines(lines: readonly string[]): string {
