@@ -52,10 +52,12 @@ export function changePeople(context: AnswerContext, shown: ChangePeopleQuestion
 }
 
 async function prepare({ store, nameInGit }: AnswerContext, { change, names: given }: PeopleToChange): Promise<{ question: ChangePeopleQuestion }> {
-  const names = namesToStore(given);
   const inGit = await nameInGit();
   const recorded = await readRecorded(store);
+  // Before anything of the command is looked at, so that nobody else is told of anything but this.
   const name = whoCanAnswer(inGit, recorded);
+  assertAddsOrRemoves(change);
+  const names = namesToStore(given);
   const { people } = recorded;
   assertCanChange(change, names, people);
   const { list: now, inSome } = people;
@@ -73,6 +75,11 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
       nothingSeen: names.filter((one) => withoutWhatIsNotSeen(one) === ''),
     },
   };
+}
+
+/** Any other would leave a record that says nothing of what changed, and lint would then stop everybody. */
+function assertAddsOrRemoves(change: string): void {
+  if (change !== 'add' && change !== 'remove') throw new CommandError('the list of who can answer can only be changed with add or remove. Nothing was saved');
 }
 
 /** Each one once, as it is stored. One that is refused is said by its place, because it can be an e-mail and end in a log. */
@@ -101,7 +108,8 @@ function assertCanChange(change: 'add' | 'remove', names: readonly string[], peo
 
 /** Two of the command that look the same are given once. */
 function alikeOnes(names: readonly string[], inSome: readonly string[]): { name: string; like: string }[] {
-  const looks = (name: string): string => asOneName(withoutWhatIsNotSeen(name).toUpperCase().toLowerCase());
+  // First in small letters: the capital sharp s gives the small one, and only that one gives two letters.
+  const looks = (name: string): string => asOneName(withoutWhatIsNotSeen(name).toLowerCase().toUpperCase().toLowerCase());
   return names.flatMap((name, index) => {
     if (withoutWhatIsNotSeen(name) === '') return [];
     const others = new Set([...inSome.filter((other) => !names.includes(other)), ...names.slice(0, index)]);

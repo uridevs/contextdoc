@@ -180,6 +180,13 @@ describe('who can change the list', () => {
     expect(await refused(() => ask(what, ana))).toBe(why);
   });
 
+  it.each(both)('is looked at before the names are: whoever is not on it is told only that: %s', async (what) => {
+    await save({ id: 'a1', list: [ada, pedro] });
+    name = marta;
+    const why = await refused(() => askToConfirm(context, rule));
+    for (const names of [['ana@example.com'], [''], ['Ana\nExample'], [pedro], [ana], []]) expect(await refused(() => ask(what, ...names))).toBe(why);
+  });
+
   it.each(both)('is nobody while the list has nobody, and says how to start it: %s', async (what) => {
     expect(await refused(() => ask(what, pedro))).toContain('start it with ctxdoc people start');
   });
@@ -204,6 +211,15 @@ describe('who can change the list', () => {
     const why = await refused(() => ask(what, what === 'add' ? ana : marta));
     expect(why).toMatch(/^no name, owner or answer can be stored until this is mended\. Nothing was saved\n/);
     expect(why).toContain(fileOf('a1'));
+  });
+
+  it.each(['Remove', 'toString', ''])('adds or removes, and does nothing else, whatever the caller sends: %j', async (sent) => {
+    await save({ id: 'a1', list: [marta, pedro] });
+    const other = sent as Change;
+    expect(await refused(() => ask(other, marta))).toBe('the list of who can answer can only be changed with add or remove. Nothing was saved');
+    const shown = await ask('remove', marta);
+    expect(await refused(() => changePeople(context, { ...shown, change: other }))).toMatch(startAgain);
+    await endsWell();
   });
 
   it('is asked before anything is shown whether there is a folder to write in', async () => {
@@ -426,6 +442,25 @@ describe('the names of the command', () => {
     await endsWell();
   });
 
+  it.each([
+    ['the sharp s and its capital', 'Gro\u00DF Example', 'GRO\u1E9E EXAMPLE'],
+    ['the sharp s and the two letters that are its capitals', 'Gro\u00DF Example', 'GROSS EXAMPLE'],
+    ['its capital and those two letters', 'GRO\u1E9E EXAMPLE', 'gross example'],
+    // In capitals and back, the first is three characters and the second is two.
+    ['accents that a change of capitals takes apart', '\u0390 Example', '\u03AA\u0301 Example'],
+  ])('bring it whatever the capital letters are made of: %s', async (_what, one, two) => {
+    await save({ id: 'a1', list: [pedro, one].sort() });
+    expect((await ask('add', two)).alike).toEqual([{ name: two, like: one }]);
+    await save({ id: 'a2', after: ['a1'], list: [pedro, two].sort(), add: [two], remove: [one] });
+    expect((await ask('add', one)).alike).toEqual([{ name: one, like: two }]);
+  });
+
+  it('bring one warning, and not two, when both are of the command and the last records do not say the same', async () => {
+    const small = 'marta example';
+    await save({ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [marta, pedro], add: [marta] }, { id: 'a3', after: ['a1'], list: [pedro, small], add: [small] });
+    expect((await ask('remove', marta, small)).alike).toEqual([{ name: small, like: marta }]);
+  });
+
   it('bring it too when the other one is in only some of the last records', async () => {
     await save({ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [marta, pedro], add: [marta] }, { id: 'a3', after: ['a1'], list: [ana, pedro], add: [ana] });
     expect(await ask('add', 'marta example')).toMatchObject({ out: [ana, marta], alike: [{ name: 'marta example', like: marta }] });
@@ -434,5 +469,6 @@ describe('the names of the command', () => {
   it('bring another one when nothing of them is seen', async () => {
     await save({ id: 'a1', list: [pedro] });
     expect(await ask('add', '\u200B', '\u2800', ana)).toMatchObject({ names: [ana, '\u200B', '\u2800'], nothingSeen: ['\u200B', '\u2800'], alike: [] });
+    for (const unseen of ['\u00AD', '\uFEFF', '\u200B \u200B']) expect(await ask('add', unseen, ana)).toMatchObject({ nothingSeen: [unseen], alike: [] });
   });
 });
