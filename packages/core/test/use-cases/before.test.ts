@@ -238,6 +238,16 @@ describe('the value of before', () => {
     expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice`]);
   });
 
+  it('is still given when every clock is before the one of whoever let it go', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    await confirm();
+    const file = await link([notice]);
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'link' ? { ...one, recordedAt: '2026-01-01T00:00:00Z' } : one)) }));
+
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${ada}`, `${notice}: v1:twice`]);
+  });
+
   it('has the part of the code that counted then, whatever counts now', async () => {
     await link([price]);
     await confirm();

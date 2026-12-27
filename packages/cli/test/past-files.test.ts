@@ -154,6 +154,9 @@ describe('the versions of a file', () => {
 
     expect(await versions(path)).toEqual(["let a = 'one';\nlet b;"]);
     expect(await versions(path, { cwd: join(root, 'src') })).toEqual(["let a = 'one';\nlet b;"]);
+    await write(path, codeOf('added'));
+    git('add', path);
+    expect(await versions(path, { cwd: join(root, 'src') })).toEqual(['added', "let a = 'one';\nlet b;"]);
   });
 
   it('do not have what is not the text of the file: a link, a folder, a submodule', async () => {
