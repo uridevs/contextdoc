@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { CommandError, encodeId, type FileHistory, type VersionInGit } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
 import { nonEmpty, shownPath } from './locate-store.js';
+import { pastFilesIn } from './past-files.js';
 import { ownTerminal } from './terminal.js';
 
 const run = promisify(execFile);
@@ -129,6 +130,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
         throw await problem('the root of the repository', error);
       }
     },
+    past: pastFilesIn(cwd, env, (error) => problem('the history of the code', error)),
     history(store) {
       // The files of a store are in few folders, and what is asked of the repository is the same for all of them.
       const repositories = new Map<string, Promise<HistoryIn | undefined>>();
