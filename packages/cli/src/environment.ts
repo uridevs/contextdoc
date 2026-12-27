@@ -42,6 +42,8 @@ export interface CliEnvironment {
   clock: Clock;
   ids: IdSource;
   git: GitReader;
+  /** The system whose shells read a command that is printed with a name in it. Without one, the system that it runs on. */
+  platform?: NodeJS.Platform;
   /** Without one, everything is printed as for a pipe. */
   terminal?: Terminal;
   /**

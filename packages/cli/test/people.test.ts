@@ -58,13 +58,14 @@ interface Options {
   extra?: Record<string, string | undefined>;
   cwd?: string;
   onStop?: CliEnvironment['onStop'];
+  platform?: NodeJS.Platform;
 }
 
 const yes: Answer = { is: 'typed', text: 'y' };
 const columns = (width: number | undefined): Partial<Terminal> => ({ columns: (its) => (its === 'stdout' ? width : 80) });
 const pipe: Options = { terminal: 'none' };
 
-async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cwd = workspace, onStop }: Options = {}): Promise<Run> {
+async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cwd = workspace, onStop, platform = 'linux' }: Options = {}): Promise<Run> {
   let [stdout, stderr] = ['', ''];
   const asked: string[] = [];
   const system = systemEnvironment(cwd, { ...env(), ...extra });
@@ -80,6 +81,7 @@ async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cw
   };
   const code = await runCli(args, {
     ...system,
+    platform,
     ...(onStop !== undefined && { onStop }),
     stdout: (text) => { stdout += text; },
     stderr: (text) => { stderr += text; },
@@ -437,7 +439,7 @@ describe('the question of a change of the list', () => {
   });
   /** What is asked, with no answer. */
   const asks = async (...args: string[]): Promise<string> => (await run(['people', ...args], { answer: { is: 'ended' } })).asked[0] ?? '';
-  const inHistory = 'The names go into git with the files of the store, and stay in its history, also after somebody leaves the list.';
+  const inHistory = 'The names stay in the files of changes/ and in the history of git, also after somebody leaves the list.';
   const as = (name: string): string => `You answer as ${name}, the name in git config user.name.`;
   const whatItIs = 'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
   const joined = async (): Promise<void> => {
@@ -470,6 +472,47 @@ describe('the question of a change of the list', () => {
   it('asks for as many people as arguments, so a name without quotes is seen in the last line', async () => {
     await record({ id: 'a1', list: [pedro] });
     expect(await asks('add', 'Marta', 'Example')).toMatch(/Who comes in:\n {2}Example\n {2}Marta\n[^]*\nAdd 2 people to the list of who can answer\? Only y or yes adds them: $/);
+  });
+
+  it('shows each name apart, so that what cmd makes of one name between single quotes is seen as two', async () => {
+    const [first, second] = ["'Marta", "Example'"];
+    await record({ id: 'a1', list: [pedro] });
+    const its = `  ${first}\n  ${second}\n`;
+    const adding = await asks('add', first, second);
+    expect(adding).toContain(`\nWho comes in:\n${its}\n`);
+    expect(adding.split('\n').at(-1)).toBe('Add 2 people to the list of who can answer? Only y or yes adds them: ');
+    await record({ id: 'a2', after: ['a1'], list: [first, second, pedro], add: [first, second] });
+    const removing = await asks('remove', first, second);
+    expect(removing).toContain(`\nWho is taken out:\n${its}\n`);
+    expect(removing.split('\n').at(-1)).toBe('Remove 2 people from the list of who can answer? Only y or yes removes them: ');
+  });
+
+  it('of adding names apart whoever was taken out before, and says why', async () => {
+    const reason = (those: string): string => `Look well at ${those}, because a change of the list took them out before:`;
+    await record({ id: 'a1', list: [ada, marta, pedro] });
+    await record({ id: 'a2', after: ['a1'], list: [pedro], add: [], remove: [ada, marta] });
+    await record({ id: 'a3', after: ['a2'], list: ['Luis Example', pedro], add: ['Luis Example'] });
+    expect(await asks('add', marta, 'Ana Example')).toContain(`\nWho comes in:\n  Ana Example\n  ${marta}\n${reason('this one')}\n  ${marta}\n\n`);
+    expect(await asks('add', marta, ada)).toContain(`\n${reason('these')}\n  ${ada}\n  ${marta}\n\n`);
+    expect(await asks('add', 'Ana Example')).not.toContain('Look well');
+    expect(await asks('remove', 'Luis Example')).not.toContain('Look well');
+  });
+
+  it('of adding names apart whoever had already answered and was never added', async () => {
+    const title = 'Already answered here, and what they answered counts after a yes:';
+    await record({ id: 'a1', list: [marta, pedro] });
+    expect((await run(['capability', 'add', 'pricing', '--title', 'Pricing', '--summary', 'The price.'])).code).toBe(0);
+    git('commit', '--quiet', '--allow-empty', '-m', 'Start');
+    const added = await run(['claim', 'add', 'pricing', '--kind', 'rule', '--audience', 'both', '--text', 'Ten off.', '--source', 'ticket:S-1'], pipe);
+    git('config', 'user.name', marta);
+    expect((await run(['confirm', /clm-[0-9a-z]{8}/.exec(added.stdout)?.[0] ?? ''])).code).toBe(0);
+    git('config', 'user.name', pedro);
+    // As when the list was started again, and nobody has added her yet.
+    await record({ id: 'a1', list: [pedro] });
+    expect(await asks('add', marta, ada)).toContain(`\n${title}\n  ${marta}\n\n`);
+    expect(await asks('add', ada)).not.toContain('Already answered');
+    expect((await run(['people', 'add', marta])).code).toBe(0);
+    await endsWell();
   });
 
   const others = 'Who stays out because they are not in all its last records, and this command does not name them:';
@@ -536,18 +579,18 @@ describe('what changes while it asks', () => {
 });
 
 /** What people says to whoever is not on the list, with the name as a command has it, or in words when none can. */
-function howToGoOn(name: string, quoted?: string): string {
+function howToGoOn(name: string, quoted?: string, quotes = 'quotes'): string {
   // Without it, a name that starts with a hyphen is read as an option.
   const add2 = name.startsWith('-') ? 'ctxdoc people add --' : 'ctxdoc people add';
   const [add, set] = quoted === undefined
-    ? [`  2. Add the new one, with ${add2} and the name between quotes, and answer y.\n`, '  3. Set the new one again, with git config user.name and the name between quotes.\n']
+    ? [`  2. Add the new one, with ${add2} and the name between ${quotes}, and answer y.\n`, `  3. Set the new one again, with git config user.name and the name between ${quotes}.\n`]
     : [`  2. Add the new one, and answer y:\n    ${add2} ${quoted}\n`, `  3. Set the new one again:\n    git config user.name ${quoted}\n`];
   return (
     `You are not on it: git config user.name is ${name}.\n` +
     'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:\n' +
-    `  1. Put back the one that you had, with git config user.name and that name between quotes.\n${add}${set}` +
+    `  1. Put back the one that you had, with git config user.name and that name between ${quotes}.\n${add}${set}` +
     '  The one that you had stays on the list until somebody on it takes it out with ctxdoc people remove.\n' +
-    'If you never were on it, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add.\n'
+    'If not, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add. If you were taken out of it, ask them to add you again.\n'
   );
 }
 
@@ -621,6 +664,50 @@ describe('people', () => {
     git('config', 'user.name', name);
     const { stdout } = await shown();
     expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(seen));
+  });
+
+  const windows: Options = { ...pipe, platform: 'win32' };
+  it.each(['Pedro Example', "Pedro O'Brien", 'Zo\u00EB N\u00FA\u00F1ez-L\u00F3pez Jr.', 'Example, Pedro', '\u6797 \u5C0F\u660E'])(
+    'gives the name in double quotes on Windows, where nobody knows which shell it is, when nothing in it means anything there: %s',
+    async (name) => {
+      await record({ id: 'a1', list: [ada] });
+      git('config', 'user.name', name);
+      const { stdout } = await shown(windows);
+      expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(name, `"${name}"`, 'double quotes'));
+    },
+  );
+
+  it.each([
+    ...['Pedro %PATH%', 'Pedro !1', 'Pedro ^Example', 'Pedro $(id)', 'Pedro `id`', 'Pedro "x"', 'Pedro \\Example', 'Pedro & Example', 'Pedro | Example', 'Pedro > x'],
+    // PowerShell reads these as double quotes too.
+    ...['Pedro \u201CExample', 'Pedro \u201DExample', 'Pedro \u201EExample'],
+    // PowerShell can take away the -- before them, and Git Bash can take the slash for a folder.
+    ...['-rf', '--json', '/Pedro'],
+  ])('says it in words on Windows when a shell could read something else: %s', async (name) => {
+    await record({ id: 'a1', list: [ada] });
+    git('config', 'user.name', name);
+    const { stdout } = await shown(windows);
+    expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(name, undefined, 'double quotes'));
+  });
+
+  it('tells whoever was taken out to take no name of the list, and to ask to be added again', async () => {
+    await record({ id: 'a1', list: [ada, pedro] });
+    await record({ id: 'a2', after: ['a1'], list: [ada], add: [], remove: [pedro] });
+    const { stdout } = await shown();
+    expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(pedro, `'${pedro}'`));
+  });
+
+  it('tells whoever is in none of the last records, with nobody on the list, to take no name of it', async () => {
+    await record({ id: 'a1', list: [ada] });
+    await record({ id: 'b1', list: [marta] });
+    const { stdout } = await shown();
+    expect(stdout.slice(stdout.indexOf('The name in git'))).toBe(
+      `The name in git config user.name is ${pedro}, which is in none of the last records of the list.\n` +
+        'If you are in one of them with a name that you had before in git, put it back with git config user.name and that name between quotes, and start the list again with ctxdoc people start.\n' +
+        'If not, take no name of the list: ask one of those who can start it again to do it, and then to add you with ctxdoc people add.\n',
+    );
+    git('config', 'user.name', marta);
+    expect((await shown()).stdout.endsWith(`\nThe name in git config user.name is ${marta}.\n`)).toBe(true);
   });
 
   it('tells whoever is in only some of the last records who can put them on the list, and not how to go on with another name', async () => {

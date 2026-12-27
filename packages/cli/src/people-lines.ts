@@ -7,7 +7,7 @@ export function linesOfProblem({ file, problem, names = [] }: LintProblem): stri
 }
 
 /** The list of who can answer, as people prints it. */
-export function linesOfPeople({ list, last, lastDiffer, toMend, notInAll, inGit }: ShownPeople): Line[] {
+export function linesOfPeople({ list, last, lastDiffer, toMend, notInAll, inGit }: ShownPeople, platform: NodeJS.Platform): Line[] {
   const title = toMend.length === 0 ? 'Who can answer for the claims' : 'Who is on the list of who can answer for the claims, by the change records that can be taken as good';
   return [
     ...(list.length > 0 ? [`${title}:`, ...oneInEachLine(list)] : []),
@@ -20,39 +20,61 @@ export function linesOfPeople({ list, last, lastDiffer, toMend, notInAll, inGit 
     ...(toMend.length === 0
       ? []
       : ['Nobody can answer until this is mended, and then the list can be another one. ctxdoc lint says what to do:', ...toMend.map(({ file, problem }) => `  ${file}: ${problem}`)]),
-    ...linesOfWho(inGit, list, notInAll, toMend.length > 0),
+    ...linesOfWho(inGit, list, notInAll, toMend.length > 0, platform),
   ];
 }
 
-function linesOfWho(inGit: ShownPeople['inGit'], list: readonly string[], notInAll: readonly string[], isToMend: boolean): Line[] {
+function linesOfWho(inGit: ShownPeople['inGit'], list: readonly string[], notInAll: readonly string[], isToMend: boolean, platform: NodeJS.Platform): Line[] {
   if ('problem' in inGit) return [`Nobody can tell whether you are on it: ${inGit.problem}`];
   const { name, onTheList } = inGit;
   if (onTheList) return [`You are on it as ${name}, the name in git config user.name.`];
-  if (list.length === 0) return [`The name in git config user.name is ${name}.`];
+  if (list.length === 0) {
+    const its = `The name in git config user.name is ${name}`;
+    if (isToMend || notInAll.length === 0 || notInAll.includes(name)) return [`${its}.`];
+    return [
+      `${its}, which is in none of the last records of the list.`,
+      `If you are in one of them with a name that you had before in git, put it back with git config user.name and that name between ${quotesOf(platform)}, and start the list again with ctxdoc people start.`,
+      'If not, take no name of the list: ask one of those who can start it again to do it, and then to add you with ctxdoc people add.',
+    ];
+  }
   const notOnIt = `You are not on it: git config user.name is ${name}`;
   if (isToMend) return [`${notOnIt}.`];
   if (notInAll.includes(name)) {
     return [`${notOnIt}, which is in one of its last records and not in all of them.`, 'To be on it, ask somebody who can answer to add you with ctxdoc people add.'];
   }
-  return [`${notOnIt}.`, ...linesToGoOnAs(name)];
+  return [`${notOnIt}.`, ...linesToGoOnAs(name, platform)];
 }
 
 /**
- * For whoever changed their name in git. Nobody can tell whether they did, so it is said as a condition, and whoever never was on the list is
- * not told to take a name of it. A command has the name only when a shell and whoever copies it read the same.
+ * For whoever changed their name in git. Nobody can tell whether they did, so it is said as a condition, and anybody else, also whoever was
+ * taken out of the list, is told to take no name of it. A command has the name only when a shell and whoever copies it read the same.
  */
-function linesToGoOnAs(name: string): Line[] {
-  const quoted = name.includes('\\') || visible(name) !== name ? undefined : `'${name.replaceAll("'", "'\\''")}'`;
+function linesToGoOnAs(name: string, platform: NodeJS.Platform): Line[] {
+  const [quoted, quotes] = [quotedFor(platform, name), quotesOf(platform)];
   // After --, a name that starts with a hyphen is not read as an option. Git needs nothing for that.
   const add = name.startsWith('-') ? 'ctxdoc people add --' : 'ctxdoc people add';
   const step = (what: string, command: string, andThen = ''): Line[] =>
-    quoted === undefined ? [`${what}, with ${command} and the name between quotes${andThen}.`] : [`${what}${andThen}:`, { command: `${command} ${quoted}` }];
+    quoted === undefined ? [`${what}, with ${command} and the name between ${quotes}${andThen}.`] : [`${what}${andThen}:`, { command: `${command} ${quoted}` }];
   return [
     'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:',
-    '  1. Put back the one that you had, with git config user.name and that name between quotes.',
+    `  1. Put back the one that you had, with git config user.name and that name between ${quotes}.`,
     ...step('  2. Add the new one', add, ', and answer y'),
     ...step('  3. Set the new one again', 'git config user.name'),
     '  The one that you had stays on the list until somebody on it takes it out with ctxdoc people remove.',
-    'If you never were on it, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add.',
+    'If not, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add. If you were taken out of it, ask them to add you again.',
   ];
+}
+
+/** In cmd, single quotes are letters like any other. */
+function quotesOf(platform: NodeJS.Platform): string {
+  return platform === 'win32' ? 'double quotes' : 'quotes';
+}
+
+/** The name for a command, or none when some shell of that system could read another one. */
+function quotedFor(platform: NodeJS.Platform, name: string): string | undefined {
+  if (name.includes('\\') || visible(name) !== name) return undefined;
+  if (platform !== 'win32') return `'${name.replaceAll("'", "'\\''")}'`;
+  // Nobody knows if it is cmd, PowerShell or Git Bash, so only what is a plain character between double quotes in the three.
+  // Not with a hyphen first: PowerShell can take away the -- that it needs before.
+  return /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'-]*$/u.test(name) ? `"${name}"` : undefined;
 }

@@ -95,7 +95,7 @@ export function printStartQuestion({ name, list, out, last, answered }: StartPeo
 }
 
 /** All that a person has to see before adding people to the list of who can answer, or taking them out. As whom they answer comes last here too. */
-export function printChangeQuestion({ change, names, name, now, list, out, youStayOut, alike, nothingSeen }: ChangePeopleQuestion, line: (line: string) => void): void {
+export function printChangeQuestion({ change, names, name, now, list, takenOutBefore, answered, out, youStayOut, alike, nothingSeen }: ChangePeopleQuestion, line: (line: string) => void): void {
   const those = (title: string, its: readonly string[]): void => {
     if (its.length > 0) [title, ...oneInEachLine(its)].forEach(line);
   };
@@ -104,6 +104,8 @@ export function printChangeQuestion({ change, names, name, now, list, out, youSt
   those(wholeList, list);
   if (change === 'add') {
     those('Who comes in:', names.filter((one) => !now.includes(one)));
+    those(`Look well at ${takenOutBefore.length === 1 ? 'this one' : 'these'}, because a change of the list took them out before:`, takenOutBefore);
+    those('Already answered here, and what they answered counts after a yes:', answered);
     those('Named, and already in all its last records:', names.filter((one) => now.includes(one)));
   } else {
     those('Who is taken out:', names);
@@ -113,7 +115,7 @@ export function printChangeQuestion({ change, names, name, now, list, out, youSt
   those(`Look well at ${nothingSeen.length === 1 ? 'this one, because nothing of it' : 'these, because nothing of them'} is seen:`, nothingSeen);
   line('');
   line(change === 'add' ? whatTheListIs : 'What was confirmed stays confirmed, with the name of whoever did it.');
-  line('The names go into git with the files of the store, and stay in its history, also after somebody leaves the list.');
+  line(`The names stay in the files of ${storeLayout.change.folder}/ and in the history of git, also after somebody leaves the list.`);
   if (youStayOut) line('You are one of those who go out: after a yes you will not be able to answer any more.');
   line(answersAs(name));
 }

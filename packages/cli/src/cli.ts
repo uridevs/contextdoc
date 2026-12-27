@@ -232,7 +232,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .action(async (options: { json?: boolean }) => {
       const shown = await showPeople(answerContext(await openStore()));
       if (options.json === true) outJson(shown);
-      else linesOfPeople(shown).forEach(out);
+      else linesOfPeople(shown, environment.platform ?? process.platform).forEach(out);
     });
   people
     .command('start')
@@ -265,7 +265,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     people
       .command(change)
       .description(description)
-      .argument('<name...>', 'the name and surname of each person, as they have it in git config user.name, never an e-mail: between quotes when it has spaces, because each argument is one person')
+      .argument('<name...>', 'the name and surname of each person, as they have it in git config user.name, never an e-mail: between double quotes when it has spaces, because each argument is one person')
       .action(async (names: string[]) => {
         const terminal = whereAPersonIs(environment, `people ${change}`);
         const store = await openStore();
