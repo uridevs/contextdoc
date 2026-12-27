@@ -1,4 +1,4 @@
-"""Runs a command in a terminal of its own, for confirm-terminal.test.ts, because Node cannot open one.
+"""Runs a command in a terminal of its own, for real-terminal.ts, because Node cannot open one.
 
 python3 terminal.py <columns> <input: terminal or a file> <output: terminal or a file> <command>...
 

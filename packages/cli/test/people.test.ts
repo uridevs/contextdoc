@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
 
 // The list of who can answer (ADR-0024, "The list"): init, people start and people, with the real git. The terminal is a false one here:
-// confirm-terminal.test.ts has a real one.
+// start-terminal.test.ts has a real one.
 
 const [ada, marta, pedro] = ['Ada Example', 'Marta Example', 'Pedro Example'];
 const prompt = 'Start the list of who can answer? Only y or yes starts it: ';

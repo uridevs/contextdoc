@@ -1,55 +1,34 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { constants, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { peopleRecord } from '@contextdoc/core/testing';
-import { build } from 'vite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { askedAgain, buildProgram, closeTerminals, comes, env, held, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
 
-// How the answer is read (ADR-0024, "How a person answers"), with the real program in a real terminal, which python3 opens: Node
-// cannot, and it needs no dependency. Everything else of the command is in confirm.test.ts.
-// The tests run before the build, so the program is bundled here from its sources.
+// How the answer is read (ADR-0024, "How a person answers"), with the real program in a real terminal. The other two questions are in
+// start-terminal.test.ts, and everything else of the command is in confirm.test.ts.
 
-// Null when there is no python3, and another number when it has no terminals, as on Windows.
-const { status } = spawnSync('python3', ['-c', 'import fcntl, os, termios; os.waitstatus_to_exitcode(0)']);
-const noTerminal = status === 0 ? undefined : 'no real terminal to answer in: it needs python3 with termios, which Windows does not have';
 // The usual reporter counts what is skipped, and does not say why.
 if (noTerminal !== undefined) process.stderr.write(`confirm-terminal.test.ts is skipped, ${noTerminal}\n`);
 
-const repository = join(import.meta.dirname, '..', '..', '..');
 const app = 'fixtures/sample-app';
 const bulk = 'clm-00000002';
 const prompt = `Confirm ${bulk}? Only y or yes confirms it: `;
 const nothingSaved = `Nothing was saved: ${bulk} is not confirmed.\r\n`;
 /** That, just after the question, but for what moves the cursor there. */
 const onlyNothingSaved = new RegExp(`^(?:${String.fromCharCode(27)}\\[\\d+G)?\r+\n${nothingSaved.replace('.', '\\.')}$`);
-const [noTurn, held, stopped] = ['no-turn.mjs', 'held.mjs', 'stopped.mjs'].map((name) => pathToFileURL(join(import.meta.dirname, name)).href);
-// What a shell says of a command that Ctrl-Z stopped: the number of that signal is not the same on Linux and on macOS.
-const stoppedByCtrlZ = `[stopped with ${String(128 + constants.signals.SIGTSTP)}]`;
+const onlyAskedAgain = new RegExp(`^(?:${String.fromCharCode(27)}\\[\\d+G)?\r+\n${askedAgain}\r\n[^a-z]*$`);
 let folder: string;
+let program: string;
 let workspace: string;
 let count = 0;
 
 beforeAll(async () => {
   if (noTerminal !== undefined) return;
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-confirm-terminal-')));
-  await build({
-    configFile: false,
-    logLevel: 'error',
-    ssr: { noExternal: true, resolve: { conditions: ['@contextdoc/source', 'import', 'default'] } },
-    build: {
-      ssr: join(import.meta.dirname, '..', 'src', 'bin.ts'),
-      outDir: join(folder, 'program'),
-      rolldownOptions: { external: ['typescript'], output: { entryFileNames: 'bin.mjs' } },
-    },
-  });
-  // The compiler is not bundled, so it has to be found from there.
-  const compiler = createRequire(join(repository, 'packages', 'anchors', 'package.json')).resolve('typescript/package.json');
-  await mkdir(join(folder, 'program', 'node_modules'));
-  await symlink(dirname(compiler), join(folder, 'program', 'node_modules', 'typescript'), 'dir');
+  program = await buildProgram(folder);
 }, 120_000);
 
 afterAll(async () => {
@@ -69,94 +48,9 @@ beforeEach(async (context) => {
   execFileSync('git', ['config', 'user.name', 'Pedro Example'], { cwd: workspace, env: env() });
 });
 
-// Without the git of whoever runs the tests, nor the marks of an agent that runs them.
-function env(): Record<string, string | undefined> {
-  return {
-    ...process.env,
-    GIT_CONFIG_GLOBAL: join(folder, 'no-such-config'),
-    GIT_CONFIG_NOSYSTEM: '1',
-    CLAUDE_CODE_CHILD_SESSION: undefined,
-    CODEX_CI: undefined,
-  };
-}
+afterEach(closeTerminals);
 
-interface Opened {
-  /** Waits until the text is on the screen, so that nothing is proved by a command that never got there. */
-  seen: (text: string, times?: number) => Promise<void>;
-  type: (keys: string) => void;
-  /** Types what answers the question, and again when nothing of it got to the screen, because it came when nothing counts yet. */
-  answer: (keys: string) => Promise<void>;
-  screen: () => string;
-  signal: (signal: 'SIGHUP' | 'SIGQUIT') => void;
-  ended: Promise<{ code: number; asItWas: boolean; screen: string }>;
-}
-
-interface Options {
-  columns?: number;
-  input?: string;
-  output?: string;
-  typedBefore?: string;
-  /** A module that Node loads before the program. */
-  load?: string | undefined;
-  /** The moment that held.mjs, when it is the one that is loaded, holds the program at. */
-  moment?: 'before' | 'after';
-  /** What a shell does with the command, which is "$@". */
-  through?: string;
-}
-
-function open({ columns = 80, input = 'terminal', output = 'terminal', typedBefore = '', load, moment, through }: Options = {}): Opened {
-  const command = [process.execPath, ...(load === undefined ? [] : ['--import', load]), join(folder, 'program', 'bin.mjs'), 'confirm', bulk];
-  const args = [String(columns), input, output, ...(through === undefined ? [] : ['bash', '-c', through, 'bash']), ...command];
-  const child = spawn('python3', [join(import.meta.dirname, 'terminal.py'), ...args], { cwd: workspace, env: { ...env(), TYPED_BEFORE: typedBefore, TYPED: `${workspace}-typed`, HELD: moment } });
-  let [screen, said] = ['', ''];
-  let look = (): void => undefined;
-  child.stdout.on('data', (data: Buffer) => {
-    screen += data.toString();
-    look();
-  });
-  child.stderr.on('data', (data: Buffer) => (said += data.toString()));
-  const ended = new Promise<{ code: number; asItWas: boolean; screen: string }>((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', () => {
-      try {
-        resolve({ ...(JSON.parse(said) as { code: number; asItWas: boolean }), screen });
-      } catch {
-        reject(new Error(`the terminal could not be opened: ${said}`));
-      }
-    });
-  });
-  const toTheAnswer = `\u001b[${String(prompt.length + 1)}G`;
-  // Without what held.mjs writes, nor the move of the cursor that comes with the question: they are not a sign of what was typed.
-  const plain = (): string => screen.replaceAll('[held]', '').replaceAll(toTheAnswer, '');
-  const over = ended.then(() => true, () => true);
-  const has = (text: string, times: number): boolean => screen.split(text).length > times;
-  return {
-    seen: (text, times = 1) =>
-      Promise.race([
-        new Promise<void>((resolve) => {
-          look = () => {
-            if (has(text, times)) resolve();
-          };
-          look();
-        }),
-        ended.then((result) => {
-          if (!has(text, times)) throw new Error(`it ended without showing ${text}: ${JSON.stringify(result)}`);
-        }),
-      ]),
-    type: (keys) => child.stdin.write(keys),
-    answer: async (keys) => {
-      await setTimeout(300);
-      const before = plain();
-      for (let waited = 0; plain() === before; waited += 20) {
-        if (waited % 2_000 === 0) child.stdin.write(keys);
-        if (await Promise.race([over, setTimeout(20, false)])) return;
-      }
-    },
-    screen: () => screen,
-    signal: (signal) => child.kill(signal),
-    ended,
-  };
-}
+const open = (options: Partial<Options> = {}): Opened => openTerminal({ program, workspace, command: ['confirm', bulk], prompt, ...options });
 
 async function stored(): Promise<[string, string][]> {
   const entries = await readdir(join(workspace, '.contextdoc'), { recursive: true, withFileTypes: true });
@@ -167,7 +61,7 @@ const isConfirmed = async (): Promise<boolean> =>
   (await readFile(join(workspace, '.contextdoc', 'capabilities', 'order-pricing.yaml'), 'utf8')).includes('status: confirmed');
 
 // Each one waits for what is on the screen, so the limit is only for a program that hangs, also in a very busy computer.
-describe('the answer in a real terminal', { timeout: 120_000 }, () => {
+describe('the answer in a real terminal', { timeout: 60_000 }, () => {
   it.each(['y\r', 'yes\r'])('confirms the claim, and leaves the terminal as it was: %j', async (keys) => {
     const terminal = open();
     await terminal.seen(prompt);
@@ -206,7 +100,7 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
   ])('does not count what was typed before the question: %s', async (_, typedBefore, load) => {
     const before = await stored();
     const terminal = open({ typedBefore, load });
-    await terminal.seen(prompt);
+    await terminal.seen(prompt, 2);
     await terminal.answer('\r');
     expect((await terminal.ended).code).toBe(1);
     expect(await stored()).toEqual(before);
@@ -216,12 +110,12 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
   it.each([4_095, 4_097, 6_001, 20_001, 100_001])('does not count a long paste made before the question, however many reads it takes: %i bytes', async (bytes) => {
     const before = await stored();
     const terminal = open({ typedBefore: `x${'y\r'.repeat((bytes - 1) / 2)}`, load: noTurn });
-    await terminal.seen(prompt);
+    await terminal.seen(prompt, 2);
     await terminal.answer('\r');
     const { code, screen } = await terminal.ended;
     expect(code).toBe(1);
-    // The question is there once, and nothing of the paste is after it.
-    expect(screen.split(prompt)).toEqual([expect.any(String), expect.stringMatching(onlyNothingSaved)]);
+    // It is asked again once, and nothing of the paste is after either question.
+    expect(screen.split(prompt)).toEqual([expect.any(String), expect.stringMatching(onlyAskedAgain), expect.stringMatching(onlyNothingSaved)]);
     expect(await stored()).toEqual(before);
   });
 
@@ -238,16 +132,16 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     ['after', 'y\r'],
     ['before', 'y'],
     ['after', 'y'],
-  ] as const)('does not count what comes just %s the question is written: %j', async (moment, keys) => {
+  ] as const)('does not count what comes just %s the question is written, says so and asks again: %j', async (moment, keys) => {
     const before = await stored();
     const terminal = open({ load: held, moment });
     await terminal.seen('[held]');
     terminal.type(keys);
-    await terminal.seen(prompt);
+    await terminal.seen(prompt, 2);
     await terminal.answer('\r');
     const { screen, ...rest } = await terminal.ended;
     expect(rest).toEqual({ code: 1, asItWas: true });
-    expect(screen.split(prompt)).toHaveLength(2);
+    expect(screen.replace('[held]', '').split(prompt)).toEqual([expect.any(String), expect.stringMatching(onlyAskedAgain), expect.stringContaining(nothingSaved)]);
     expect(await stored()).toEqual(before);
   });
 
@@ -262,12 +156,28 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     expect(await stored()).toEqual(before);
   });
 
+  // Ten turns have to bring nothing, one after another. The first says that one is not enough, and the second that what comes starts
+  // the count again: without that, what comes in the turn 12 would be after the count.
+  it.each([
+    ['after a turn that brought nothing', { 4: 'y\r' }],
+    ['twice, with less than ten turns between them', { 4: 'y', 12: 'y\r' }],
+  ])('does not count what comes %s', async (_, coming) => {
+    const before = await stored();
+    const terminal = open({ load: comes, coming });
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    const { code, screen } = await terminal.ended;
+    expect(code).toBe(1);
+    expect(screen.split(prompt)).toHaveLength(3);
+    expect(await stored()).toEqual(before);
+  });
+
   it.each([
     ['', undefined],
     [', and the process gets no turn', noTurn],
   ])('counts what is typed after the question, also when something was typed before%s', async (_, load) => {
     const terminal = open({ typedBefore: 'y', load });
-    await terminal.seen(prompt);
+    await terminal.seen(prompt, 2);
     await terminal.answer('y\r');
     expect((await terminal.ended).code).toBe(0);
     expect(await isConfirmed()).toBe(true);
@@ -337,20 +247,43 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     expect(await isConfirmed()).toBe(expected === 0);
   });
 
+  const sayingWhich = `bash -c 'echo "[process $$]"; exec "$@"' bash "$@"`;
+  const processOf = (terminal: Opened): number => Number(/\[process (\d+)\]/.exec(terminal.screen())?.[1]);
   it.each([
-    ['y\r', 0],
-    ['\r', 1],
-  ])('does not count what was typed while another program had it stopped at the question: %j', async (keys, expected) => {
-    const terminal = open({ through: `set -m; was=$(stty -g); bash -c 'echo "[process $$]"; exec "$@"' bash "$@"; ${bringBack}` });
+    ['y', 'y\r', 0],
+    ['y', '\r', 1],
+    ['y\r', 'y\r', 0],
+    ['y\r', '\r', 1],
+  ])('does not count what was typed while another program had it stopped at the question: %j, and then %j', async (typed, keys, expected) => {
+    const terminal = open({ through: `set -m; was=$(stty -g); ${sayingWhich}; ${bringBack}` });
     await terminal.seen(prompt);
     await setTimeout(300);
-    process.kill(Number(/\[process (\d+)\]/.exec(terminal.screen())?.[1]), 'SIGSTOP');
+    process.kill(processOf(terminal), 'SIGSTOP');
     await terminal.seen('[stopped]');
-    terminal.type('y');
+    terminal.type(typed);
     await terminal.seen(prompt, 2);
     await terminal.answer(keys);
     expect(await terminal.ended).toMatchObject({ code: expected, asItWas: true });
     expect(await isConfirmed()).toBe(expected === 0);
+  });
+
+  // With no shell nothing else is written meanwhile, and the terminal is not left in lines.
+  it.each([80, 30])('asks again in a line of its own, and what was typed meanwhile does not answer, when it goes on with no shell: %i columns', async (columns) => {
+    const before = await stored();
+    const terminal = open({ columns, through: sayingWhich });
+    await terminal.seen(prompt);
+    await setTimeout(300);
+    process.kill(processOf(terminal), 'SIGSTOP');
+    terminal.type('y\r');
+    await setTimeout(300);
+    process.kill(processOf(terminal), 'SIGCONT');
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    const { screen, ...rest } = await terminal.ended;
+    expect(rest).toEqual({ code: 1, asItWas: true });
+    // So the old question stays whole above the new one, also when it takes more than one line.
+    expect(screen.split(prompt)[1]).toMatch(/\r\n/);
+    expect(await stored()).toEqual(before);
   });
 
   it.each([

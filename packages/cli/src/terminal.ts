@@ -9,8 +9,13 @@ const quietTurns = 10;
 const turn = 10;
 const [ctrlC, ctrlZ] = ['\u0003', '\u001a'];
 
-/** What ends a question, or makes it start again: the person left with Ctrl-Z, or the process went on after it was stopped. */
-type Outcome = Answer | { is: 'suspended' } | { is: 'continued' };
+const askedAgain = 'What was typed so far does not answer it, so it is asked again.';
+
+/**
+ * What ends a question, or makes it start again: the person left with Ctrl-Z, the process went on after it was stopped, or something
+ * came too soon to count.
+ */
+type Outcome = Answer | { is: 'suspended' } | { is: 'continued' } | { is: 'too-soon' };
 
 /** The terminal of this process. */
 export const ownTerminal: Terminal = {
@@ -28,6 +33,10 @@ export const ownTerminal: Terminal = {
  * then it is read, without going back to lines in between. What the program waits for comes after the question can be seen, so a
  * key that arrives as it is written does not count either. All that starts after the text and not before it, because from then on
  * Ctrl-C is one more key, and a long text could not be stopped.
+ *
+ * What is thrown away can also be an answer to a question that was seen: when the process gets no turn for a while, all that was
+ * typed meanwhile comes at once, and nobody can tell what was typed when. So it is never thrown away in silence: it is said, and it is
+ * asked again.
  */
 async function ask(question: string): Promise<Answer> {
   await allIsWritten();
@@ -48,7 +57,12 @@ async function ask(question: string): Promise<Answer> {
         input.setRawMode(false);
         // The process stops here, and goes on from here with fg.
         process.kill(process.pid, 'SIGTSTP');
-      } else if (outcome.is !== 'continued') {
+      } else if (outcome.is === 'continued') {
+        // A question that takes more than one line would be written over only the last one.
+        process.stdout.write('\n');
+      } else if (outcome.is === 'too-soon') {
+        process.stdout.write(`\n${askedAgain}\n`);
+      } else {
         // Nobody pressed Enter, so the next line would go on after the question.
         if (outcome.is !== 'typed') process.stdout.write('\n');
         return outcome;
@@ -88,7 +102,8 @@ function giveBackOnEnd(input: NodeJS.ReadStream): () => void {
 
 /**
  * Writes the question, throws away what comes until nothing more does, and then reads the answer. When the process goes on after it
- * was stopped, at any moment and in any way, it has to be asked again from the start: what was typed meanwhile was not for it.
+ * was stopped, at any moment and in any way, it has to be asked again from the start: what was typed meanwhile was not for it. So what
+ * comes counts one turn later: then it is known whether the process had been stopped, which Node tells after what was typed.
  */
 async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise<Answer>): Promise<Outcome> {
   let give: (outcome: Outcome) => void = () => undefined;
@@ -123,11 +138,13 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
   let counts = false;
   const read = (data: Buffer): void => {
     seen += 1;
-    if (counts) counted.write(data);
+    if (counts) void aTurn().then(() => counted.write(data));
     // Ctrl-C and Ctrl-Z do not answer: they are somebody who leaves, also in the middle of what is thrown away.
     else [ctrlC, ctrlZ].filter((key) => data.includes(key)).forEach((key) => counted.write(key));
   };
   input.on('data', read);
+  // Listening is not enough to read again after the pause that ended another question.
+  input.resume();
   try {
     await allIsWritten();
     // One read is not all that waits: it gives about 4 KB, and the terminal hands over the rest of a long paste only after it. So
@@ -140,6 +157,7 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
       if (outcome !== undefined) return outcome;
       quiet = seen === before ? quiet + 1 : 0;
     }
+    if (seen > 0) return { is: 'too-soon' };
     counts = true;
     return await Promise.race([given, gone]);
   } finally {

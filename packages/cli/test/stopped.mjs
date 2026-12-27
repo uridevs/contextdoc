@@ -1,4 +1,4 @@
-// Loaded before the program by confirm-terminal.test.ts: the process is stopped, as another program would do with kill -STOP, just
+// Loaded before the program by the tests in a real terminal: the process is stopped, as another program would do with kill -STOP, just
 // after it starts to throw away what was typed before the question.
 import { ReadStream } from 'node:tty';
 
