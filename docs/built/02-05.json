@@ -15,7 +15,7 @@
     "When two branches started the list with different people, nobody is on it after joining them. The check names them and does not end well until one of them starts it again.",
     "A claim that was confirmed by somebody who was never on the list is in doubt, also when it was confirmed before there was a list. When that person starts the list, it is confirmed again.",
     "While a change record cannot be read, or the last one of the list does not have the list that its change left, no command stores a name, an owner or an answer. The check and the review of the files name the file and what to do. Not every change by hand is seen: not one that also changes who was added, nor the same name put in every record.",
-    "The person chooses the version of a change record that is put back, and has to look at it first: nothing says which one is good, and with an old one the check can also end well. What git does not have cannot come back. No command that is given deletes a file.",
+    "The person chooses the version of a change record that is put back, and has to look at it first: nothing says which one is good, and with an old one the check can also end well. What git does not have cannot come back. When the command that looks in everything prints an error, as when git is damaged, it has not looked in everything, and the file is not to be taken out until git is well and the command is run again. No command that is given deletes a file.",
     "The names on the list are kept in the store and go into git with it. They stay in its history after somebody leaves the list."
   ],
   "try": [
