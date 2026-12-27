@@ -1,6 +1,6 @@
 import { basename, extname } from 'node:path';
 import type { AnchorResolution, Anchoring, CodeText, FileResolution, SignatureResolution, TestResolution, TextResolution, Unresolved, UnresolvedReason } from '@contextdoc/core';
-import { readSource } from './files.js';
+import { readSource, sourceOf, type Source } from './files.js';
 import { linesIn, linesWithout, stretchesOf } from './passages.js';
 import type { Language, NameSearch, Reader, Reading, Unreadable } from './reader.js';
 import { typescript } from './typescript/index.js';
@@ -13,7 +13,17 @@ export const readableFiles = `${names.slice(0, -1).join(', ')} or ${names.at(-1)
 
 /** Finds and gives a value to symbols, whole files and tests, in the files of a repository, given by its root folder. */
 export function createAnchoring(repository: string): Anchoring & CodeText {
-  const ask = askIn(repository);
+  return anchoringIn((path) => readSource(repository, path));
+}
+
+/** The same in one version of a file, given by its path from the root and by its bytes, as git keeps it. No other file is there. */
+export function anchoringOf(path: string, bytes: Buffer): Anchoring & CodeText {
+  const source = sourceOf(bytes);
+  return anchoringIn((asked) => Promise.resolve(asked === path ? source : 'missing'));
+}
+
+function anchoringIn(sourceAt: (path: string) => Promise<Source>): Anchoring & CodeText {
+  const ask = askIn(sourceAt);
   return {
     resolve: ({ path, symbol }, rules) =>
       ask(path, rules, `${symbol} in ${path}`, (reading, language): AnchorResolution => {
@@ -73,16 +83,16 @@ export function createAnchoring(repository: string): Anchoring & CodeText {
 /** What is found in a file, or why it cannot be read. What is asked for is named as the message has to say it. */
 type Ask = <T>(path: string, rules: string | undefined, asked: string, answer: (reading: Reading, language: Language, written: string) => T) => Promise<T | Unresolved>;
 
-function askIn(repository: string): Ask {
+function askIn(sourceAt: (path: string) => Promise<Source>): Ask {
   // Only the last file, so that a big repository is not kept whole. Who asks for many goes file by file.
   let last: { path: string; text: string; reading: Reading | Unreadable } | undefined;
   // Those that ask while a file is being read wait for the same text: however many they are, it is opened once and
   // there is one copy of it. Whoever asks later has it read again.
-  const beingRead = new Map<string, ReturnType<typeof readSource>>();
-  const read = (path: string): ReturnType<typeof readSource> => {
+  const beingRead = new Map<string, Promise<Source>>();
+  const read = (path: string): Promise<Source> => {
     const started = beingRead.get(path);
     if (started !== undefined) return started;
-    const reading = readSource(repository, path).finally(() => beingRead.delete(path));
+    const reading = sourceAt(path).finally(() => beingRead.delete(path));
     beingRead.set(path, reading);
     return reading;
   };
