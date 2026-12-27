@@ -122,6 +122,7 @@ export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: strin
   line('What is let go of:');
   linesOfCodeTies(goes).forEach(line);
   if (goes.code.length > 0) line(`  No change in ${goes.code.length === 1 ? 'it' : 'them'} counts any more, also one already made in another branch.`);
+  whatStillCounts(question).forEach(line);
   linesOfTestTies(goes).forEach(line);
   line('');
   const left = [...linesOfCodeTies(stays), ...linesOfTestTies(stays)];
@@ -135,6 +136,13 @@ export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: strin
   oneInEachLine(list).forEach(line);
   line('A yes lets go of those ties, with your name, the date and that reason. It does not confirm the claim.');
   line(answersAs(name));
+}
+
+/** The code that stays and has in it some of the one that goes, or is in it: a file and its pieces, a class and its methods. */
+function whatStillCounts({ goes, stays }: UnlinkQuestion): string[] {
+  const isIn = (one: string, other: string): boolean => one.startsWith(`${other}${other.includes('#') ? '.' : '#'}`);
+  const its = stays.code.filter(({ target }) => goes.code.some((gone) => isIn(gone.target, target) || isIn(target, gone.target)));
+  return [...new Set(its.map(({ target, mode }) => `  But ${mode === 'signature' ? 'the signature of ' : ''}${target} stays, so a change in it still counts.`))];
 }
 
 function linesOfCodeTies({ code }: TiesInQuestion): string[] {

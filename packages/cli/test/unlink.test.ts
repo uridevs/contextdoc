@@ -169,6 +169,39 @@ describe('the question', () => {
     expect(prompt(result)).toBe(`Let go of 1 piece of code of ${bulk}? Only y or yes does it: `);
   });
 
+  describe('names what stays and has in it, or is in, the code that goes, and it is what check does after a change', () => {
+    const cart = `${app}/src/cart.ts`;
+    const text = (add: string, total: string): string => `export class Cart {\n  add(${add}): number {\n    return 1;\n  }\n  total(): number {\n    return ${total};\n  }\n}\nexport function other(): number {\n  return 3;\n}\n`;
+    const [of, ofAdd, ofTotal, ofOther] = [`${cart}#Cart`, `${cart}#Cart.add`, `${cart}#Cart.total`, `${cart}#other`];
+    const says = (what: string): string => `  But ${what} stays, so a change in it still counts.`;
+    const inTotal = text('', '4');
+
+    it.each<[string, { goes: string[]; stays: string[]; signature?: string }, string[], string, boolean]>([
+      ['a piece goes and its file stays', { goes: [ofTotal], stays: [cart] }, [says(cart)], inTotal, true],
+      ['a method goes and its class stays', { goes: [ofTotal], stays: [of, ofOther] }, [says(of)], inTotal, true],
+      ['a file goes and a piece of it stays', { goes: [cart], stays: [ofTotal] }, [says(ofTotal)], inTotal, true],
+      ['a class goes and two methods of it stay', { goes: [of], stays: [ofAdd, ofTotal, ofOther] }, [says(ofAdd), says(ofTotal)], inTotal, true],
+      ['a method goes, and its class and its file stay', { goes: [ofTotal], stays: [cart, of] }, [says(cart), says(of)], inTotal, true],
+      ['a method goes and the signature of its class stays, and the body changes', { goes: [ofTotal], stays: [], signature: of }, [says(`the signature of ${of}`)], inTotal, false],
+      ['a method goes and the signature of its class stays, and what it receives changes', { goes: [ofAdd], stays: [], signature: of }, [says(`the signature of ${of}`)], text('more: number', '2'), true],
+      ['nothing of what stays has it', { goes: [ofTotal], stays: [ofAdd, ofOther, percent] }, [], inTotal, false],
+    ])('%s', async (_, { goes, stays, signature }, words, after, isInDoubt) => {
+      await writeFile(at(cart), text('', '2'));
+      const added = await run(['claim', 'add', 'order-pricing', '--kind', 'rule', '--audience', 'both', '--text', 'A cart adds up.', '--source', 'pr:1']);
+      const id = /clm-\w{8}/.exec(added.stdout)?.[0] ?? '';
+      expect((await run(['link', id, ...goes, ...stays])).code).toBe(0);
+      if (signature !== undefined) expect((await run(['link', id, signature, '--signature'])).code).toBe(0);
+      const result = await unlink({ id, code: goes });
+      expect(result.code).toBe(0);
+      const said = whole(result).split('\n');
+      const from = said.indexOf('  No change in it counts any more, also one already made in another branch.');
+      expect(said.slice(from + 1, said.indexOf('', from))).toEqual(words);
+      expect(await shown(id)).toContain(`${id} [inferred]`);
+      await writeFile(at(cart), after);
+      expect(await shown(id)).toContain(`${id} [${isInDoubt ? 'in-doubt' : 'inferred'}]`);
+    });
+  });
+
   it('of only a test says nothing of changes in code', async () => {
     const result = await unlink({ tests: [takes, others] }, { answer: no });
     expect(whole(result)).not.toMatch(/counts any more|doubt|no code/);
@@ -329,6 +362,16 @@ describe('what is refused before the question', () => {
     const said = await isRefused(['unlink', bulk, order, '--reason', reason]);
     expect(said).toContain('some of its code cannot be read or compared, and until that is mended only that code can be let go. Nothing was saved\n');
     expect(said).toContain(`\n  ${percent}: `);
+  });
+
+  it('code that starts with a hyphen is taken after --, as the help says', async () => {
+    await writeFile(at('-odd.ts'), 'export function odd(): number {\n  return 1;\n}\n');
+    expect((await run(['link', bulk, '--', '-odd.ts#odd'])).code).toBe(0);
+    expect(await isRefused(['unlink', bulk, '-odd.ts#odd', '--reason', reason])).toBe("error: unknown option '-odd.ts#odd'\n");
+    expect((await run(['unlink', '--help'], { terminal: { columns: () => undefined } })).stdout.replace(/\s+/g, ' ')).toContain('One that starts with a hyphen goes last, after --');
+    const result = await run(['unlink', bulk, '--reason', reason, '--', '-odd.ts#odd']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('  Code (whole piece): -odd.ts#odd\n');
   });
 
   it('what is not the id of a claim, before git is asked', async () => {

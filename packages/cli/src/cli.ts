@@ -431,7 +431,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .command('unlink')
     .description('let go of some of the code and the tests that a claim is tied to: shows the claim, what is let go of and what it is still tied to, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes does it; exit 1 with any other answer, which saves nothing. It confirms nothing and clears no doubt: a claim that is in doubt stays in doubt. The answer is kept with the reason, the name in git config user.name and the date')
     .argument('<claim>', 'the claim id, as show prints it')
-    .argument('[target...]', 'the code to let go of, as show prints it: src/cart.ts#total, or src/cart.ts for a whole file')
+    .argument('[target...]', 'the code to let go of, as show prints it: src/cart.ts#total, or src/cart.ts for a whole file. One that starts with a hyphen goes last, after --')
     .option('--test <path#title>', 'a test to let go of, as show prints it (repeatable)', collect, [])
     .requiredOption('--reason <text>', 'why they are let go of, in one line, to be kept with the answer. It is needed')
     .action(async (claimId: string, targets: string[], options: { test: string[]; reason: string }) => {
