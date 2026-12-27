@@ -167,7 +167,7 @@ Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-
 - **It starts with an answer.** `init` makes the store, and then asks the person at the terminal whether to start the list, with them alone on it. `people start` asks the same later. Until somebody says yes, nobody can confirm a claim.
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. Then it takes only somebody who is in one of the last records.
 - **After that, somebody who is on the list changes it** with `people add` or `people remove`, with one or more names. The record has the whole list as it is left, who was added or removed, and in `after` all the last records, so it is the only last one. If one name is refused nothing is saved, and nobody can leave the list empty.
-- **When the last records do not say the same,** whoever is in all of them can change the list, and any change settles it. Whoever is not in all of them and is not named in the command stays out, and the question says who.
+- **When the last records do not say the same,** whoever is in all of them can change the list, and any change settles it. Whoever is not in all of them stays out, unless `people add` names them, and the question says who. Of those who come in, it names apart whoever any record of the list took out before.
 - **A change counts where its record is.** On another computer the list is the one of before until the record gets there through git, also when the change took somebody out.
 - **Who somebody is** is the name in `git config user.name`, read at that moment and shown in the question. `CONTEXTDOC_ACTOR_NAME` says who writes a claim, and does not count here. Two names are the same when they are written the same, capital letters included, after Unicode NFC and with every run of spaces as one. When only capital letters or characters that are not seen tell two names apart, `people add` and `people remove` warn before they ask. Whoever changes their name in git is another person for the list: with the old name they add the new one, and `people` says how.
 - **An answer counts if a record of the list ever added who gave it,** also if they are not on the list now. If none did, the claim is in doubt, also when it was confirmed before there was a list.
@@ -193,7 +193,7 @@ The list avoids slips and shortcuts. It does not prove who answered, and it does
 
 - Whoever has in git a name that is on the list can answer.
 - When all the records of the list are missing, anybody can start it again. So a change in them has to be looked at in the pull request.
-- The names go into git with the store, and stay in its history after somebody leaves the list.
+- The names go into git with the store. After somebody leaves the list, their name stays in the files of `changes/` and in the history of git.
 
 ## Policy profiles
 
