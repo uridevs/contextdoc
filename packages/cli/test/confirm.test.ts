@@ -294,6 +294,19 @@ describe('a confirmed claim that is not what its last answer left', () => {
   });
 });
 
+describe('a confirmed claim that is tied to no code', () => {
+  it('is said to be both things, in show and in the two views', async () => {
+    const added = await run(['claim', 'add', 'order-pricing', '--kind', 'decision', '--audience', 'both', '--text', 'Prices are in euros.', '--source', 'ticket:SHOP-12']);
+    const id = /clm-\w+/.exec(added.stdout)?.[0] ?? '';
+    expect((await confirm({}, id)).code).toBe(0);
+    expect(await shown(id)).toMatch(new RegExp(`^- ${id} \\[confirmed, not tied\\] decision, both: `));
+    expect((await run(['render'])).code).toBe(0);
+    for (const view of ['product', 'technical']) {
+      expect(await readFile(at(`.contextdoc/views/order-pricing.${view}.md`), 'utf8')).toContain(`_(confirmed, not tied, ${id})_`);
+    }
+  });
+});
+
 describe('any other answer', () => {
   it.each<[string, Answer, number]>([
     ['n', { is: 'typed', text: 'n' }, 1],
