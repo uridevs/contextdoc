@@ -574,6 +574,18 @@ describe('a tie that was changed by hand before another one was let go', () => {
     expect((await shown()).status).toBe('in-doubt');
   });
 
+  it('is good as it was confirmed when it was let go in doubt and somebody puts it back, also a test with its acceptance', async () => {
+    await confirm();
+    const accepted = await tieNow(bulkTest);
+    code.set(price, { value: 'x' });
+    await letGo({ tests: [bulkTest] });
+    const capability = await readCapability(store, pricing);
+    const claims = capability.claims.map((claim) => (claim.id === rule ? { ...claim, tests: [...(claim.tests ?? []), accepted as NonNullable<Claim['tests']>[number]] } : claim));
+    await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims }));
+    expect(await problems()).toBe('');
+    expect((await shown()).status).toBe('in-doubt');
+  });
+
   it('is only as the last answer has it when that one left the claim good', async () => {
     await letGo({ targets: [notice] });
     code.set(price, { value: 'x' });

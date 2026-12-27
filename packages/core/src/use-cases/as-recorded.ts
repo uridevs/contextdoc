@@ -390,14 +390,20 @@ function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly R
     ...whyAnotherStatus(claim, last),
     ...whyNotConfirmedSo(claim, last, back),
     ...whyAnEmailInWhatLetGo(last, back),
-    ...whyNotTiedAsRecorded(claim, [...before, its, ...tiesFromBefore(last, back, others), ...later]),
+    ...whyNotTiedAsRecorded(claim, [...tiesConfirmed(last, back), ...before, its, ...tiesFromBefore(last, back, others), ...later]),
   ];
+}
+
+/** Every tie as it was confirmed is good too when the last answer left the claim in doubt, also one that was let go since. */
+function tiesConfirmed({ answer: { op, status } }: RecordedAnswer, { answers, confirmed }: AnswersBack): RecordedTies[] {
+  if (!confirmed || op !== 'unlink' || status !== 'in-doubt') return [];
+  return (answers.at(-1) ?? []).map(({ file, answer: { anchors, tests = [] } }) => ({ file, anchors, tests }));
 }
 
 /**
  * An answer that only lets go of ties takes the others as they are, so one that was changed by hand is not the one to put
- * back. Those of before are good too: as they were confirmed or, of a tie that was not or that was let go since, as the
- * other records have it. Of a claim that it left good, there is no other than its own.
+ * back. The one of before is, and it is good too: as it was confirmed or, of a tie that was not or that was let go since,
+ * as the other records have it. Of a claim that it left good, there is no other than its own.
  */
 function tiesFromBefore({ answer }: RecordedAnswer, { answers, confirmed }: AnswersBack, others: readonly RecordedTies[]): RecordedTies[] {
   if (answer.op !== 'unlink' || answer.status !== 'in-doubt') return [];
