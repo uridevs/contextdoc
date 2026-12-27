@@ -143,7 +143,8 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
           return repository === undefined ? undefined : await ask(repository, basename(path));
         } catch (error) {
           if (error instanceof CommandError) throw error;
-          throw gitProblem('the history of the store', error, cwd);
+          // Of an object that is missing, git status says nothing.
+          throw gitProblem('the history of the store', error, cwd, '', 'git fsck');
         }
       };
       return {
@@ -242,10 +243,8 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
 async function historyOf({ git, changes, whole, noRemote, hasCommits }: Repository, name: string): Promise<FileHistory> {
   // A name is never read as a pattern.
   const ofFile = [`:(literal)${name}`];
-  const [all, inHead, added] = await Promise.all([
+  const [all, added] = await Promise.all([
     hasCommits ? changes(['HEAD'], ofFile) : [],
-    // "<mode> blob <blob>", then a tab and the name.
-    hasCommits ? git(['ls-tree', '-z', 'HEAD', '--', name]) : '',
     // "<mode> <blob> <stage>", then a tab and the name. While a merge is not finished there are several, none with stage 0.
     git(['ls-files', '--stage', '-z', '--', ...ofFile]),
   ]);
@@ -255,10 +254,9 @@ async function historyOf({ git, changes, whole, noRemote, hasCommits }: Reposito
     if (bytes !== undefined) texts.set(blob, isUtf8(bytes) ? { text: bytes.toString('utf8') } : {});
     return texts.get(blob) ?? {};
   };
-  // A merge can leave out a newer one.
-  const current = all.find(({ blob }) => blob === / blob ([0-9a-f]+)\t/.exec(inHead.toString())?.[1]);
+  // The first is the one of the current commit: a merge that left out a newer one is itself in the history, before both.
   const versions: ({ commit: string } & VersionText)[] = [];
-  for (const { commit, blob } of [...(current === undefined ? [] : [current]), ...all]) versions.push({ commit, ...(await textOf(blob)) });
+  for (const { commit, blob } of all) versions.push({ commit, ...(await textOf(blob)) });
   const blob = /^\d+ ([0-9a-f]+) 0\t/.exec(added.toString())?.[1];
   return { whole, ...(noRemote && { noRemote }), versions, ...(added.length > 0 && { added: blob === undefined ? {} : await textOf(blob) }) };
 }
@@ -332,8 +330,8 @@ function isNoRepository(error: unknown): boolean {
 }
 
 // Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
-// needed is what the repository must also have, for a person who is outside one.
-function gitProblem(what: string, error: unknown, cwd: string, needed = ''): CommandError {
+// needed is what the repository must also have, for a person who is outside one, and shownBy the command of git that shows what is wrong.
+function gitProblem(what: string, error: unknown, cwd: string, needed = '', shownBy = 'git status'): CommandError {
   const { code, signal, stderr } = exitOf(error);
   if (code === 'ENOENT') {
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
@@ -349,7 +347,7 @@ function gitProblem(what: string, error: unknown, cwd: string, needed = ''): Com
   const firstLine = firstLineOf(stderr, cwd);
   if (firstLine !== '') {
     return new CommandError(
-      `cannot read ${what}: git says "${firstLine}". Run git status here to see all of it, and correct that first`,
+      `cannot read ${what}: git says "${firstLine}". Run ${shownBy} here to see all of it, and correct that first`,
     );
   }
   if (typeof code === 'number') {

@@ -500,6 +500,22 @@ describe('what is printed', () => {
     expect(commandsIn(stdout)).toEqual([]);
     expect(stdout).toContain(`\n  ${file}: nobody can tell what git has of it until git can be read, so leave it as it is: `);
   });
+
+  it('what shows an object that is missing is named, and there is something to do when nobody has it', async () => {
+    await writeFile(path(), neverGood);
+    commit();
+    await writeFile(path(), good.text);
+    commit();
+    const tree = git('rev-parse', 'HEAD:./' + inRoot);
+    git('reset', '--quiet', '--hard', 'HEAD~1');
+    await rm(join(root, '.git', 'objects', tree.slice(0, 2), tree.slice(2)));
+    const { stdout } = await run(['lint']);
+    expect(commandsIn(stdout)).toEqual([]);
+    expect(stdout).toContain('Run git fsck here to see all of it, and correct that first. If that cannot be corrected, look for this file in another copy of the repository, and if nobody has a good one, correct it by hand or take it out of the store\n');
+    expect(() => git('fsck')).toThrow();
+    await rm(path());
+    expect((await run(['lint'])).code).toBe(0);
+  });
 });
 
 // Windows takes none of these names.

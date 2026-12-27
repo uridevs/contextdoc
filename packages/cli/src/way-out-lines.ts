@@ -25,7 +25,7 @@ function linesOf(way: WayOut, folder: string): Line[] {
     case 'let-open':
       return [say('give the permission to read it back')];
     case 'mend-git':
-      return [say(`nobody can tell what git has of it until git can be read, so leave it as it is: ${way.why.join('. ')}`)];
+      return [say(`nobody can tell what git has of it until git can be read, so leave it as it is: ${way.why.join('. ')}. If that cannot be corrected, look for this file in another copy of the repository, and if nobody has a good one, correct it by hand or take it out of the store`)];
     case 'get-history':
     case 'restore':
     case 'look':
