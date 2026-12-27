@@ -1,4 +1,4 @@
-import type { Capability, ChangeRecord, Claim, DeltaOp } from '../model/schemas.js';
+import type { AnswerOp, Capability, ChangeRecord, Claim } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { documentPath, type Store } from '../ports/store.js';
 import { afterItsRecord } from './link.js';
@@ -22,7 +22,7 @@ export interface AnswerToSave {
   /** As whom the person answered. */
   name: string;
   intent: string;
-  operation: Extract<DeltaOp, { op: 'confirm' | 'unlink' }>;
+  operation: AnswerOp;
 }
 
 /** Both texts are ready before the first write, and the record goes first: if the second write fails, it is there to say it. */

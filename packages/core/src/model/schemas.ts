@@ -160,6 +160,7 @@ const addOp = z.strictObject({
   claim,
 });
 
+const someOrNone = 'must have at least one, or not be there';
 const [oneAnchor, oneTest, someTie] = ['must have at least one anchor', 'must have at least one test', 'must have anchors, tests or both'];
 
 // The anchors and the tests a claim gained. When it happened is here because the record itself has no time:
@@ -189,6 +190,15 @@ const confirmOp = z.strictObject({
   tests: z.array(testRef).exactOptional(),
 });
 
+/** Says that a claim is still true, with the code of now (ADR-0025). */
+const reaffirmOp = z.strictObject({
+  ...confirmOp.shape,
+  op: z.literal('reaffirm'),
+  why: text,
+  /** The records about the claim that were not there, which the question named. */
+  lost: z.array(changeId).min(1, someOrNone).exactOptional(),
+});
+
 // The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).
 const unlinkOp = z.strictObject({
   op: z.literal('unlink'),
@@ -208,8 +218,6 @@ const unlinkOp = z.strictObject({
     .refine((value) => value.anchors !== undefined || value.tests !== undefined, someTie),
 });
 
-const someOrNone = 'must have at least one, or not be there';
-
 // A change of the list of who can answer, with the whole list as it leaves it (ADR-0024, "The list").
 const peopleOp = z.strictObject({
   op: z.literal('people'),
@@ -222,7 +230,7 @@ const peopleOp = z.strictObject({
 });
 
 // The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, unlink or people' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, unlink or people' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -243,8 +251,15 @@ const changeRecordFields = z.strictObject({
   status: z.enum(['open', 'applied', 'discarded']),
 });
 
+/** What a person answers about a claim. Each one has the whole claim, as the answer left it. */
+export type AnswerOp = Extract<DeltaOp, { op: 'confirm' | 'reaffirm' | 'unlink' }>;
+
+export function isAnswerOp(operation: DeltaOp): operation is AnswerOp {
+  return operation.op === 'confirm' || operation.op === 'reaffirm' || operation.op === 'unlink';
+}
+
 type RecordFields = z.infer<typeof changeRecordFields>;
-const isAnswer = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'confirm' || op === 'unlink');
+const isAnswer = ({ delta }: RecordFields): boolean => delta.some(isAnswerOp);
 const isOfPeople = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'people');
 
 /** The sentence of the tool is always good: somebody can be called as one of its words. */

@@ -5,6 +5,7 @@ import {
   addClaim,
   askToConfirm,
   askToUnlink,
+  changeSince,
   codeOfBefore,
   confirmClaim,
   createMemoryStore,
@@ -16,8 +17,10 @@ import {
   readRecorded,
   searchLimit,
   serializeDocument,
+  textBefore,
   tiesBefore,
   unlinkClaim,
+  type Anchor,
   type Anchoring,
   type ChangeRecord,
   type Claim,
@@ -28,12 +31,14 @@ import {
   type PastVersion,
   type SearchLimit,
   type Store,
+  type TestRef,
   type TestResolution,
   type TieBefore,
   type UnlinkInput,
   type Unresolved,
 } from '../../src/index.js';
 import { peopleRecord } from '../../src/testing/index.js';
+import { reaffirmByHand } from './reaffirm-by-hand.js';
 
 // ADR-0025, "The code of before": what the last answer that confirms left, and the code that gives that value.
 
@@ -116,6 +121,12 @@ async function letGo(change: Partial<UnlinkInput>, name = pedro): Promise<string
   later();
   who = name;
   return (await unlinkClaim(context, await askToUnlink(context, { claim: rule, targets: [], tests: [], reason, ...change }))).changeFile;
+}
+/** Its record is written by the test, with the values of now. */
+function reaffirm(name = pedro): Promise<string> {
+  later();
+  const valueOf = ({ target }: Anchor | TestRef): string => `v1:${code.get(target) ?? ''}`;
+  return reaffirmByHand(store, { capability: pricing, claim: rule, change: context.ids.next('chg'), name, recordedAt: now, valueOf });
 }
 const nameOf = (file: string): string => file.slice('changes/'.length);
 const idOf = (file: string): string => nameOf(file).replace(/\.yaml$/, '');
@@ -422,6 +433,132 @@ describe('the value of before', () => {
     await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...claim.anchors] }));
 
     expect(await inFewWords()).toEqual([`${price}: v1:sum`]);
+  });
+});
+
+describe('the value of before, when somebody reaffirmed the claim', () => {
+  it('is the one that the reaffirm left, and not that of the confirm before it, also past the answers that only let go', async () => {
+    await link([price, notice]);
+    await confirm();
+    code.set(price, 'other');
+    const file = await reaffirm();
+    const at = now;
+    expect(await inFewWords()).toEqual([`${price}: v1:other, ${pedro}`, `${notice}: v1:twice, ${pedro}`]);
+
+    code.set(price, 'more');
+    await letGo({ targets: [price] }, ada);
+    await link([price]);
+    const its = (await before()).find(({ target }) => target === price);
+    expect(its).toMatchObject({ isTied: true, tie: { fingerprint: 'v1:other' }, confirmed: { name: pedro, recordedAt: at, file }, letGo: [{ name: ada }] });
+  });
+
+  it('has nothing of what was let go before it, and says that nobody has confirmed what was tied after it', async () => {
+    await link([price, notice]);
+    await confirm();
+    await letGo({ targets: [notice] });
+    await reaffirm();
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${pedro}`]);
+    code.set(notice, 'later');
+    await link([notice]);
+    expect(await inFewWords()).toEqual([`${price}: v1:sum, ${pedro}`, `${notice}: v1:later`]);
+  });
+
+  it('is not given when its record is not there, and is when only the confirm before it is not', async () => {
+    await link([price]);
+    const first = await confirm();
+    code.set(price, 'other');
+    const file = await reaffirm();
+    expect(await inFewWords(first)).toEqual([`${price}: v1:other, ${pedro}`]);
+    expect(await inFewWords(file)).toEqual([`${price}: record-not-there`]);
+  });
+});
+
+describe('the text of before', () => {
+  const [text, other] = ['Five or more copies get 10% off.', 'Six or more.'];
+  const added = 'changes/2026-12-26-chg-00000001.yaml';
+  async function textOf(...deleted: readonly string[]): Promise<ReturnType<typeof textBefore>> {
+    const without: Store = { ...store, files: async (kind) => (await store.files(kind)).filter(({ name }) => !deleted.map(nameOf).includes(name)) };
+    return textBefore(await claimNow(), await readRecorded(without));
+  }
+
+  it('is the one of the last answer that confirms, with who gave it, and never the one that an unlink took as it was', async () => {
+    await link([price, notice]);
+    const first = await confirm();
+    const at = now;
+    await editClaim((claim) => ({ ...claim, text: other }));
+    await letGo({ targets: [notice] });
+    expect(await textOf()).toEqual({ text, file: first, confirmed: { name: ada, recordedAt: at } });
+    const file = await reaffirm();
+    expect(await textOf()).toEqual({ text: other, file, confirmed: { name: pedro, recordedAt: now } });
+  });
+
+  it('is the one with which it was brought when nobody has confirmed it, also after an unlink', async () => {
+    await link([price, notice]);
+    await editClaim((claim) => ({ ...claim, text: other }));
+    expect(await textOf()).toEqual({ text, file: added });
+    await letGo({ targets: [notice] });
+    expect(await textOf()).toEqual({ text, file: added });
+  });
+
+  it('is not given when the record that says it is not there, or nobody knows which one it is', async () => {
+    await link([price]);
+    expect(await textOf(added)).toEqual({ because: 'record-not-there' });
+    const file = await confirm();
+    expect(await textOf(added)).toMatchObject({ text });
+    expect(await textOf(file)).toEqual({ because: 'record-not-there' });
+    await editRecord(file, (record) => record, file.replace('.yaml', '-one.yaml'));
+    await editRecord(file, (record) => record, file.replace('.yaml', '-other.yaml'));
+    expect(await textOf(file)).toMatchObject({ text });
+    await editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'confirm' ? { ...one, text: other } : one)) }), file.replace('.yaml', '-other.yaml'));
+    expect(await textOf(file)).toEqual({ because: 'records-differ' });
+    await editClaim((claim) => without(claim, 'answeredIn'));
+    expect(await textOf()).toEqual({ because: 'answer-not-named' });
+  });
+
+  it('is not given when the record that brought it is in two files with a wrong name that say another one', async () => {
+    await link([price]);
+    await editRecord(added, (record) => record, 'changes/one.yaml');
+    await editRecord(added, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'add' ? { ...one, claim: { ...one.claim, text: other } } : one)) }), 'changes/other.yaml');
+    expect(await textOf(added)).toEqual({ because: 'records-differ' });
+  });
+});
+
+describe('whether something changed since', () => {
+  const changes = async (...deleted: readonly string[]): Promise<string[]> => Promise.all((await before(...deleted)).map((one) => changeSince(context.anchoring, one)));
+
+  it('is said against the value of before, and not against the one of the tie now', async () => {
+    await link([price, notice, whole]);
+    await linkTest(bulkTest);
+    await confirm();
+    expect(await changes()).toEqual(['same', 'same', 'same', 'same']);
+
+    code.set(price, 'other').set(bulkTest, '9001');
+    code.delete(whole);
+    await letGo({ targets: [price] });
+    await link([price]);
+    expect(await changes()).toEqual(['same', 'not-there', 'changed', 'changed']);
+  });
+
+  it('counts the part that counted then, whatever counts now', async () => {
+    await link([price], { signature: true });
+    await confirm();
+    await letGo({ targets: [price] });
+    await link([price]);
+    expect((await claimNow()).anchors).toMatchObject([{ mode: 'body' }]);
+    expect(await changes()).toEqual(['same']);
+  });
+
+  it('is not known without that value, or when the code cannot be read or compared', async () => {
+    await link([price, notice]);
+    const file = await confirm();
+    expect(await changes(file)).toEqual(['not-known', 'not-known']);
+    code.set(price, 'broken');
+    expect(await changes()).toEqual(['not-known', 'same']);
+    expect(await changeSince(context.anchoring, { tie: { target: notice, mode: 'body', fingerprint: 'v9:twice' } })).toBe('not-known');
+  });
+
+  it('is not known of an old test with no title', async () => {
+    expect(await changeSince(context.anchoring, { tie: { target: 'test/old.test.ts', fingerprint: 'v1:a' } })).toBe('not-known');
   });
 });
 

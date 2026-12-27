@@ -238,9 +238,9 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has five delta operations: add, link, confirm, unlink and people', () => {
+  it('has six delta operations: add, link, confirm, reaffirm, unlink and people', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link, confirm, unlink or people',
+      'delta[0].op: must be add, link, confirm, reaffirm, unlink or people',
     ]);
   });
 
@@ -338,6 +338,26 @@ describe('validateModel', () => {
         expect(problems({ after: 'Pedro' })).toEqual(['delta[0].after: must be chg- and 8 characters of lowercase Crockford base32']);
         expect(problemsOf('changeRecord', { ...answer, delta: [{ ...confirm, after: 'chg-00000001' }] })).toEqual([]);
       });
+    });
+  });
+
+  describe('the record of an answer that reaffirms', () => {
+    const reaffirm = { op: 'reaffirm', claim: rule.id, recordedAt: '2026-12-27T09:30:00Z', status: 'confirmed', text: 'A rule.', anchors: [anchor], why: 'It is the same.' };
+    const problems = (operation: object, change: object = {}): string[] => problemsOf('changeRecord', { ...changeRecord, origin: 'manual', actor: human, delta: [{ ...reaffirm, ...operation }], ...change });
+
+    it('is of a person, manual, and has nothing else', () => {
+      expect(problems({})).toEqual([]);
+      expect(problems({}, { actor: agent })).toEqual(['actor.type: only a person answers for a claim']);
+      expect(problems({}, { origin: 'session' })).toEqual(['origin: must be manual in the record of an answer']);
+      expect(problems({}, { delta: [reaffirm, reaffirm] })).toEqual(['delta: must have only the answer']);
+    });
+
+    it('leaves the claim confirmed, has a reason, and names by their id the answer before it and the records that were lost', () => {
+      expect(problems({ status: 'in-doubt' })).toEqual(['delta[0].status: must be confirmed']);
+      expect(problems({ why: undefined })).toEqual([expect.stringMatching(/^delta\[0\]\.why: /)]);
+      expect(problems({ after: 'chg-00000001', lost: ['chg-00000001', 'chg-00000002'] })).toEqual([]);
+      expect(problems({ lost: [] })).toEqual(['delta[0].lost: must have at least one, or not be there']);
+      expect(problems({ lost: ['Pedro'] })).toEqual(['delta[0].lost[0]: must be chg- and 8 characters of lowercase Crockford base32']);
     });
   });
 

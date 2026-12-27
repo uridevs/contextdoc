@@ -1,11 +1,11 @@
 import type { Anchor, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, CodeText, Passage, TextResolution, Unresolved } from '../ports/anchoring.js';
 import type { Gap, PastFiles, SearchLimit } from '../ports/past-files.js';
-import { answersBack, everyAnswerBack, type ClaimRecords, type RecordedAnswer } from './as-recorded.js';
+import { answersBack, confirms, everyAnswerBack, type ClaimRecords, type RecordedAnswer } from './as-recorded.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import type { Recorded } from './lint.js';
-import { rulesOf } from './shown.js';
+import { orCannotBeRead, rulesOf } from './shown.js';
 
 // "Before" is what the last answer that confirms left (ADR-0025, "The code of before"). Its value is in the records. The code
 // is not, so it is looked for in what git has, and it is good only when it gives that value.
@@ -18,10 +18,16 @@ export interface TieBefore {
   isTied: boolean;
   /** As that answer left it or, when it does not have it, as it was first tied. It is never taken from the claim, which can have another value. */
   tie: Anchor | TestRef | { because: WhyNoValue };
-  /** Who confirmed it so, also when nobody ever added them to the list. When it is not there, nobody is known to have confirmed it. */
-  confirmed?: { name: string; recordedAt: string; file: string };
+  confirmed?: Confirmed;
   /** Each time that somebody let go of it since, the last one first. */
   letGo: LetGo[];
+}
+
+/** Who confirmed it so, also when nobody ever added them to the list. When it is not there, nobody is known to have confirmed it. */
+export interface Confirmed {
+  name: string;
+  recordedAt: string;
+  file: string;
 }
 
 export interface LetGo {
@@ -36,7 +42,7 @@ export type WhyNoValue =
   | 'record-not-there'
   /** The answers come one after another in a ring, and none of them confirms. */
   | 'records-in-a-ring'
-  /** The record that confirmed the claim is in several files, which do not say the same of it. */
+  /** The record that confirmed the claim, or the one that brought it when it is the one that counts, is in several files, which do not say the same of it. */
   | 'records-differ'
   /** The claim says that somebody confirmed it, and not in which record: that was taken out by hand. */
   | 'answer-not-named'
@@ -45,25 +51,47 @@ export type WhyNoValue =
   /** No record that can be read made the tie. */
   | 'no-record-of-tie';
 
-/** The value of before of everything that a claim is tied to, and then of what was let go since: first the code and then the tests. */
-export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>): TieBefore[] {
-  const its: ClaimRecords = byClaim.get(claim.id) ?? { added: [], linked: [], answers: [] };
+/** The answer that confirmed a claim, and why nobody knows what it left. With neither, nobody has confirmed it. */
+function whoConfirmed(claim: Claim, its: ClaimRecords): { confirming: RecordedAnswer[]; since: RecordedAnswer[][]; nobodyKnows?: WhyNoValue } {
   const { answers, confirmed, stops } = answersBack(claim, its);
-  const older = everyAnswerBack(claim, its).answers.slice(answers.length).flat();
-  const confirming = confirmed ? (answers.at(-1) ?? []).filter(({ answer }) => answer.op === 'confirm') : [];
-  const since = confirmed ? answers.slice(0, -1) : answers;
-
-  function whyNobodyKnows(): WhyNoValue | undefined {
-    if (confirmed) return undefined;
+  // More than one only when its record is in several files.
+  if (confirmed) return { confirming: (answers.at(-1) ?? []).filter(confirms), since: answers.slice(0, -1) };
+  const nobodyKnows = ((): WhyNoValue | undefined => {
     // Only an answer leaves any of these.
     const { status, provenance: { confirmedBy, confirmedAt } } = claim;
     if (claim.answeredIn === undefined) return status === 'confirmed' || confirmedBy !== undefined || confirmedAt !== undefined ? 'answer-not-named' : undefined;
     if (stops?.inRing === true) return 'records-in-a-ring';
     return stops !== undefined || answers.length === 0 ? 'record-not-there' : undefined;
-  }
+  })();
+  return { confirming: [], since: answers, ...(nobodyKnows !== undefined && { nobodyKnows }) };
+}
+
+const noRecords: ClaimRecords = { added: [], linked: [], answers: [] };
+
+/** The text that the last answer that confirms left or, when none does, the one with which the claim was brought. It may be the one that it has. */
+export type TextBefore = { text: string; file: string; confirmed?: Omit<Confirmed, 'file'> } | { because: WhyNoValue };
+
+export function textBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>): TextBefore {
+  const its = byClaim.get(claim.id) ?? noRecords;
+  const { confirming, nobodyKnows } = whoConfirmed(claim, its);
+  if (nobodyKnows !== undefined) return { because: nobodyKnows };
+  const said =
+    confirming.length > 0
+      ? confirming.map(({ file, actor, answer }) => ({ file, text: answer.text, confirmed: { name: actor.name, recordedAt: answer.recordedAt } }))
+      : its.added.map(({ file, claim: { text } }) => ({ file, text }));
+  const [first] = said;
+  if (first === undefined) return { because: 'record-not-there' };
+  const different = new Set(said.map((one) => JSON.stringify({ ...one, file: '' })));
+  return different.size > 1 ? { because: 'records-differ' } : first;
+}
+
+/** The value of before of everything that a claim is tied to, and then of what was let go since: first the code and then the tests. */
+export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>): TieBefore[] {
+  const its: ClaimRecords = byClaim.get(claim.id) ?? noRecords;
+  const { confirming, since, nobodyKnows } = whoConfirmed(claim, its);
+  const older = everyAnswerBack(claim, its).answers.slice(since.length + 1).flat();
 
   function valueOf(target: string, kind: KindOfTie): Pick<TieBefore, 'tie' | 'confirmed'> {
-    const nobodyKnows = whyNobodyKnows();
     if (nobodyKnows !== undefined) return { tie: { because: nobodyKnows } };
     const said = confirming.map((one) => ({ one, ties: tiesTo(target, one.answer[kind]) }));
     if (said.every(({ ties }) => ties.length === 0)) return { tie: firstTied(target, kind, its, older, since) };
@@ -130,6 +158,20 @@ function firstTied(target: string, kind: KindOfTie, { added, linked }: ClaimReco
   const canBe = later.length > 0 ? later : made;
   const others = canBe.filter((one) => !isAmong(before)(one));
   return (others.length > 0 ? others : canBe).every(isAmong([last])) ? last.tie : { because: 'order-not-known' };
+}
+
+/**
+ * How what a claim is or was tied to is now, against its value of before, with the part that counted then and under the rules
+ * of that value. It is never said against the tie of the claim: one that was let go and tied again has the value of now.
+ */
+export type ChangeSince = 'same' | 'changed' | 'not-there' | 'not-known';
+
+export async function changeSince(code: Anchoring & CodeText, { tie }: Pick<TieBefore, 'tie'>): Promise<ChangeSince> {
+  // Of an old test with no title, nobody knows which one it is.
+  if ('because' in tie || (!('mode' in tie) && splitTarget(tie.target)[1] === '')) return 'not-known';
+  const now = await orCannotBeRead(askFor(code, tie).value());
+  if (now.ok) return now.fingerprint === tie.fingerprint ? 'same' : 'changed';
+  return now.reason === 'not-there' || now.reason === 'cannot-be-tied' ? 'not-there' : 'not-known';
 }
 
 /** The code that gives the value of before, or every reason why nobody can say which it was. */

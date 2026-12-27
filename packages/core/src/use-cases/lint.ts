@@ -1,9 +1,9 @@
 import * as z from 'zod';
-import { changeId, claimId, type Capability, type ChangeRecord, type Claim } from '../model/schemas.js';
+import { changeId, claimId, isAnswerOp, type Capability, type ChangeRecord, type Claim } from '../model/schemas.js';
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saysInDoubt, tiesNotThere, whyNotAsRecorded, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
+import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, tiesNotThere, whyNotAsRecorded, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -232,16 +232,17 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
 /**
  * The records that are missing of a claim that is good without them: its last answer has all that the one that brought
  * it says, and the one that confirmed it, all that those before it do. The claim is shown as it is, and only check and
- * lint name them.
+ * lint name them, until an answer says that they were lost.
  */
 function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
   if (!isAnswered(claim, recorded)) return [];
   const { byClaim, changeFiles, names } = recorded;
   const { confirmed, stops } = answersBack(claim, byClaim.get(claim.id));
+  const lost = saidToBeLost(claim, byClaim.get(claim.id));
   return [
     // One that is good is not in doubt without that record.
-    ...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: saysInDoubt(claim, byClaim.get(claim.id)) }),
-    ...(confirmed && stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) ? [answerIsMissing(stops.change, names)] : []),
+    ...(lost.has(claim.provenance.changeId) ? [] : whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: saysInDoubt(claim, byClaim.get(claim.id)) })),
+    ...(confirmed && stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) && !lost.has(stops.change) ? [answerIsMissing(stops.change, names)] : []),
   ];
 }
 
@@ -443,7 +444,7 @@ function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecor
   const delta = record.delta.filter(isOfClaim).flatMap((operation): Operation[] => {
     if (!said.has(keyOf(operation))) return [operation];
     // An answer is whole, with every tie of the claim, so nothing of the other one counts.
-    if (operation.op === 'confirm' || operation.op === 'unlink') return [];
+    if (isAnswerOp(operation)) return [];
     const claim = claimOf(operation);
     const isNew = ({ target }: { target: string }): boolean => !tied.has(`${claim} ${target}`);
     const { anchors, tests = [] } = tiesOf(operation);
