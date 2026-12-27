@@ -166,7 +166,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('init')
-    .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
+    .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here. Then it asks the person at the terminal whether to start the list of who can answer for the claims, with them alone on it`)
     .action(async () => {
       const folder = await placeForStore(environment, storeOption());
       const store = openFolder(folder);
@@ -255,7 +255,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<id>', 'kebab-case id, also the file name: order-pricing')
     .requiredOption('--title <title>', 'its name, as a person would say it')
     .requiredOption('--summary <summary>', 'one paragraph, in product language')
-    .option('--owner <owner>', 'who confirms its product rules: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
+    .option('--owner <owner>', 'whom to ask about it: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
     .option('--path <glob>', 'code it lives in, relative to the repository root (repeatable)', collect, [])
     .action(async (id: string, options: { title: string; summary: string; owner: string[]; path: string[] }) => {
       const added = await addCapability(await openStore(), {
@@ -365,7 +365,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('confirm')
-    .description('confirm that a claim is right, when nobody has yet: shows it with its sources, its code and its tests, and asks. A person has to answer, in a terminal. Only y or yes confirms it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the name in git config user.name and the date')
+    .description('confirm that a claim is right, when nobody has yet: shows it with its sources, its code and its tests, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes confirms it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the name in git config user.name and the date')
     .argument('<claim>', 'the claim id, as show prints it')
     .action(async (claimId: string) => {
       const terminal = whereAPersonIs(environment, 'confirm');
