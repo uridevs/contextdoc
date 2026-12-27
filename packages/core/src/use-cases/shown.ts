@@ -2,7 +2,7 @@ import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
-import { inDoubtSince } from './as-recorded.js';
+import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
@@ -62,20 +62,29 @@ export function linesOfWhy(claim: ShownClaim): string[] {
   ];
 }
 
-/**
- * Who confirmed a claim, or who did it last when it is in doubt or not checked: then it does not say that the claim is
- * good. Nothing of a claim that is not what its records say, because the name can be what somebody wrote by hand.
- */
-export function lastConfirmed({ status, why, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
-  if (confirmedBy === undefined || (why?.records ?? []).length > 0) return undefined;
+/** Who confirmed a claim, or who did it last when it is in doubt or not checked: then it does not say that the claim is good. */
+export function lastConfirmed({ status, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
+  if (confirmedBy === undefined) return undefined;
   const who = `${confirmedBy.name}${confirmedAt === undefined ? '' : ` on ${confirmedAt.slice(0, 10)}`}`;
   if (status === 'confirmed') return `Confirmed by ${who}`;
   return status === 'in-doubt' || status === 'not-checked' ? `Last confirmed by ${who}, which says nothing of its code as it is now` : undefined;
 }
 
-/** Whether a person accepted a test, as its records say (ADR-0025). If the test has changed since, that is among the reasons. */
-export function isAccepted({ why }: ShownClaim, { acceptedIn }: TestRef): boolean {
-  return acceptedIn !== undefined && (why?.records ?? []).length === 0;
+/** Whether a person accepted a test of a claim as it is shown (ADR-0025). If the test has changed since, that is among the reasons. */
+export function isAccepted({ acceptedIn }: TestRef): boolean {
+  return acceptedIn !== undefined;
+}
+
+/**
+ * A claim without who confirmed it nor which of its tests were accepted, for when it is not what its records say or not as it
+ * was confirmed: then a name would stand next to what that person never saw, or be what somebody wrote by hand.
+ */
+function withoutWhoConfirmed(claim: Claim): Claim {
+  const without = { ...claim, provenance: { ...claim.provenance } };
+  delete without.provenance.confirmedBy;
+  delete without.provenance.confirmedAt;
+  if (claim.tests === undefined) return without;
+  return { ...without, tests: claim.tests.map((test) => { const its = { ...test }; delete its.acceptedIn; return its; }) };
 }
 
 /**
@@ -124,7 +133,8 @@ export async function shownWithItsTies(claim: Claim, recorded: Recorded, anchori
 function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined): ShownClaim {
   if (claim.status === 'retired') return claim;
   const records = whyNotWhatIsRecorded(claim, recorded);
-  const since = inDoubtSince(claim, recorded.byClaim.get(claim.id));
+  const its = recorded.byClaim.get(claim.id);
+  const since = inDoubtSince(claim, its);
   const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
   const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
   const tests = (claim.tests ?? []).flatMap((test) => problemOfTest(test, found?.get(test), same) ?? []);
@@ -132,7 +142,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
   return {
-    ...claim,
+    ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
     ...(isNotTied(claim) && { notTied: true as const }),
     ...((since !== undefined || records.length + code.length + tests.length > 0) && {
@@ -142,7 +152,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
 }
 
 function letGoInDoubt(file: string): string {
-  return `it was in doubt, or some of its code could not be read or compared, when a tie was let go in ${file}: it stays in doubt, also if the code goes back`;
+  return `when a tie was let go in ${file}, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was`;
 }
 
 /** What there is now where a claim is tied. The words are not chosen here. */

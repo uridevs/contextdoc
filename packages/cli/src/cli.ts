@@ -682,7 +682,7 @@ function claimLines(claim: ShownClaim): string[] {
     ...linesOfWhy(claim).map((line) => `  - ${line}`),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
     ...tests.map((test) => {
-      const said = [test.strength ?? [], isAccepted(claim, test) ? 'accepted' : []].flat().join(', ');
+      const said = [test.strength ?? [], isAccepted(test) ? 'accepted' : []].flat().join(', ');
       return `  - Test${said === '' ? '' : ` (${said})`}: ${test.target}`;
     }),
   ];

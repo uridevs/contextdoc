@@ -177,7 +177,7 @@ async function refused(asking: () => Promise<unknown>): Promise<string> {
   return [error.message, ...error.problems].join('\n');
 }
 
-const stays = /it was in doubt, or some of its code could not be read or compared, when a tie was let go in changes\/\S+\.yaml: it stays in doubt, also if the code goes back/;
+const stays = /when a tie was let go in changes\/\S+\.yaml, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was/;
 
 describe('the question', () => {
   it('has the claim, how it is shown and why, each tie that goes and that stays with how it is now and its value, and what a yes leaves', async () => {
@@ -275,7 +275,7 @@ describe('a yes', () => {
     expect((await claimNow()).tests).toEqual(tests.slice(0, 2));
     const claim = await shown();
     expect(claim.status).toBe('confirmed');
-    expect(claim.tests?.map((test) => isAccepted(claim, test))).toEqual([true, false]);
+    expect(claim.tests?.map((test) => isAccepted(test))).toEqual([true, false]);
     expect(await lintStore(store)).toEqual([]);
   });
 
@@ -345,10 +345,12 @@ describe('a claim that was in doubt', () => {
     await goBack();
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');
-    expect(claim.provenance).toMatchObject({ confirmedBy: { name: ada }, confirmedAt: '2026-12-26T09:30:00Z' });
+    expect((await claimNow()).provenance).toMatchObject({ confirmedBy: { name: ada }, confirmedAt: '2026-12-26T09:30:00Z' });
     expect(await whyNow()).toMatch(stays);
     expect(await whyNow()).toContain(`changes/${record}.yaml`);
-    expect(await whyNow()).toContain('Last confirmed by Ada Example on 2026-12-26');
+    // Of a text that was changed by hand, nobody confirmed what there is.
+    if (_.startsWith('its text')) expect(await whyNow()).not.toContain(ada);
+    else expect(await whyNow()).toContain('Last confirmed by Ada Example on 2026-12-26');
     for (const { text } of renderCapabilityViews(await showCapability({ store, anchoring }, pricing))) expect(text).toMatch(/was let go in/);
     const { toReview, problems } = await checkClaims({ store, anchoring });
     expect(problems).toEqual([]);
@@ -387,6 +389,179 @@ describe('a claim that was in doubt', () => {
     await letGo({ targets: ['src/new.ts#isNew'] });
     expect((await shown()).status).toBe('in-doubt');
     expect(await whyNow()).toMatch(stays);
+  });
+});
+
+// What a tie let go takes as it is, and nobody confirmed (ADR-0024, "Every answer has its record").
+describe('who confirmed a claim, and which tests were accepted', () => {
+  const byHand = `      - target: src/new.ts\n        mode: file\n        fingerprint: v1:new\n`;
+  /** Whether each command says who confirmed the claim, and whether any says that a test was accepted. */
+  async function said(): Promise<{ named: boolean[]; accepted: boolean[] }> {
+    const claim = await shown();
+    const { toReview } = await checkClaims({ store, anchoring });
+    const views = renderCapabilityViews(await showCapability({ store, anchoring }, pricing)).map(({ text }) => text);
+    const texts = [linesOfWhy(claim).join(), JSON.stringify(claim), JSON.stringify(toReview), ...views];
+    return { named: texts.map((text) => text.includes(ada)), accepted: [(claim.tests ?? []).some((test) => isAccepted(test)), JSON.stringify(claim.tests).includes('acceptedIn')] };
+  }
+  const all = { named: [true, true, true, true, true], accepted: [true, true] };
+  const nothing = { named: [false, false, false, false, false], accepted: [false, false] };
+
+  it.each<[string, string, string]>([
+    ['the text', 'Five or more', 'Six or more'],
+    ['the kind', 'kind: rule', 'kind: edge-case'],
+    ['the strength of a test', 'strength: runs-only', 'strength: asserts-real'],
+    ['a tie put by hand', `      - target: ${notice}\n`, `${byHand}      - target: ${notice}\n`],
+    ['a value put by hand', 'fingerprint: v1:sum', 'fingerprint: v1:other'],
+    ['a tie taken out by hand', `      - target: ${price}\n        mode: body\n        fingerprint: v1:sum\n`, ''],
+  ])('are not shown when something else than the ties let go is not as it was confirmed, however many are let go after: %s', async (_, from, to) => {
+    code.set('src/new.ts', { value: 'new' });
+    await confirm();
+    await edit('capability', pricing, from, to);
+    expect(await said()).toEqual(nothing);
+    for (const ties of [{ targets: [notice] }, { targets: [whole] }, { tests: [bulkTest] }]) {
+      await letGo(ties);
+      expect((await shown()).status).toBe('in-doubt');
+      expect(await said()).toEqual(nothing);
+    }
+  });
+
+  it('are shown when only ties let go are different, also in doubt, and when one is tied again, by link, with the value of now', async () => {
+    await confirm();
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [notice] });
+    expect(await said()).toEqual(all);
+    await letGo({ targets: [price], tests: [taxTest] });
+    expect(await said()).toEqual(all);
+    now = '2026-12-28T08:00:00Z';
+    await linkClaim(context, { claim: rule, targets: [price], actor: agent });
+    expect(await said()).toEqual(all);
+    await letGo({ targets: [whole] });
+    expect(await said()).toEqual(all);
+  });
+
+  it('are shown when a tie that link made since is let go of or stays, also if the record of that link is lost after a good answer', async () => {
+    await confirm();
+    code.set('src/new.ts', { value: 'new' });
+    const { changeFile } = await linkClaim(context, { claim: rule, targets: ['src/new.ts'], actor: agent });
+    await letGo({ targets: [notice] });
+    deleted.add(changeFile.slice('changes/'.length));
+    expect((await shown()).status).toBe('confirmed');
+    expect(linesOfWhy(await shown()).join()).toContain(ada);
+    await letGo({ targets: ['src/new.ts'] });
+    expect((await shown()).status).toBe('confirmed');
+    expect(linesOfWhy(await shown()).join()).toContain(ada);
+  });
+
+  it('are not shown of a test that somebody accepted by hand, in a claim that nobody confirmed', async () => {
+    await edit('capability', pricing, 'strength: asserts-real\n', 'strength: asserts-real\n        acceptedIn: chg-0000000z\n');
+    expect(await said()).toEqual(nothing);
+    await letGo({ targets: [notice] });
+    expect((await claimNow()).tests?.[0]).toHaveProperty('acceptedIn');
+    expect(await said()).toEqual(nothing);
+  });
+
+  it.each([
+    ['the text', 'Five or more', 'Six or more'],
+    ['the strength of a test', `strength: runs-only`, 'strength: none'],
+  ])('are shown again when what was changed by hand is put back as it was confirmed, and no message sends to anything else: %s', async (_, from, to) => {
+    await confirm();
+    await edit('capability', pricing, from, to);
+    await letGo({ targets: [notice] });
+    await edit('capability', pricing, to, from);
+    expect(await lintStore(store)).toEqual([]);
+    expect((await shown()).status).toBe('in-doubt');
+    expect(await whyNow()).toMatch(stays);
+    expect(await said()).toEqual(all);
+  });
+});
+
+describe('a text that was changed by hand before a tie was let go', () => {
+  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => problem).join('\n');
+
+  it.each([['of a claim that was confirmed', true], ['of a claim that nobody confirmed', false]])('is not the one that a message sends to: %s', async (_, isConfirmed) => {
+    const from = isConfirmed ? `changes/${await confirm()}.yaml, which confirmed it` : `changes/${added}.yaml, which brought it`;
+    await edit('capability', pricing, 'Five or more', 'Six or more');
+    const record = await letGo({ targets: [notice] });
+    expect(await problems()).toBe('');
+    await edit('capability', pricing, 'Six or more', 'Seven or more');
+    expect(await problems()).toBe(`claim ${rule} has another text than ${from}: put back "Five or more copies get 10% off."`);
+    await edit('capability', pricing, 'Seven or more', 'Five or more');
+    expect(await problems()).toBe('');
+    expect((await shown()).status).toBe('in-doubt');
+    if (isConfirmed) return;
+    // With no record of the good one, no text is given.
+    await edit('capability', pricing, 'Five or more', 'Seven or more');
+    deleted.add(`${added}.yaml`);
+    expect(await problems()).toContain(`has another text than changes/${record}.yaml, its last answer: put the claim back from git as it was`);
+    expect(await problems()).not.toMatch(/(Five|Six) or more/);
+  });
+});
+
+// No message leads out of a doubt that is stored.
+describe('the messages about a claim that was left in doubt', () => {
+  /** What check and lint say of it, once it is sure that both name the same and that it is shown in doubt. */
+  async function messages(): Promise<string> {
+    const lint = (await lintStore(store)).map(({ problem }) => problem);
+    const { problems, toReview } = await checkClaims({ store, anchoring });
+    expect(problems.map(({ problem }) => problem)).toEqual(lint);
+    expect(toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
+    const claim = await shown();
+    expect(claim.status).toBe('in-doubt');
+    return [...lint, ...linesOfWhy(claim)].join('\n');
+  }
+
+  describe.each([['inferred', false], ['confirmed', true]])('and was %s before', (_, wasConfirmed) => {
+    const lost = ['answeredIn', 'the last answer', 'the record that brought it', ...(wasConfirmed ? ['the one that confirmed it'] : [])];
+    const cases = lost.flatMap((one, index) => [[one], ...lost.slice(index + 1).map((other) => [one, other])]);
+    it.each(cases.map((one) => [one.join(' and '), one] as const))('say to put back what is lost, and that without it the doubt stays: %s', async (_name, its) => {
+      const confirmed = wasConfirmed ? await confirm() : '';
+      code.set(price, { value: 'x' });
+      const record = await letGo({ targets: [price] });
+      const files: Record<string, string> = { 'the last answer': record, 'the record that brought it': added, 'the one that confirmed it': confirmed };
+      for (const one of its) {
+        if (one === 'answeredIn') await edit('capability', pricing, `    answeredIn: ${idOf(record)}\n`, '');
+        else deleted.add(`${files[one] ?? ''}.yaml`);
+      }
+      const said = await messages();
+      expect(said).not.toMatch(/inferred|add it again|confirm it again|put back "confirmed"|If nobody has|take .* out/);
+      expect(said).toMatch(/put (it|the claim|changes\/\S+) back|put back changes/);
+      expect(said).toMatch(/Without (it|that) (the claim|it) stays in doubt/);
+    });
+
+    it('do not say to put back the status of another answer, when the claim names that one', async () => {
+      const before = wasConfirmed ? await confirm() : await letGo({ tests: [taxTest] });
+      code.set(price, { value: 'x' });
+      const record = await letGo({ targets: [price] });
+      await edit('capability', pricing, `answeredIn: ${idOf(record)}`, `answeredIn: ${idOf(before)}`);
+      const said = await messages();
+      expect(said).toContain(`is in doubt, and changes/${before}.yaml, its last answer, did not leave it so: put the claim back from git as it was. Without that it stays in doubt`);
+      expect(said).not.toMatch(/inferred|put back "confirmed"/);
+    });
+  });
+
+  it('do not say to take it out when the record that brought it was discarded, nor to add it again when its file cannot be read whole', async () => {
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    await edit('change', added, 'status: applied', 'status: discarded');
+    expect(await messages()).toContain(`changes/${added}.yaml was discarded: put that record back from git as it was. Without it the claim stays in doubt`);
+    deleted.add(`${added}.yaml`);
+    await edit('capability', pricing, 'audience: both', 'audience: nobody');
+    const said = (await lintStore(store)).map(({ problem }) => problem).join('\n');
+    expect(said).toContain(`claim ${rule} refers to change chg-00000001, which has no change record`);
+    expect(said.split('\n').filter((line) => line.includes(`claim ${rule} `)).join()).not.toMatch(/add it again/);
+  });
+});
+
+describe('a claim that was left in doubt and is in two capabilities', () => {
+  it('is said to be left only as its last answer left it, and not as the record that brought it says', async () => {
+    const before = await read('capability', pricing);
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    await store.write('capability', 'billing', before.replace(`id: ${pricing}`, 'id: billing'));
+    const said = (await lintStore(store)).map(({ problem }) => problem);
+    expect(said).toContain(`claim id ${rule} is also used in capabilities/billing.yaml: leave it only once, in doubt, as its last answer left it`);
+    // The other one is as it was.
+    expect(said).toContain(`claim id ${purpose} is also used in capabilities/billing.yaml: leave it only once, as its change record says, with every tie that any of them has`);
   });
 });
 
@@ -557,6 +732,24 @@ describe('an answer that confirms nothing, among the records', () => {
     expect(await problems()).toContain(`has its last answer in ${idOf(record)}, which has no change record: put it back, for example from git but not over another file`);
     deleted = new Set([`${confirmed}.yaml`]);
     expect(await problems()).not.toContain('changes/2026-12-26-');
+  });
+
+  it('when it is lost with the one that confirmed the claim, no day is said, and when the lost one is known to have confirmed it, its day is', async () => {
+    const confirmed = await confirm();
+    deleted.add(`${confirmed}.yaml`);
+    expect(await problems()).toContain(`has its last answer in ${idOf(confirmed)}, which has no change record: put back changes/${confirmed}.yaml, for example from git`);
+    deleted.clear();
+    const record = await letGo({ targets: [notice] });
+    deleted = new Set([`${confirmed}.yaml`, `${record}.yaml`]);
+    expect(await problems()).toContain(`has its last answer in ${idOf(record)}, which has no change record: put it back, for example from git but not over another file`);
+    expect(await problems()).not.toContain('changes/2026-12-2');
+  });
+
+  it('when it is lost and the claim was good, the message does not promise that it can be confirmed again', async () => {
+    const record = await letGo({ targets: [notice] });
+    deleted.add(`${record}.yaml`);
+    code.set(price, { value: 'x' });
+    expect(await problems()).toContain('put back "inferred" as its status, and confirm it again if nothing else leaves it in doubt');
   });
 
   it('is not before the first one that confirms a claim', async () => {

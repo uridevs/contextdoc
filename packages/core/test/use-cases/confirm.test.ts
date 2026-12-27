@@ -593,7 +593,7 @@ describe('what somebody writes by hand', () => {
     expect(claim.status).toBe('in-doubt');
     // Nor does it say who confirmed it: that may be what was written by hand.
     expect(linesOfWhy(claim).join('\n')).not.toMatch(/confirmed by/i);
-    expect((claim.tests ?? []).filter((test) => isAccepted(claim, test))).toEqual([]);
+    expect((claim.tests ?? []).filter((test) => isAccepted(test))).toEqual([]);
     expect((await showCapability({ store }, pricing)).claims[0]?.status).toBe('in-doubt');
   }
   const start = `${capabilityFile}: claim ${bulk} `;
