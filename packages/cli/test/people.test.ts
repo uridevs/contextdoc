@@ -384,7 +384,12 @@ describe('people', () => {
     const { code, stdout } = await shown();
     expect(code).toBe(0);
     expect(stdout).toContain(`Who can answer for the claims:\n  ${pedro}\nLast changes of the list: ${files.join(', ')}\n`);
-    expect(stdout).toContain(`\n${files[0] ?? ''}: and ${files[1] ?? ''} are the last records of the list of who can answer, and they do not say the same: ${ada} and ${marta} are not in all of them.`);
+    expect(stdout).toContain(`\n${files[0] ?? ''}: and ${files[1] ?? ''} are the last records of the list of who can answer, and they do not say the same. Only whoever is in all of them can answer, until one of those changes the list with ctxdoc people add or ctxdoc people remove. These are not in all of them:\n  ${ada}\n  ${marta}\n`);
+    for (const command of ['check', 'lint']) {
+      const failed = await run([command], pipe);
+      expect(failed.code).toBe(1);
+      expect(failed.stdout).toContain(`These are not in all of them:\n  ${ada}\n  ${marta}\n`);
+    }
     expect(await json()).toMatchObject({ list: [pedro], notInAll: [ada, marta], lastDiffer: { file: files[0] } });
   });
 

@@ -231,7 +231,7 @@ describe('who can change the list', () => {
 
 // Check 5.
 describe('the last one on the list', () => {
-  const nobodyLeft = 'the list of who can answer cannot be left with nobody: add somebody else first. Nothing was saved';
+  const nobodyLeft = 'the list of who can answer cannot be left with nobody: add somebody else first, with ctxdoc people add. Nothing was saved';
 
   it('cannot be removed, alone or with all the others', async () => {
     await save({ id: 'a1', list: [pedro] });
@@ -271,7 +271,7 @@ describe('after joining branches that changed the list', () => {
     expect(await refused(() => ask('add', marta))).toContain(`who can answer:\n  ${pedro}`);
     const { problems } = await checkClaims({ store, anchoring });
     expect(problems).toHaveLength(1);
-    expect(problems[0]?.problem).toContain(`${ana} and ${marta} are not in all of them`);
+    expect(problems[0]?.names).toEqual([ana, marta]);
   });
 
   it.each<[string, Change, string[], { list: string[]; out: string[] }]>([

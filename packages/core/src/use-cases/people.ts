@@ -83,19 +83,21 @@ export function wasEverAdded({ everAdded }: People, name: string): boolean {
   return everAdded.has(asOneName(name));
 }
 
-/** What to do when somebody is not on the list, to be read alone. No name in it is the one of whoever asks. */
-export function whoAnswers({ list, inSome }: People): string {
-  if (list.length > 0) return `who can answer: ${together(list)}`;
-  if (inSome.length > 0) return `nobody is in all its last records, so nobody can answer: ${together(inSome, 'or')} can start it again with ctxdoc people start`;
-  return 'nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+const howToStart = 'is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+
+/** Who can answer, for a reason that takes one line: it says where to see the names, because one with a comma would be read as two people. */
+export function whereToSeeWhoAnswers({ list, inSome }: People): string {
+  if (list.length > 0) return 'ctxdoc people shows who can answer now';
+  if (inSome.length > 0) return 'Nobody is in all the last records of the list, so nobody can answer: ctxdoc people shows who can start it again';
+  return `Nobody ${howToStart}`;
 }
 
-/** The same for a refusal, in lines: each name has its own, so that one with a comma is not read as two people. */
+/** Who can answer or, when nobody can, what to do, for a refusal: each name in its own line. No name in it is the one of whoever asks. */
 export function linesOfWhoAnswers(people: People): string[] {
   const { list, inSome } = people;
   if (list.length > 0) return ['who can answer:', ...oneInEachLine(list)];
   if (inSome.length > 0) return ['nobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:', ...oneInEachLine(inSome)];
-  return [whoAnswers(people)];
+  return [`nobody ${howToStart}`];
 }
 
 /** Names as they are read in a list. */
@@ -103,8 +105,8 @@ export function oneInEachLine(names: readonly string[]): string[] {
   return names.map((name) => `  ${name}`);
 }
 
-export function together(names: readonly string[], word: 'and' | 'or' = 'and'): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1) ?? ''}`;
+export function together(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
 function inAllOf([first, ...others]: readonly Pick<OfPeople, 'list'>[]): string[] {
@@ -124,11 +126,12 @@ function whyTheyDiffer(last: readonly OfPeople[], list: readonly string[], inSom
   if (first === undefined || notInAll.length === 0) return undefined;
   const who =
     list.length === 0
-      ? 'Nobody can answer until one of them starts the list again with ctxdoc people start'
-      : `Until a change of the list comes after all of them, only ${together(list)} can answer`;
+      ? 'Nobody is in all of them, so nobody can answer until one of these starts the list again with ctxdoc people start'
+      : 'Only whoever is in all of them can answer, until one of those changes the list with ctxdoc people add or ctxdoc people remove. These are not in all of them';
   return {
     file: first.file,
-    problem: `and ${together(others.map(({ file }) => file))} are the last records ${ofTheList}, and they do not say the same: ${together(notInAll)} ${notInAll.length === 1 ? 'is' : 'are'} not in all of them. ${who}`,
+    problem: `and ${together(others.map(({ file }) => file))} are the last records ${ofTheList}, and they do not say the same. ${who}:`,
+    names: notInAll,
   };
 }
 

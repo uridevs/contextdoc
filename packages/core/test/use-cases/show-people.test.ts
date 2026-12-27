@@ -39,8 +39,7 @@ describe('who is on the list', () => {
     const shown = await show();
     expect(shown).toMatchObject({ list: [pedro], last: [last('a1'), last('a2')], toMend: [], notInAll: [ada, marta] });
     expect(shown.lastDiffer?.file).toBe(fileOf('a1'));
-    expect(shown.lastDiffer?.problem).toContain(ada);
-    expect(shown.lastDiffer?.problem).toContain(marta);
+    expect(shown.lastDiffer?.names).toEqual([ada, marta]);
   });
 
   it('does not differ when the last ones have the same names', async () => {

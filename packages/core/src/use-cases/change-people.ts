@@ -63,7 +63,7 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
   const { list: now, inSome } = people;
   const list = change === 'add' ? sortIds(new Set([...now, ...names])) : now.filter((one) => !names.includes(one));
   if (list.length === 0) {
-    throw new CommandError('the list of who can answer cannot be left with nobody: add somebody else first. Nothing was saved', linesOfWhoAnswers(people));
+    throw new CommandError('the list of who can answer cannot be left with nobody: add somebody else first, with ctxdoc people add. Nothing was saved', linesOfWhoAnswers(people));
   }
   return {
     question: {

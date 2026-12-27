@@ -171,8 +171,8 @@ describe('who is on the list', () => {
   it('is nobody when two branches started it with one person each: both are named, and who is not in all', async () => {
     await save({ id: 'a1', list: [pedro] }, { id: 'a2', list: [marta] });
     expect(await listNow()).toEqual([]);
-    const why = `and ${fileOf('a2')} are the last records of the list of who can answer, and they do not say the same: ${marta} and ${pedro} are not in all of them. Nobody can answer until one of them starts the list again with ctxdoc people start`;
-    expect(await problems()).toEqual([{ file: fileOf('a1'), problem: why }]);
+    const why = `and ${fileOf('a2')} are the last records of the list of who can answer, and they do not say the same. Nobody is in all of them, so nobody can answer until one of these starts the list again with ctxdoc people start:`;
+    expect(await problems()).toEqual([{ file: fileOf('a1'), problem: why, names: [marta, pedro] }]);
     expect(await refused(() => askToConfirm(context, rule))).toBe(
       `${pedro}, the name in git config user.name, is not on the list of who can answer. Nothing was saved\nnobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:\n  ${marta}\n  ${pedro}`,
     );
@@ -188,8 +188,9 @@ describe('who is on the list', () => {
     const [one, ...others] = await problems();
     expect(others).toEqual([]);
     expect(one?.problem).toMatch(
-      new RegExp(`are the last records .* do not say the same: ${ada} and ${marta} are not in all of them\\. Until a change of the list comes after all of them, only ${pedro} can answer$`),
+      /are the last records .* do not say the same\. Only whoever is in all of them can answer, until one of those changes the list with ctxdoc people add or ctxdoc people remove\. These are not in all of them:$/,
     );
+    expect(one?.names).toEqual([ada, marta]);
     expect(`${one?.file ?? ''} ${one?.problem ?? ''}`).toContain(change('a2'));
     expect(`${one?.file ?? ''} ${one?.problem ?? ''}`).toContain(change('a3'));
     await confirm();
@@ -360,12 +361,12 @@ describe('an answer', () => {
     expect(await problems()).toEqual([]);
   });
 
-  it('puts its claim in doubt when nobody ever added its author, with the name and who can answer', async () => {
+  it('puts its claim in doubt when nobody ever added its author, with the name and where to see who can answer', async () => {
     await save({ id: 'a1', list: [pedro] });
     await confirm();
     instead.set(`${peopleRecord({ id: 'a1', list: [pedro] }).name}.yaml`, undefined);
     await save({ id: 'a2', list: [ada, marta] });
-    expect(await inDoubt()).toEqual([`${neverAdded}. If one did, put it back from git. Who can answer: ${ada} and ${marta}`]);
+    expect(await inDoubt()).toEqual([`${neverAdded}. If one did, put it back from git. ctxdoc people shows who can answer now`]);
     // To be in the list is not to have been added: somebody wrote it by hand.
     await save({ id: 'a3', after: ['a2'], list: [ada, marta], add: [marta] });
     await edit('a3', /list:\n/, `list:\n      - Aaron\n`);

@@ -55,7 +55,7 @@ import type { CliEnvironment, Terminal } from './environment.js';
 import { linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
-import { linesOfPeople } from './people-lines.js';
+import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { confirmPrompt, modeNames, printQuestion, printStartQuestion, startPrompt } from './question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { linesOfWaysOut } from './way-out-lines.js';
@@ -95,8 +95,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     environment.stderr(textOfLines(lines.flatMap((line) => linesFor(line, environment.terminal?.columns('stderr')))));
   };
 
-  const printProblem = ({ file, problem }: LintProblem): void => {
-    out(`${file}: ${problem}`);
+  const printProblem = (problem: LintProblem): void => {
+    linesOfProblem(problem).forEach(out);
   };
 
   const program = new Command('ctxdoc')

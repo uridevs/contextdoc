@@ -1,4 +1,9 @@
-import { oneInEachLine, type ShownPeople } from '@contextdoc/core';
+import { oneInEachLine, type LintProblem, type ShownPeople } from '@contextdoc/core';
+
+/** Something that is wrong in the store, with each name that it is about in a line of its own. */
+export function linesOfProblem({ file, problem, names = [] }: LintProblem): string[] {
+  return [`${file}: ${problem}`, ...oneInEachLine(names)];
+}
 
 /** The list of who can answer, as people prints it. */
 export function linesOfPeople({ list, last, lastDiffer, toMend, inGit }: ShownPeople): string[] {
@@ -10,7 +15,7 @@ export function linesOfPeople({ list, last, lastDiffer, toMend, inGit }: ShownPe
       ? ['Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start']
       : []),
     ...(last.length > 0 ? [`${last.length === 1 ? 'Last change' : 'Last changes'} of the list: ${last.map(({ file }) => file).join(', ')}`] : []),
-    ...(lastDiffer === undefined ? [] : [`${lastDiffer.file}: ${lastDiffer.problem}`]),
+    ...(lastDiffer === undefined ? [] : linesOfProblem(lastDiffer)),
     ...(toMend.length === 0
       ? []
       : ['Nobody can answer until this is mended, and then the list can be another one. ctxdoc lint says what to do:', ...toMend.map(({ file, problem }) => `  ${file}: ${problem}`)]),
