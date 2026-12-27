@@ -16,7 +16,7 @@
     "A claim is named when its text, its kind or a tie is not the one that its records say, and when a tie is there twice.",
     "A file of the store that is not in UTF-8 is named, and no command writes it again.",
     "When the folder of the store is a link to nowhere, a file or a folder with no permission, every command is refused and names it. None uses the store of a folder above.",
-    "A deleted record that nothing names or needs is not seen, and neither is a tie that a command cut short left only in its record.",
+    "A tie that the records of a claim have and the claim does not is named, also one that a command cut short left only in its record. A deleted record that nothing names or needs is not seen.",
     "Nothing is put back by itself, and no file changes."
   ],
   "try": [

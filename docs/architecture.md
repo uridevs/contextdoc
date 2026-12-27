@@ -124,7 +124,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // one per claim: add | link | confirm | reaffirm | correct | retire; or one people, for the list. Built: add, link, confirm and people (ADR-0024)
+  delta: DeltaOp[];           // one per claim: add | link | confirm | unlink | reaffirm | correct | retire; or one people, for the list. Built: add, link, confirm, unlink and people (ADR-0024)
   status: 'open' | 'applied' | 'discarded';
 }
 ```
@@ -150,7 +150,7 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 |---|---|---|
 | `proposed` | `inferred` | The delta that carries it is applied: it is written down, and no person stands behind it yet |
 | `inferred` | `confirmed` | A person whose name is on the list of [who can answer](#who-can-answer) confirms it |
-| `inferred`, `confirmed` | `in-doubt` | Its code is not the one a person last saw, and no accepted test holds it; or its code is not there; or it is not what its change records say. It is worked out each time a claim is shown, and stored only when a tie of a claim in doubt is changed ([ADR-0025](adr/0025-a-doubt-is-worked-out.md)) |
+| `inferred`, `confirmed` | `in-doubt` | Its code is not the one a person last saw, and no accepted test holds it; or its code is not there; or it is not what its change records say. It is worked out each time a claim is shown, and stored only when a tie of a claim in doubt is changed, or code that cannot be read or compared is let go of ([ADR-0025](adr/0025-a-doubt-is-worked-out.md)) |
 | `in-doubt` | `inferred`, `confirmed`, as it was | Its code and its change records are again as they were, and `in-doubt` was not stored |
 | `in-doubt` | `confirmed` | A person reaffirms or corrects it |
 | `confirmed`, `in-doubt` | `retired` | It no longer applies |
@@ -159,6 +159,12 @@ A claim is also shown as `not-checked`, which is never stored, while some of its
 
 A claim with no code is also shown as `not tied`, next to its status, unless it is a purpose. A test is not code, so a rule that has only tests is shown so too. The mark is worked out each time and never stored, and it only informs: `check` does not name it and ends the same.
 
+**A tie that is not there** puts the claim in doubt too: one that its change records have, that nobody let go of, and that the claim does not have, such as one taken out by hand. `check` and `lint` name the claim, the tie and the file that has it. `link` puts it back only with a value that a record has: a new one would hide that the code changed.
+
+**Letting go of a tie** is an answer of a person, with `unlink`. It confirms nothing and clears no doubt. Who confirmed the claim and when do not change, and its record has the ties let go of, with their values, and why. When the claim is in doubt, or some of the code let go of cannot be read or compared, `in-doubt` is stored, and the claim stays so also when its code is again as it was.
+
+**Who confirmed a claim, and which tests were accepted,** is shown only while the claim is what its records say and is as the person confirmed it, but for the ties let go of or made with `link` since. If not, that name would stand next to something that this person never saw.
+
 Only a person confirms a claim, with a name that is on the list. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
 
 ## Who can answer
@@ -166,7 +172,7 @@ Only a person confirms a claim, with a name that is on the list. While its code 
 Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-who-resolves-a-claim.md)). It is in the change records and nowhere else: each change of the list writes a `people` record with the whole list as it leaves it. `owners` says whom to ask about a capability, and gives no permission.
 
 - **On the list is whoever is in its last record:** the one that no other comes after, by `after` and not by date. When two branches that changed the list are joined there can be several last ones, and only whoever is in all of them can answer. If they do not say the same, `check` and `lint` fail and name who is not in all of them.
-- **It starts with an answer.** `init` makes the store, and then asks the person at the terminal whether to start the list, with them alone on it. `people start` asks the same later. Until somebody says yes, nobody can confirm a claim.
+- **It starts with an answer.** `init` makes the store, and then asks the person at the terminal whether to start the list, with them alone on it. `people start` asks the same later. Until somebody says yes, nobody can confirm a claim nor let go of a tie.
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. Then it takes only somebody who is in one of the last records.
 - **After that, somebody who is on the list changes it** with `people add` or `people remove`, with one or more names. The record has the whole list as it is left, who was added or removed, and in `after` all the last records, so it is the only last one. If one name is refused nothing is saved, and nobody can leave the list empty.
 - **When the last records do not say the same,** whoever is in all of them can change the list, and any change settles it. Whoever is not in all of them stays out, unless `people add` names them, and the question says who. Of those who come in, it names apart whoever any record of the list took out before.
@@ -177,9 +183,9 @@ Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-
 
 ### How a person answers
 
-`init`, `confirm`, `people start`, `people add` and `people remove` ask in a terminal. They ask nothing when the input or the output is not one, when a tool that runs agents says that it started the command, or when git has no name for the person. The question shows all that the answer will store, and only `y` or `yes` is a yes. What was typed before the question, or just as it appears, does not answer it, but for a key that a very slow connection, such as SSH, delivers late. When something was typed too soon, the program says so and asks again. After a yes all is read again, with the lock that the write uses, and if anything is not what was on the screen, nothing of the answer is saved.
+`init`, `confirm`, `unlink`, `people start`, `people add` and `people remove` ask in a terminal. They ask nothing when the input or the output is not one, when a tool that runs agents says that it started the command, or when git has no name for the person. The question shows all that the answer will store, and only `y` or `yes` is a yes. What was typed before the question, or just as it appears, does not answer it, but for a key that a very slow connection, such as SSH, delivers late. When something was typed too soon, the program says so and asks again. After a yes all is read again, with the lock that the write uses, and if anything is not what was on the screen, nothing of the answer is saved.
 
-| What happens | `init` | `confirm`, `people start`, `people add` and `people remove` |
+| What happens | `init` | `confirm`, `unlink`, `people start`, `people add` and `people remove` |
 |---|---|---|
 | A yes, and it was saved | 0 | 0 |
 | Any other answer | 0, and the store has no list | 1 |
