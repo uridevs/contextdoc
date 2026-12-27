@@ -1,7 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -27,6 +27,8 @@ const nothingSaved = `Nothing was saved: ${bulk} is not confirmed.\r\n`;
 /** That, just after the question, but for what moves the cursor there. */
 const onlyNothingSaved = new RegExp(`^(?:${String.fromCharCode(27)}\\[\\d+G)?\r+\n${nothingSaved.replace('.', '\\.')}$`);
 const [noTurn, held, stopped] = ['no-turn.mjs', 'held.mjs', 'stopped.mjs'].map((name) => pathToFileURL(join(import.meta.dirname, name)).href);
+// What a shell says of a command that Ctrl-Z stopped: the number of that signal is not the same on Linux and on macOS.
+const stoppedByCtrlZ = `[stopped with ${String(128 + constants.signals.SIGTSTP)}]`;
 let folder: string;
 let workspace: string;
 let count = 0;
@@ -278,7 +280,7 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     const terminal = open({ through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
     await terminal.seen(prompt);
     await terminal.answer('\u001a');
-    await terminal.seen('[stopped with 148]');
+    await terminal.seen(stoppedByCtrlZ);
     await terminal.seen(prompt, 2);
     await terminal.answer(`${key}\r`);
     const { screen, ...rest } = await terminal.ended;
@@ -295,7 +297,7 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     await terminal.seen(prompt);
     await terminal.answer('y');
     terminal.type('\u001a');
-    await terminal.seen('[stopped with 148]');
+    await terminal.seen(stoppedByCtrlZ);
     await terminal.seen(prompt, 2);
     await terminal.answer(keys);
     const { screen, ...rest } = await terminal.ended;
@@ -311,7 +313,7 @@ describe('the answer in a real terminal', { timeout: 120_000 }, () => {
     const terminal = open({ load: held, moment: 'after', through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
     await terminal.seen('[held]');
     terminal.type('y\u001a');
-    await terminal.seen('[stopped with 148]');
+    await terminal.seen(stoppedByCtrlZ);
     await terminal.seen(prompt, 2);
     await terminal.answer(keys);
     const { screen, ...rest } = await terminal.ended;
