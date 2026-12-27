@@ -283,6 +283,8 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     expect(rest).toEqual({ code: 1, asItWas: true });
     // So the old question stays whole above the new one, also when it takes more than one line.
     expect(screen.split(prompt)[1]).toMatch(/\r\n/);
+    // And nothing that was typed is thrown away in silence.
+    expect(screen.split(prompt)[1]).toContain(askedAgain);
     expect(await stored()).toEqual(before);
   });
 

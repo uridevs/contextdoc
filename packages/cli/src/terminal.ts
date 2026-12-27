@@ -36,7 +36,7 @@ export const ownTerminal: Terminal = {
  *
  * What is thrown away can also be an answer to a question that was seen: when the process gets no turn for a while, all that was
  * typed meanwhile comes at once, and nobody can tell what was typed when. So it is never thrown away in silence: it is said, and it is
- * asked again.
+ * asked again. Only what somebody had typed when they left with Ctrl-Z goes without a word.
  */
 async function ask(question: string): Promise<Answer> {
   await allIsWritten();
@@ -142,6 +142,8 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
     // Ctrl-C and Ctrl-Z do not answer: they are somebody who leaves, also in the middle of what is thrown away.
     else [ctrlC, ctrlZ].filter((key) => data.includes(key)).forEach((key) => counted.write(key));
   };
+  // It goes on after it was stopped, and something had been typed: that is thrown away too.
+  const orTooSoon = (outcome: Outcome): Outcome => (outcome.is === 'continued' && seen > 0 ? { is: 'too-soon' } : outcome);
   input.on('data', read);
   // Listening is not enough to read again after the pause that ended another question.
   input.resume();
@@ -154,12 +156,12 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
     while (quiet < quietTurns) {
       const before = seen;
       const outcome = await Promise.race([given, gone, aTurn()]);
-      if (outcome !== undefined) return outcome;
+      if (outcome !== undefined) return orTooSoon(outcome);
       quiet = seen === before ? quiet + 1 : 0;
     }
     if (seen > 0) return { is: 'too-soon' };
     counts = true;
-    return await Promise.race([given, gone]);
+    return orTooSoon(await Promise.race([given, gone]));
   } finally {
     input.off('data', read);
     process.off('SIGCONT', goOn);
