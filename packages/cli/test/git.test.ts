@@ -248,3 +248,53 @@ describe('ctxdoc check', () => {
     expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
   });
 });
+
+describe('a repository that git cannot read', () => {
+  const broken = '.git is there, and git cannot read it as a repository. Correct that first';
+  beforeEach(async () => {
+    git('init', '--quiet');
+    await mkdir(join(workspace, 'src'));
+    await writeFile(join(workspace, '.git', 'HEAD'), '');
+  });
+
+  it('is not said to be a folder with none', async () => {
+    expect(await run(['check'])).toEqual(refused(`cannot read the root of the repository: ${broken}`));
+    expect(await run(addRule)).toEqual(refused(`cannot read the current commit: ${broken}`));
+  });
+
+  it('is named as it is seen from where the person is', async () => {
+    expect(await run(['check'], environmentWith({}), join(workspace, 'src'))).toEqual(refused(`cannot read the root of the repository: ../${broken}`));
+  });
+
+  it('is the one that the environment says, when it says one', async () => {
+    const { code, stderr } = await run(['check'], environmentWith({ GIT_DIR: join(workspace, 'gone') }));
+    expect(code).toBe(2);
+    expect(stderr).not.toContain('.git is there');
+  });
+});
+
+describe('what git says, with the paths as they are seen from where the person is', () => {
+  const says = async (what: string, cwd = workspace): Promise<string> => {
+    const bin = join(workspace, 'bin');
+    await mkdir(join(workspace, 'a folder'), { recursive: true });
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'git'), `#!/bin/sh\ncat >&2 <<'END'\n${what}\nEND\nexit 128\n`, { mode: 0o755 });
+    return /git says "(.*)"\. Run git status here/.exec((await run(['check'], withPath(`${bin}:/usr/bin:/bin`, {}), cwd)).stderr)?.[1] ?? '';
+  };
+
+  it.skipIf(process.platform === 'win32').each<[string, (at: string) => string, string]>([
+    ['between quotes', (at) => `fatal: not a gitdir '${at}/.git'`, "fatal: not a gitdir '.git'"],
+    ['with spaces', (at) => `fatal: unsafe repository ('${at}/a folder/.git' is owned by someone else)`, "fatal: unsafe repository ('a folder/.git' is owned by someone else)"],
+    ['with no quotes', (at) => `fatal: bad config line 1 in file ${at}/a folder/config`, 'fatal: bad config line 1 in file a folder/config'],
+    ['before a colon', (at) => `error: ${at}/.git/index: Permission denied`, 'error: .git/index: Permission denied'],
+    ['two of them', (at) => `fatal: ${at}/one and "${at}/two"`, 'fatal: one and "two"'],
+    ['none, and an address', () => 'fatal: https://example.com/a/b and a/b', 'fatal: https://example.com/a/b and a/b'],
+  ])('%s', async (_, given, expected) => {
+    expect(await says(given(workspace))).toBe(expected);
+  });
+
+  it.skipIf(process.platform === 'win32')('in a folder above', async () => {
+    await mkdir(join(workspace, 'src'));
+    expect(await says(`fatal: not a gitdir '${workspace}/.git'`, join(workspace, 'src'))).toBe("fatal: not a gitdir '../.git'");
+  });
+});

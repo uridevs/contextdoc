@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { promisify } from 'node:util';
 import { CommandError, encodeId, type FileHistory, type VersionText } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
-import { nonEmpty } from './locate-store.js';
+import { nonEmpty, shownPath } from './locate-store.js';
 import { ownTerminal } from './terminal.js';
 
 const run = promisify(execFile);
@@ -91,6 +91,12 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
   // LC_ALL: the reasons below are read from git's own messages, so they must be in English.
   const answer = async (args: string[]): Promise<string> => (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout;
   const git = async (args: string[]): Promise<string> => (await answer(args)).trim();
+  const problem = async (what: string, error: unknown, needed?: string): Promise<CommandError> => {
+    // Git says the same of a folder with no repository and of one that it cannot read. The one that the environment says is not looked for.
+    const dotGit = isNoRepository(error) && nonEmpty(env['GIT_DIR']) === undefined ? await dotGitAbove(cwd) : undefined;
+    if (dotGit === undefined) return gitProblem(what, error, cwd, needed);
+    return new CommandError(`cannot read ${what}: ${shownPath(await realOf(cwd), dotGit)} is there, and git cannot read it as a repository. Correct that first`);
+  };
 
   return {
     async config(key) {
@@ -101,7 +107,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       } catch (error) {
         // git config exits 1 when the key is not set.
         if (exitOf(error).code === 1) return undefined;
-        throw gitProblem(`git config ${key}`, error);
+        throw await problem(`git config ${key}`, error);
       }
     },
     async head() {
@@ -110,7 +116,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
         // Without --quiet: a git that fails in silence must not pass for a repository with no commits.
         commit = await git(['rev-parse', '--verify', 'HEAD']);
       } catch (error) {
-        throw gitProblem('the current commit', error, ' that has at least one commit');
+        throw await problem('the current commit', error, ' that has at least one commit');
       }
       if (!/^[0-9a-f]{40,64}$/.test(commit)) {
         throw new CommandError(`cannot read the current commit: git did not answer with a commit. ${CHECK_GIT}`);
@@ -121,7 +127,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       try {
         return await git(['rev-parse', '--show-toplevel']);
       } catch (error) {
-        throw gitProblem('the root of the repository', error);
+        throw await problem('the root of the repository', error);
       }
     },
     history(store) {
@@ -137,7 +143,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
           return repository === undefined ? undefined : await ask(repository, basename(path));
         } catch (error) {
           if (error instanceof CommandError) throw error;
-          throw gitProblem('the history of the store', error);
+          throw gitProblem('the history of the store', error, cwd);
         }
       };
       return {
@@ -187,7 +193,7 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
     // Not the message of a repository that is broken, which says where it was looked for.
     if (!stderr.includes('not a git repository (or any')) throw error;
     if (its.dotGit === undefined) return undefined;
-    throw new CommandError(`cannot read the history of the store: git does not use ${its.dotGit}, and says "${firstLineOf(stderr)}". Correct that first`);
+    throw new CommandError(`cannot read the history of the store: git does not use ${shownPath(await realOf(cwd), its.dotGit)}, and says "${firstLineOf(stderr, cwd)}". Correct that first`);
   }
   const hasCommits = await lines(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).then(() => true, (error: unknown) => {
     // It ends so, and in silence, when the branch has no commits yet.
@@ -293,18 +299,27 @@ function repositoryFrom(cwd: string, env: CliEnvironment['env']): Record<string,
   };
 }
 
-function firstLineOf(stderr: string): string {
-  return stderr.trim().split(/\r?\n/)[0] ?? '';
+/** What git says, with each path of the computer as the person sees it from where they are. */
+function firstLineOf(stderr: string, cwd: string): string {
+  const line = stderr.trim().split(/\r?\n/)[0] ?? '';
+  // Between quotes, a path can have spaces. With none, what comes after the first one stays as it is.
+  return line
+    .replace(/(['"])((?:\/|[A-Za-z]:[\\/]).*?)\1/g, (_, quote: string, path: string) => quote + shownPath(cwd, path) + quote)
+    .replace(/(^|[\s(=])((?:\/|[A-Za-z]:[\\/])[^\s'":,;)]*)/g, (_, before: string, path: string) => before + shownPath(cwd, path));
+}
+
+function isNoRepository(error: unknown): boolean {
+  return exitOf(error).stderr.includes('not a git repository');
 }
 
 // Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
 // needed is what the repository must also have, for a person who is outside one.
-function gitProblem(what: string, error: unknown, needed = ''): CommandError {
+function gitProblem(what: string, error: unknown, cwd: string, needed = ''): CommandError {
   const { code, signal, stderr } = exitOf(error);
   if (code === 'ENOENT') {
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
   }
-  if (stderr.includes('not a git repository')) {
+  if (isNoRepository(error)) {
     return new CommandError(`cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one${needed}`);
   }
   if (stderr.includes('Needed a single revision')) {
@@ -312,7 +327,7 @@ function gitProblem(what: string, error: unknown, needed = ''): CommandError {
       `cannot read ${what}: the git repository has no commits yet. Make the first commit, then run this again`,
     );
   }
-  const firstLine = firstLineOf(stderr);
+  const firstLine = firstLineOf(stderr, cwd);
   if (firstLine !== '') {
     return new CommandError(
       `cannot read ${what}: git says "${firstLine}". Run git status here to see all of it, and correct that first`,

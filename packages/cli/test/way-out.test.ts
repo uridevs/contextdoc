@@ -332,13 +332,15 @@ describe('a repository that git cannot use is not a folder with none', () => {
     commit();
     await write('a1', '');
     await spoil();
-    expect(await ways()).toMatchObject([{ file: fileOf('a1'), do: 'mend-git' }]);
+    const its = await ways();
+    expect(its).toMatchObject([{ file: fileOf('a1'), do: 'mend-git' }]);
+    expect(JSON.stringify(its)).not.toContain(folder);
   });
 
   it('git is told not to look for it that far', async () => {
     await write('a1', '');
     expect(await waysAt(root, root, { GIT_CEILING_DIRECTORIES: join(root, '.contextdoc') })).toMatchObject([
-      { file: fileOf('a1'), do: 'mend-git', why: [expect.stringContaining(`git does not use ${join(root, '.git')}`) as string] },
+      { file: fileOf('a1'), do: 'mend-git', why: [expect.stringContaining('git does not use .git, and says ') as string] },
     ]);
   });
 
