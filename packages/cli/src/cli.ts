@@ -10,6 +10,7 @@ import {
   askToChangePeople,
   askToConfirm,
   askToStartPeople,
+  askToUnlink,
   assertCapabilityId,
   assertClaimId,
   changePeople,
@@ -34,6 +35,7 @@ import {
   startPeople,
   statusInWords,
   testStrengths,
+  unlinkClaim,
   waysOut,
   whyNotOneLine,
   type Actor,
@@ -59,7 +61,7 @@ import { linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
-import { changePrompt, confirmPrompt, modeNames, printChangeQuestion, printQuestion, printStartQuestion, startPrompt } from './question.js';
+import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { linesOfWaysOut } from './way-out-lines.js';
 
@@ -426,8 +428,34 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     });
 
   program
+    .command('unlink')
+    .description('let go of some of the code and the tests that a claim is tied to: shows the claim, what is let go of and what it is still tied to, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes does it; exit 1 with any other answer, which saves nothing. It confirms nothing and clears no doubt: a claim that is in doubt stays in doubt. The answer is kept with the reason, the name in git config user.name and the date')
+    .argument('<claim>', 'the claim id, as show prints it')
+    .argument('[target...]', 'the code to let go of, as show prints it: src/cart.ts#total, or src/cart.ts for a whole file')
+    .option('--test <path#title>', 'a test to let go of, as show prints it (repeatable)', collect, [])
+    .requiredOption('--reason <text>', 'why they are let go of, in one line, to be kept with the answer. It is needed')
+    .action(async (claimId: string, targets: string[], options: { test: string[]; reason: string }) => {
+      const terminal = whereAPersonIs(environment, 'unlink');
+      const store = await openStore();
+      // Before git is read, so that a wrong id is never reported as a problem of git.
+      assertClaimId(claimId);
+      const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
+      const question = await askToUnlink(context, { claim: claimId, targets, tests: options.test, reason: options.reason });
+      printUnlinkQuestion(question, out);
+      if (!(await saidYes(terminal, unlinkPrompt(question)))) {
+        out(`Nothing was saved: ${claimId} is tied to the same as before.`);
+        return;
+      }
+      const { changeFile } = await unlinkClaim(context, question);
+      const { capability: capabilityId, goes, name } = question;
+      out(`Let go of ${countOfTies(goes)} of ${claimId} of ${documentPath('capability', capabilityId)} as ${name} through ${changeFile}:`);
+      goes.code.forEach(({ target, mode }) => { out(`  Code (${modeNames[mode]}): ${target}`); });
+      goes.tests.forEach(({ target }) => { out(`  Test: ${target}`); });
+    });
+
+  program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, or when it is not what its change records say, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
+    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });

@@ -562,8 +562,8 @@ describe('an answer that confirms nothing, among the records', () => {
 describe('what is refused, with nothing saved', () => {
   it.each<[string, Partial<UnlinkInput>, RegExp]>([
     ['no target', {}, /^nothing to let go of was given: .*Nothing was saved$/],
-    ['a tie that the claim does not have, with one that it has', { targets: [notice, 'src/other.ts'] }, /^nothing was let go of clm-00000002\. Nothing was saved\nsrc\/other\.ts: the claim is not tied to it$/i],
-    ['code given as a test', { tests: [notice] }, /src\/notice\.ts#sendNotice: the claim is tied to it as code, and not as a test$/],
+    ['a tie that the claim does not have, with one that it has', { targets: [notice, 'src/other.ts'] }, /^nothing was let go of clm-00000002\. Nothing was saved: ctxdoc show order-pricing says what it is tied to\nsrc\/other\.ts: the claim is not tied to it$/i],
+    ['code given as a test', { tests: [notice] }, /^nothing was let go of clm-00000002\. Nothing was saved\nsrc\/notice\.ts#sendNotice: the claim is tied to it as code, and not as a test$/],
     ['a test given as code', { targets: [bulkTest] }, /takes 10 % off: the claim is tied to it as a test: give it with --test$/],
     ['the same target twice', { targets: [notice, notice] }, /src\/notice\.ts#sendNotice: is given twice$/],
     ['no reason', { reason: '' }, /^a reason is needed.*Nothing was saved$/],

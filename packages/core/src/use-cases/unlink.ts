@@ -115,7 +115,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   const recorded = await readRecorded(store);
   const name = whoCanAnswer(inGit, recorded);
   if (claim.status === 'retired') throw new CommandError(`${id} is retired, so nothing that it is tied to counts any more. Nothing was saved`);
-  assertCanLetGo(claim, { targets, tests: testTargets, reason });
+  assertCanLetGo(capability, claim, { targets, tests: testTargets, reason });
 
   const { shown, nowOf } = await shownWithItsTies(claim, recorded, anchoring);
   const inCode = parted(claim.anchors, targets);
@@ -143,7 +143,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   return { capability, question };
 }
 
-function assertCanLetGo({ id, anchors, tests: testRefs = [] }: Claim, { targets, tests, reason }: Omit<UnlinkInput, 'claim'>): void {
+function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs = [] }: Claim, { targets, tests, reason }: Omit<UnlinkInput, 'claim'>): void {
   if (targets.length + tests.length === 0) throw new CommandError('nothing to let go of was given: name some code or a test that the claim is tied to. Nothing was saved');
   if (withoutWhatIsNotSeen(reason) === '') throw new CommandError('a reason is needed, to be kept with the answer. Nothing was saved');
   const wrong = problemsOfNewTexts({ reason });
@@ -156,11 +156,14 @@ function assertCanLetGo({ id, anchors, tests: testRefs = [] }: Claim, { targets,
     if (isIn(its, target)) return [];
     return [`${target}: the claim is ${isIn(others, target) ? ofTheOther : 'not tied to it'}`];
   };
+  const given = [...targets, ...tests];
   const problems = [
     ...targets.flatMap(whyNot(anchors, testRefs, 'tied to it as a test: give it with --test')),
     ...tests.flatMap(whyNot(testRefs, anchors, 'tied to it as code, and not as a test')),
   ];
-  if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved`, problems);
+  // Of one that it has and was given in another way, the problem itself says what to do.
+  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs], target)) ? '' : `: ctxdoc show ${capability.id} says what it is tied to`;
+  if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved${whereToLook}`, problems);
 }
 
 /** The ties to those targets, and the others, each in the order of the claim. */

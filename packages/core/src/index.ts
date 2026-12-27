@@ -67,5 +67,5 @@ export { askToUnlink, unlinkClaim, type CodeTie, type TestTie, type TiesInQuesti
 export { lintStore, readRecorded, type LintProblem, type Recorded } from './use-cases/lint.js';
 export { everythingOfThem, nameForText } from './use-cases/names.js';
 export { listCapabilities, showCapability, type CapabilitySummary, type ShowContext, type ShownCapability } from './use-cases/show.js';
-export { isAccepted, linesOfWhy, statusInWords, type CodeReason, type Reason, type ShownClaim, type ShownStatus, type TieNow, type Why } from './use-cases/shown.js';
+export { isAccepted, isNotTied, linesOfWhy, statusInWords, type CodeReason, type Reason, type ShownClaim, type ShownStatus, type TieNow, type Why } from './use-cases/shown.js';
 export { renderStoreViews, type WrittenViews } from './use-cases/render-views.js';

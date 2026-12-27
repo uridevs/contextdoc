@@ -40,8 +40,13 @@ export interface ShownClaim extends Omit<Claim, 'status'> {
 }
 
 /** The status as a person reads it, with the mark of a claim that is tied to no code. */
-export function statusInWords({ status, notTied }: ShownClaim): string {
+export function statusInWords({ status, notTied }: Pick<ShownClaim, 'status' | 'notTied'>): string {
   return notTied === true ? `${status}, not tied` : status;
+}
+
+/** Whether a claim has that mark. What a capability is for is not in one piece of code. A test is not code. */
+export function isNotTied({ kind, anchors }: Claim): boolean {
+  return anchors.length === 0 && kind !== 'purpose';
 }
 
 /** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
@@ -129,8 +134,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   return {
     ...claim,
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
-    // What a capability is for is not in one piece of code. A test is not code.
-    ...(claim.anchors.length === 0 && claim.kind !== 'purpose' && { notTied: true as const }),
+    ...(isNotTied(claim) && { notTied: true as const }),
     ...((since !== undefined || records.length + code.length + tests.length > 0) && {
       why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests },
     }),
