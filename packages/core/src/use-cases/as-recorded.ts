@@ -18,7 +18,7 @@ export interface RecordedAnswer {
   file: string;
   change: string;
   actor: Actor;
-  answer: Extract<DeltaOp, { op: 'confirm' }>;
+  answer: Extract<DeltaOp, { op: 'confirm' | 'unlink' }>;
 }
 
 /** What the change records say of one claim. */
@@ -55,6 +55,7 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
           of(operation.claim).linked.push({ file, anchors: operation.anchors ?? [], tests: operation.tests ?? [] });
           break;
         case 'confirm':
+        case 'unlink':
           of(operation.claim).answers.push({ file, change: record.id, actor: record.actor, answer: operation });
           break;
         case 'people':
@@ -69,6 +70,54 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
 /** The last answer about a claim, which the claim names. More than one only as said in ClaimRecords. */
 export function lastAnswersOf({ answeredIn }: Claim, its: ClaimRecords | undefined): RecordedAnswer[] {
   return answeredIn === undefined ? [] : (its?.answers ?? []).filter(({ change }) => change === answeredIn);
+}
+
+/** The answers of a claim, from its last one back by `after`. An answer that only lets go of ties does not say who confirmed it. */
+export interface AnswersBack {
+  /** Those of each change, back to the one that confirmed the claim or, when none did, as far as there are. */
+  answers: RecordedAnswer[][];
+  /** Whether the last of those confirmed it. */
+  confirmed: boolean;
+  /** Where the way stops before the first answer: the change that comes next, and the file that says so. */
+  stops?: { change: string; file: string; inRing: boolean };
+}
+
+export function answersBack(claim: Claim, its: ClaimRecords | undefined): AnswersBack {
+  const answers: RecordedAnswer[][] = [];
+  let confirmed = false;
+  const seen = new Set<string>();
+  let group = lastAnswersOf(claim, its);
+  while (group.length > 0) {
+    if (!confirmed) {
+      answers.push(group);
+      confirmed = group.some(({ answer }) => answer.op === 'confirm');
+    }
+    const next = group.find(({ answer }) => answer.after !== undefined);
+    const change = next?.answer.after;
+    if (next === undefined || change === undefined) break;
+    group.forEach((one) => { seen.add(one.change); });
+    group = (its?.answers ?? []).filter((one) => one.change === change);
+    const inRing = seen.has(change);
+    if (inRing || group.length === 0) return { answers, confirmed, stops: { change, file: next.file, inRing } };
+  }
+  return { answers, confirmed };
+}
+
+/** The answer that no other comes after, whatever the clocks said. In a ring, the last one of the files. */
+export function lastByOrder(answers: readonly RecordedAnswer[]): RecordedAnswer | undefined {
+  const comesBefore = new Set(answers.map(({ answer }) => answer.after));
+  return answers.filter(({ change }) => !comesBefore.has(change)).at(-1) ?? answers.at(-1);
+}
+
+/** The record where the doubt that a claim has stored began: the first that let go of a tie while it was in doubt, with only others like it since. */
+export function inDoubtSince(claim: Claim, its: ClaimRecords | undefined): string | undefined {
+  if (claim.status !== 'in-doubt') return undefined;
+  let since: string | undefined;
+  for (const [one] of answersBack(claim, its).answers) {
+    if (one?.answer.op !== 'unlink' || one.answer.status !== 'in-doubt') break;
+    since = one.file;
+  }
+  return since;
 }
 
 /**
@@ -91,7 +140,7 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
   }
   const brought = fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['kind', 'audience']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)]));
   // With no answer to compare with, the rest nobody knows, and why there is none is said apart.
-  return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties))), ...brought];
+  return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties, answersBack(claim, its)))), ...brought];
 }
 
 /** When a record is there several times, a claim that is what one of them says is good. */
@@ -136,8 +185,8 @@ function whyConfirmedByNobody({ status, provenance: { confirmedBy, confirmedAt }
   return reasons;
 }
 
-function whyNotAsAnswered(claim: Claim, { file, actor, answer }: RecordedAnswer, others: readonly RecordedTies[]): string[] {
-  const { confirmedBy, confirmedAt } = claim.provenance;
+function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly RecordedTies[], back: AnswersBack): string[] {
+  const { file, answer } = last;
   const its = { file, anchors: answer.anchors, tests: answer.tests ?? [] };
   const isNotIn = (ties: readonly { target: string }[]) => ({ target }: { target: string }): boolean => ties.every((tie) => tie.target !== target);
   const letGo = [...its.anchors.filter(isNotIn(claim.anchors)), ...its.tests.filter(isNotIn(claim.tests ?? []))];
@@ -147,19 +196,42 @@ function whyNotAsAnswered(claim: Claim, { file, actor, answer }: RecordedAnswer,
   return [
     ...(claim.text === answer.text ? [] : [another('text', answer.text)]),
     ...(claim.status === answer.status ? [] : [another('status', answer.status)]),
-    ...(confirmedBy?.name === actor.name ? [] : [another('confirmedBy', actor.name)]),
-    ...whyNotTheSameEmail(confirmedBy, actor, file),
-    ...(confirmedAt === answer.recordedAt ? [] : [another('confirmedAt', answer.recordedAt)]),
+    ...whyNotConfirmedSo(claim, last, back),
     ...letGo.map(({ target }) => `is not tied to ${target}, and ${file}, its last answer, has that tie: put it back as it is there`),
     ...whyNotTiedAsRecorded(claim, [its, ...later]),
   ];
 }
 
+/** Who confirmed a claim and when are those of the last answer that did, and letting go of a tie changes neither. */
+function whyNotConfirmedSo({ status, provenance: { confirmedBy, confirmedAt } }: Claim, last: RecordedAnswer, { answers, confirmed, stops }: AnswersBack): string[] {
+  if (confirmed) {
+    const those = last.answer.op === 'confirm' ? [last] : (answers.at(-1) ?? []).filter(({ answer }) => answer.op === 'confirm');
+    return fewestOf(
+      those.map((one) => {
+        const { file, actor, answer } = one;
+        const another = (field: string, value: string): string => `has another ${field} than ${file}, ${one === last ? 'its last answer' : 'which confirmed it'}: put back "${value}"`;
+        return [
+          ...(confirmedBy?.name === actor.name ? [] : [another('confirmedBy', actor.name)]),
+          ...whyNotTheSameEmail(confirmedBy, actor, `${one === last ? 'has its last answer' : 'was confirmed'} in ${file}`),
+          ...(confirmedAt === answer.recordedAt ? [] : [another('confirmedAt', answer.recordedAt)]),
+        ];
+      }),
+    );
+  }
+  // Nobody can tell who did it, and why is said apart.
+  if (stops !== undefined) return [];
+  return [
+    // If not, it is already said that it has another status than its last answer.
+    ...(status === 'confirmed' && last.answer.status === 'confirmed' ? ['is confirmed, and none of its answers confirmed it: put the claim and its records back from git as they were'] : []),
+    ...(confirmedBy === undefined && confirmedAt === undefined ? [] : ['says who confirmed it or when, and none of its answers confirmed it: take confirmedBy and confirmedAt out']),
+  ];
+}
+
 /** No answer stores an e-mail, so one that is only in the claim or only in the record was put there by hand. It is not repeated. */
-function whyNotTheSameEmail(confirmedBy: Actor | undefined, { email }: Actor, file: string): string[] {
+function whyNotTheSameEmail(confirmedBy: Actor | undefined, { email }: Actor, hasIt: string): string[] {
   if (confirmedBy === undefined || confirmedBy.email === email) return [];
   return confirmedBy.email === undefined
-    ? [`has its last answer in ${file}, whose actor has an email, and only names are stored: take that email out of that file`]
+    ? [`${hasIt}, whose actor has an email, and only names are stored: take that email out of that file`]
     : ['has an email in its confirmedBy, and only names are stored: take that email out'];
 }
 

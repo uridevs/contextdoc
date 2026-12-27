@@ -432,11 +432,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
       problems.forEach(printProblem);
-      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, code, tests }) => {
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, letGo, code, tests }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
         if (status === 'in-doubt') out('  Status: in doubt');
         if (status === 'not-checked') out('  Status: not checked');
         if (records.length > 0) out('  Records: it is not what its change records say, as named above');
+        if (letGo !== undefined) out(`  Records: ${letGo}`);
         code.forEach(({ target, problem }) => {
           out(`  Code: ${target}: ${problem}`);
         });

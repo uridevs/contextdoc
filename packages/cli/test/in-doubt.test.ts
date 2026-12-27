@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, sym
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
-import { askToConfirm, confirmClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { askToConfirm, askToUnlink, confirmClaim, unlinkClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -266,6 +266,30 @@ describe('a claim that a person confirmed', () => {
     await edit(pricing, '/** The bulk discount, as a percentage', '/** The discount, as a percentage');
     await confirmClaim(context(), question);
     expect((await run('check')).code).toBe(0);
+  });
+});
+
+describe('a claim of which a tie was let go while it was in doubt', () => {
+  it('is in doubt in every place that prints it, which say since which record, also when the code goes back', async () => {
+    const context: ConfirmContext = {
+      store: createDirectoryStore(at('.contextdoc')),
+      anchoring: createAnchoring(workspace),
+      clock: { now: () => new Date('2026-12-27T09:00:00Z') },
+      ids: systemEnvironment(workspace).ids,
+      nameInGit: () => Promise.resolve('Pedro Example'),
+    };
+    await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+    const question = await askToUnlink(context, { claim: bulk, targets: [`${pricing}#BULK_QUANTITY`], tests: [], reason: 'It is not in this rule.' });
+    const { changeFile } = await unlinkClaim(context, question);
+    await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
+    expect(await inDoubt()).toEqual([bulk]);
+    const why = `it was in doubt, or some of its code could not be read or compared, when a tie was let go in ${changeFile}: it stays in doubt, also if the code goes back`;
+    const [check, lint] = [await run('check'), await run('lint')];
+    expect([check.code, lint.code]).toEqual([1, 0]);
+    expect(check.stdout).toContain(`\n  Status: in doubt\n  Records: ${why}\n`);
+    expect((await run('show', 'order-pricing')).stdout).toContain(`\n  - In doubt: ${why}\n`);
+    expect((await run('show', 'order-pricing', '--json')).stdout).toContain(`"letGo": "${why}"`);
+    for (const text of [await view(), await view('technical')]) expect(text).toContain(why);
   });
 });
 

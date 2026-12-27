@@ -238,9 +238,9 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has four delta operations: add, link, confirm and people', () => {
+  it('has five delta operations: add, link, confirm, unlink and people', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link, confirm or people',
+      'delta[0].op: must be add, link, confirm, unlink or people',
     ]);
   });
 
@@ -311,6 +311,33 @@ describe('validateModel', () => {
       const wrong = 'must be chg- and 8 characters of lowercase Crockford base32';
       expect(problemsOf('claim', { ...rule, answeredIn: 'Pedro' })).toEqual([`answeredIn: ${wrong}`]);
       expect(problemsOf('testRef', { ...testRef, acceptedIn: 'Pedro' })).toEqual([`acceptedIn: ${wrong}`]);
+    });
+
+    describe('that lets go of ties', () => {
+      const unlink = { op: 'unlink', claim: rule.id, recordedAt: '2026-12-27T09:30:00Z', status: 'in-doubt', text: 'A rule.', anchors: [], why: 'A slip.', from: { anchors: [anchor] } };
+      const problems = (operation: object, change: object = {}): string[] => problemsOf('changeRecord', { ...answer, delta: [{ ...unlink, ...operation }], ...change });
+
+      it('is of a person, manual, and has nothing else', () => {
+        expect(problems({})).toEqual([]);
+        expect(problems({}, { actor: agent })).toEqual(['actor.type: only a person answers for a claim']);
+        expect(problems({}, { origin: 'session' })).toEqual(['origin: must be manual in the record of an answer']);
+        expect(problems({}, { delta: [unlink, unlink] })).toEqual(['delta: must have only the answer']);
+      });
+
+      it('has a reason and what was let go, and leaves the claim with any status but retired', () => {
+        expect(problems({ why: undefined })).toEqual([expect.stringMatching(/^delta\[0\]\.why: /)]);
+        expect(problems({ from: {} })).toEqual(['delta[0].from: must have anchors, tests or both']);
+        expect(problems({ from: { tests: [testRef] } })).toEqual([]);
+        expect(problems({ from: { anchors: [] } })).toEqual(['delta[0].from.anchors: must have at least one anchor']);
+        for (const status of ['inferred', 'confirmed']) expect(problems({ status })).toEqual([]);
+        expect(problems({ status: 'retired' })).toEqual([expect.stringMatching(/^delta\[0\]\.status: /)]);
+      });
+
+      it('names the answer before it, as the one that confirms does', () => {
+        expect(problems({ after: 'chg-00000001' })).toEqual([]);
+        expect(problems({ after: 'Pedro' })).toEqual(['delta[0].after: must be chg- and 8 characters of lowercase Crockford base32']);
+        expect(problemsOf('changeRecord', { ...answer, delta: [{ ...confirm, after: 'chg-00000001' }] })).toEqual([]);
+      });
     });
   });
 

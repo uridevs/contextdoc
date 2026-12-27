@@ -5,14 +5,17 @@ import {
   addClaim,
   askToConfirm,
   askToStartPeople,
+  askToUnlink,
   checkClaims,
   confirmClaim,
   createMemoryStore,
   encodeId,
   initStore,
+  linkClaim,
   lintStore,
   readRecorded,
   startPeople,
+  unlinkClaim,
   type Anchoring,
   type CodeText,
   type ConfirmContext,
@@ -173,6 +176,17 @@ describe('who has already answered', () => {
     await confirm();
     name = marta;
     await confirm(other);
+    instead.set(`2026-12-17-${change('a1')}.yaml`, undefined);
+    expect((await askToStartPeople(context)).answered).toEqual([marta, pedro]);
+  });
+
+  it('is also who confirmed a claim that somebody else let go of a tie of since', async () => {
+    await save({ id: 'a1', list: [marta, pedro] });
+    const target = 'src/pricing.ts#priceOrder';
+    await linkClaim(context, { claim: rule, targets: [target], actor: { type: 'agent', name: 'Claude Code', model: 'a-model' } });
+    await confirm();
+    name = marta;
+    await unlinkClaim(context, await askToUnlink(context, { claim: rule, targets: [target], tests: [], reason: 'A slip.' }));
     instead.set(`2026-12-17-${change('a1')}.yaml`, undefined);
     expect((await askToStartPeople(context)).answered).toEqual([marta, pedro]);
   });

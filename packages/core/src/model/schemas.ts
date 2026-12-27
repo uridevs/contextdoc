@@ -160,27 +160,52 @@ const addOp = z.strictObject({
   claim,
 });
 
+const [oneAnchor, oneTest, someTie] = ['must have at least one anchor', 'must have at least one test', 'must have anchors, tests or both'];
+
 // The anchors and the tests a claim gained. When it happened is here because the record itself has no time:
 // an add keeps its own in the provenance of its claim.
 const linkOp = z
   .strictObject({
     op: z.literal('link'),
     claim: claimId,
-    anchors: z.array(anchor).min(1, 'must have at least one anchor').exactOptional(),
-    tests: z.array(testRef).min(1, 'must have at least one test').exactOptional(),
+    anchors: z.array(anchor).min(1, oneAnchor).exactOptional(),
+    tests: z.array(testRef).min(1, oneTest).exactOptional(),
     recordedAt: timestamp,
   })
-  .refine((value) => value.anchors !== undefined || value.tests !== undefined, 'must have anchors, tests or both');
+  .refine((value) => value.anchors !== undefined || value.tests !== undefined, someTie);
+
+/** The record of the answer before this one, if there was one: it gives the order without trusting the clocks (ADR-0024). */
+const answerBefore = changeId.exactOptional();
 
 // What a person answered about a claim: the claim as the answer left it, with the value of each tie (ADR-0024).
 const confirmOp = z.strictObject({
   op: z.literal('confirm'),
   claim: claimId,
   recordedAt: timestamp,
+  after: answerBefore,
   status: z.literal('confirmed', { error: 'must be confirmed' }),
   text,
   anchors: z.array(anchor),
   tests: z.array(testRef).exactOptional(),
+});
+
+// The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).
+const unlinkOp = z.strictObject({
+  op: z.literal('unlink'),
+  claim: claimId,
+  recordedAt: timestamp,
+  after: answerBefore,
+  status: claim.shape.status.exclude(['retired']),
+  text,
+  anchors: z.array(anchor),
+  tests: z.array(testRef).exactOptional(),
+  why: text,
+  from: z
+    .strictObject({
+      anchors: z.array(anchor).min(1, oneAnchor).exactOptional(),
+      tests: z.array(testRef).min(1, oneTest).exactOptional(),
+    })
+    .refine((value) => value.anchors !== undefined || value.tests !== undefined, someTie),
 });
 
 const someOrNone = 'must have at least one, or not be there';
@@ -197,7 +222,7 @@ const peopleOp = z.strictObject({
 });
 
 // The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, peopleOp], { error: 'must be add, link, confirm or people' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, unlink or people' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -219,7 +244,7 @@ const changeRecordFields = z.strictObject({
 });
 
 type RecordFields = z.infer<typeof changeRecordFields>;
-const isAnswer = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'confirm');
+const isAnswer = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'confirm' || op === 'unlink');
 const isOfPeople = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'people');
 
 /** The sentence of the tool is always good: somebody can be called as one of its words. */

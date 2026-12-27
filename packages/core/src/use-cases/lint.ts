@@ -3,7 +3,7 @@ import { changeId, claimId, type Capability, type ChangeRecord, type Claim } fro
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { lastAnswersOf, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
+import { answersBack, lastAnswersOf, lastByOrder, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -113,7 +113,7 @@ async function readOnce(store: Store): Promise<StoreReading> {
   }
   for (const [id, { added: [added], linked, answers }] of inDoubt.length > 0 ? [] : missing) {
     const files = linked.map(({ file }) => file);
-    const last = answers.at(-1);
+    const last = lastByOrder(answers);
     if (added !== undefined) {
       const ties = files.length === 0 ? '' : `, with the ties of ${files.join(' and ')}`;
       // What was answered is in several fields of the claim, and git has them all.
@@ -182,6 +182,7 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
   return [
     ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim.provenance, changeFiles, names), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
     ...whyNoAnswer(claim, recorded),
+    ...whyNoAnswerBefore(claim, recorded),
     ...whyNotFromTheList(claim, recorded),
     ...whyNotBroughtBy(claim, named, its?.added[0]?.claim.provenance.changeId),
     ...whyNotAsRecorded(claim, its),
@@ -189,11 +190,22 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
 }
 
 /**
- * The record that is missing of a claim that is good without it: its last answer has all that it says. The claim is
- * shown as it is, and only check and lint name the record.
+ * The records that are missing of a claim that is good without them: its last answer has all that the one that brought
+ * it says, and the one that confirmed it, all that those before it do. The claim is shown as it is, and only check and
+ * lint name them.
  */
 function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
-  return isAnswered(claim, recorded) ? whyNoRecord(claim.provenance, recorded.changeFiles, recorded.names) : [];
+  if (!isAnswered(claim, recorded)) return [];
+  const { byClaim, changeFiles, names } = recorded;
+  const { confirmed, stops } = answersBack(claim, byClaim.get(claim.id));
+  return [
+    ...whyNoRecord(claim.provenance, changeFiles, names),
+    ...(confirmed && stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) ? [answerIsMissing(stops.change, names)] : []),
+  ];
+}
+
+function answerIsMissing(change: string, names: Names): string {
+  return `has an answer in ${change}, before its last one, which has no change record${howToPutBack({ changeId: change }, names)}`;
 }
 
 /** Whether the last answer that it names is there. */
@@ -203,28 +215,51 @@ function isAnswered(claim: Claim, { byClaim }: Recorded): boolean {
 
 /** Why the last answer that a claim names cannot be compared with it. */
 function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
-  const { answeredIn, provenance: { confirmedAt } } = claim;
+  const { answeredIn } = claim;
   if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
   const file = recorded.changeFiles.get(answeredIn);
   if (file === undefined) {
-    return [`has its last answer in ${answeredIn}, which has no change record${howToPutBack({ changeId: answeredIn, recordedAt: confirmedAt }, recorded.names, answerAgain)}`];
+    return [`has its last answer in ${answeredIn}, which has no change record${howToPutBack({ changeId: answeredIn, recordedAt: whenItWasAnswered(claim, recorded) }, recorded.names, answerAgain)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
     ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
     : [`has its last answer in ${file}, which cannot be read: mend that file first`];
 }
 
-/** Why its last answer does not count: nobody ever added its author to the list, also if it is from before there was one. */
+/** When the last answer, whose record is missing, was given. Nobody knows if another answer is the one that confirmed the claim. */
+function whenItWasAnswered({ id, provenance: { confirmedAt } }: Claim, { byClaim }: Recorded): string | undefined {
+  const isOfAnother = byClaim.get(id)?.answers.some(({ answer }) => answer.op === 'confirm' && answer.recordedAt === confirmedAt) === true;
+  return isOfAnother ? undefined : confirmedAt;
+}
+
+/** Why nobody can tell who confirmed a claim, or if somebody did: an answer before its last one cannot be read as one. */
+function whyNoAnswerBefore(claim: Claim, { byClaim, records, changeFiles, names }: Recorded): string[] {
+  const { answers: [last = []], confirmed, stops } = answersBack(claim, byClaim.get(claim.id));
+  if (confirmed || stops === undefined) return [];
+  const { change, file: from, inRing } = stops;
+  if (inRing) return ['has answers that come one after another in a ring: put their records back from git as they were'];
+  const file = changeFiles.get(change);
+  if (file === undefined) return [`${answerIsMissing(change, names)}. Without it the claim stays in doubt`];
+  if (!records.some(({ record }) => record.id === change)) return [`has an answer in ${file}, before its last one, which cannot be read: mend that file first`];
+  const which = last.some((one) => one.file === from) ? 'its last answer' : 'an answer';
+  return [`has ${which} in ${from}, which comes after ${change}, and ${file} is not an answer about it: put that record back from git as it was`];
+}
+
+/**
+ * Why its last answer does not count, or one before it back to the one that confirmed the claim: nobody ever added its
+ * author to the list, also if it is from before there was one.
+ */
 function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
   const { byClaim, people } = recorded;
-  const [last, ...others] = lastAnswersOf(claim, byClaim.get(claim.id));
-  if (last === undefined || [last, ...others].some(({ actor }) => wasEverAdded(people, actor.name))) return [];
+  const { answers } = answersBack(claim, byClaim.get(claim.id));
+  const neverAdded = new Set(answers.flatMap((its) => (its.some(({ actor }) => wasEverAdded(people, actor.name)) ? [] : its.slice(0, 1).map(({ actor }) => actor.name))));
+  if (neverAdded.size === 0) return [];
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
   const what =
     files.length > 0
       ? `Nobody can tell until this is mended: ${files.join(' and ')}`
       : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${whereToSeeWhoAnswers(people)}`;
-  return [`was answered by ${last.actor.name}, whom no change record ever added to the list of who can answer. ${what}`];
+  return [...neverAdded].map((name) => `was answered by ${name}, whom no change record ever added to the list of who can answer. ${what}`);
 }
 
 function whyNoRecord(provenance: CheckedClaim['provenance'], changeFiles: Recorded['changeFiles'], names: Names): string[] {
@@ -355,7 +390,7 @@ function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecor
   const delta = record.delta.filter(isOfClaim).flatMap((operation): Operation[] => {
     if (!said.has(keyOf(operation))) return [operation];
     // An answer is whole, with every tie of the claim, so nothing of the other one counts.
-    if (operation.op === 'confirm') return [];
+    if (operation.op === 'confirm' || operation.op === 'unlink') return [];
     const claim = claimOf(operation);
     const isNew = ({ target }: { target: string }): boolean => !tied.has(`${claim} ${target}`);
     const { anchors, tests = [] } = tiesOf(operation);
@@ -438,8 +473,8 @@ const addAgain = 'take the claim out and add it again, and delete the records th
 const answerAgain = 'take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again';
 
 /** To be read after the id of a change that has no record, with what to do when it cannot be put back. */
-function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names, ifNobodyHasIt: string): string {
-  const end = `. If nobody has that record, ${ifNobodyHasIt}`;
+function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names, ifNobodyHasIt?: string): string {
+  const end = ifNobodyHasIt === undefined ? '' : `. If nobody has that record, ${ifNobodyHasIt}`;
   if (recordedAt === undefined) return `: put it back, for example from git but not over another file${end}`;
   const name = `${recordedAt.slice(0, 10)}-${id}`;
   return `: put back ${documentPath('change', name)}, for example from git${names.ifTaken(`${name}${storeLayout.change.extension}`)}${end}`;

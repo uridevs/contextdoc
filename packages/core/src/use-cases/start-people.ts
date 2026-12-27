@@ -1,7 +1,7 @@
 import { asOneName } from '../model/person-names.js';
 import type { ChangeRecord, Claim } from '../model/schemas.js';
 import { sortIds, type Store } from '../ports/store.js';
-import { lastAnswersOf } from './as-recorded.js';
+import { answersBack } from './as-recorded.js';
 import { nameToAnswer } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
@@ -23,7 +23,7 @@ export interface StartPeopleQuestion {
   out: readonly string[];
   /** The last records of the list, which the new one comes after. None when the store has no list. */
   last: LastRecords;
-  /** Whoever gave the last answer of a claim. With no last records, it is a sign that the store had a list and lost it. */
+  /** Whoever gave the last answer of a claim, or one before it back to the one that confirmed it. With no last records, it is a sign that the store had a list and lost it. */
   answered: readonly string[];
 }
 
@@ -79,5 +79,5 @@ export async function claimsOf(store: Store): Promise<Claim[]> {
 
 /** Never the author of a record that no claim names: that answer was saved by half, or is not the last one. */
 export function whoAnswered(claims: readonly Claim[], { byClaim }: Recorded): string[] {
-  return sortIds(new Set(claims.flatMap((claim) => lastAnswersOf(claim, byClaim.get(claim.id)).map(({ actor }) => asOneName(actor.name)))));
+  return sortIds(new Set(claims.flatMap((claim) => answersBack(claim, byClaim.get(claim.id)).answers.flat().map(({ actor }) => asOneName(actor.name)))));
 }
