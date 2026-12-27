@@ -107,6 +107,28 @@ describe.each([
     expect(await lists()).toEqual([]);
   });
 
+  it.each([
+    ['SIGHUP', -1],
+    ['SIGINT', -2],
+    ['SIGQUIT', -3],
+    ['SIGTERM', -15],
+  ] as const)('leaves the terminal as it was, and starts no list, when it is ended with %s', async (signal, code) => {
+    const terminal = open();
+    await terminal.seen(prompt);
+    terminal.signal(signal);
+    expect(await terminal.ended).toMatchObject({ code, asItWas: true });
+    expect(await lists()).toEqual([]);
+  });
+
+  it('cuts no word when it says that it asks again, in 40 columns', async () => {
+    const terminal = open({ typedBefore: 'y\r', load: noTurn, columns: 40 });
+    await terminal.seen(prompt, 2);
+    await terminal.answer('n\r');
+    const { code, screen } = await terminal.ended;
+    expect(code).toBe(no);
+    expect(screen).toContain('\r\nWhat was typed so far does not answer \r\n      it, so it is asked again.\r\n');
+  });
+
   it.each(['before', 'after'] as const)('does not count what comes just %s the question is written, and a y answers then', async (moment) => {
     const terminal = open({ load: held, moment });
     await terminal.seen('[held]');

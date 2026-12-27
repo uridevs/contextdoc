@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import { isatty } from 'node:tty';
 import type { Answer, Terminal } from './environment.js';
+import { linesFor } from './lines.js';
 
 /** How many turns in a row have to bring nothing before an answer is taken, and the time of each, in milliseconds. */
 const quietTurns = 10;
@@ -61,7 +62,7 @@ async function ask(question: string): Promise<Answer> {
         // A question that takes more than one line would be written over only the last one.
         process.stdout.write('\n');
       } else if (outcome.is === 'too-soon') {
-        process.stdout.write(`\n${askedAgain}\n`);
+        process.stdout.write(`\n${linesFor(askedAgain, process.stdout.columns).join('\n')}\n`);
       } else {
         // Nobody pressed Enter, so the next line would go on after the question.
         if (outcome.is !== 'typed') process.stdout.write('\n');
@@ -83,10 +84,13 @@ function allIsWritten(): Promise<void> {
   });
 }
 
-/** Node gives the terminal back when Ctrl-C or SIGTERM end the process, and not with these two. Windows has none to send. */
+/**
+ * Node gives the terminal back only when SIGINT or SIGTERM end the process, and no longer once somebody has listened to them, as the store
+ * does while it is written. So all are listened to here. Windows has none to send.
+ */
 function giveBackOnEnd(input: NodeJS.ReadStream): () => void {
   if (process.platform === 'win32') return () => undefined;
-  const signals = ['SIGHUP', 'SIGQUIT'] as const;
+  const signals = ['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGTERM'] as const;
   const end = (signal: NodeJS.Signals): void => {
     forget();
     input.setRawMode(false);

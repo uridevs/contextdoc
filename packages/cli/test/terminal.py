@@ -6,8 +6,8 @@ What comes in is typed in the terminal, and what is on it goes out as it is. At 
 errors: the exit code, or the signal, and whether the terminal was left as it was. It needs Linux or macOS.
 
 What the variable TYPED_BEFORE has is typed before the command starts: what the terminal has room for, and the rest
-as soon as it has. A SIGHUP or a SIGQUIT sent to this program goes to the command. The file that the variable TYPED
-names is made once the first thing that comes in has been typed.
+as soon as it has. A SIGHUP, a SIGINT, a SIGQUIT or a SIGTERM sent to this program goes to the command. The file that
+the variable TYPED names is made once the first thing that comes in has been typed.
 """
 import fcntl
 import json
@@ -57,7 +57,7 @@ if child == 0:
     os.close(slave)
     os.execvp(command[0], command)
 
-for forwarded in (signal.SIGHUP, signal.SIGQUIT):
+for forwarded in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
     signal.signal(forwarded, lambda number, _: os.kill(child, number))
 
 typed = [0]

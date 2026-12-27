@@ -54,7 +54,8 @@ export function env(): Record<string, string | undefined> {
 const terminals = new Set<ChildProcess>();
 /** Closes what a test that failed left open. */
 export function closeTerminals(): void {
-  terminals.forEach((terminal) => terminal.kill());
+  // Any other signal would go to the command.
+  terminals.forEach((terminal) => terminal.kill('SIGKILL'));
   terminals.clear();
 }
 
@@ -65,7 +66,7 @@ export interface Opened {
   /** Types what answers the question, and again when the program says that it came too soon. Something always gets to the screen. */
   answer: (keys: string) => Promise<void>;
   screen: () => string;
-  signal: (signal: 'SIGHUP' | 'SIGQUIT') => void;
+  signal: (signal: 'SIGHUP' | 'SIGINT' | 'SIGQUIT' | 'SIGTERM') => void;
   ended: Promise<{ code: number; asItWas: boolean; screen: string }>;
 }
 
@@ -118,8 +119,10 @@ export function openTerminal({ program, workspace, command: asked, prompt, colum
   const toTheAnswer = `\u001b[${String(prompt.length + 1)}G`;
   // Without what held.mjs writes, nor the move of the cursor that comes with the question: they are not a sign of what was typed.
   const plain = (): string => screen.replaceAll('[held]', '').replaceAll(toTheAnswer, '');
+  /** With each line that goes on put back in its own. */
+  const joined = (): string => screen.replaceAll('\r\n      ', '');
   const over = ended.then(() => true, () => true);
-  const has = (text: string, times: number): boolean => screen.split(text).length > times;
+  const has = (text: string, times: number): boolean => joined().split(text).length > times;
   return {
     seen: (text, times = 1) =>
       Promise.race([
@@ -137,7 +140,7 @@ export function openTerminal({ program, workspace, command: asked, prompt, colum
     answer: async (keys) => {
       for (;;) {
         await setTimeout(300);
-        const [before, times] = [plain(), screen.split(askedAgain).length];
+        const [before, times] = [plain(), joined().split(askedAgain).length];
         child.stdin.write(keys);
         while (plain() === before) if (await Promise.race([over, setTimeout(20, false)])) return;
         if (!has(askedAgain, times)) return;

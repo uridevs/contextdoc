@@ -284,13 +284,15 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     // So the old question stays whole above the new one, also when it takes more than one line.
     expect(screen.split(prompt)[1]).toMatch(/\r\n/);
     // And nothing that was typed is thrown away in silence.
-    expect(screen.split(prompt)[1]).toContain(askedAgain);
+    expect(screen.split(prompt)[1]?.replaceAll('\r\n      ', '')).toContain(askedAgain);
     expect(await stored()).toEqual(before);
   });
 
   it.each([
     ['SIGHUP', -1],
+    ['SIGINT', -2],
     ['SIGQUIT', -3],
+    ['SIGTERM', -15],
   ] as const)('leaves the terminal as it was, and saves nothing, when it is ended with %s', async (signal, code) => {
     const before = await stored();
     const terminal = open();
