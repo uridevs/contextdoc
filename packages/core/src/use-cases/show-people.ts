@@ -1,11 +1,12 @@
 import type { Store } from '../ports/store.js';
 import { personInGit } from './author.js';
 import { CommandError } from './command-error.js';
-import { readRecorded, toMendFirst, type LintProblem } from './lint.js';
+import { readRecorded, toMendFirst, type LintProblem, type Recorded } from './lint.js';
+import { peopleOf, type People } from './people.js';
 
 /** The list of who can answer, as anyone can read it (ADR-0024, "The list"). */
 export interface ShownPeople {
-  /** Who can answer, or who could if nothing had to be mended first. */
+  /** Who can answer or, when something has to be mended first, who is on the list by the records that are not wrong. */
   list: readonly string[];
   /** The last records of the list. None when the store has no list. */
   last: readonly { change: string; file: string }[];
@@ -22,8 +23,8 @@ export interface ShownPeople {
 /** It needs no answer and changes nothing. Without a name in git, or without git, the list is shown all the same. */
 export async function showPeople({ store, nameInGit }: { store: Store; nameInGit: () => Promise<string | undefined> }): Promise<ShownPeople> {
   const recorded = await readRecorded(store);
-  const { people, changeFiles } = recorded;
-  const { list, last, inSome, differ } = people;
+  const { changeFiles } = recorded;
+  const { list, last, inSome, differ } = withNoWrongOne(recorded);
   const toMend = toMendFirst(recorded);
   return {
     list,
@@ -33,6 +34,17 @@ export async function showPeople({ store, nameInGit }: { store: Store; nameInGit
     notInAll: inSome.filter((name) => !list.includes(name)),
     inGit: await whoeverGitHas(nameInGit, list),
   };
+}
+
+/** The list without the records that are wrong: what one of them says names nobody. Without it, the one before it can be wrong too. */
+function withNoWrongOne({ records, people }: Recorded): People {
+  let [rest, its] = [records, people];
+  while (its.wrong.length > 0) {
+    const wrong = new Set(its.wrong.map(({ file }) => file));
+    rest = rest.filter(({ file }) => !wrong.has(file));
+    its = peopleOf(rest);
+  }
+  return its;
 }
 
 async function whoeverGitHas(nameInGit: () => Promise<string | undefined>, list: readonly string[]): Promise<ShownPeople['inGit']> {

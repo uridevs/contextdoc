@@ -58,6 +58,19 @@ describe('while something has to be mended', () => {
     expect(await show()).toMatchObject({ list: [pedro], last: [last('a1')], toMend: [{ file: fileOf('a2') }] });
   });
 
+  it.each<[string, PeopleRecordCase[], string[], string[]]>([
+    ['the only one', [{ id: 'a1', list: [marta, pedro], add: [marta] }], [], []],
+    ['the last one', [{ id: 'a1', list: [ada] }, { id: 'a2', after: ['a1'], list: [ada, pedro], add: [marta] }], [ada], ['a1']],
+    ['the last two, and without the first nobody can tell of the other', [{ id: 'a1', list: [ada] }, { id: 'a2', after: ['a1'], list: [ada, pedro], add: [marta] }, { id: 'a3', after: ['a2'], list: [pedro], add: [marta] }], [], ['a1', 'a3']],
+    ['two that come after each other, and the one before them', [{ id: 'a1', list: [ada, pedro], add: [ada] }, { id: 'a2', after: ['a1', 'a3'], list: [pedro] }, { id: 'a3', after: ['a2'], list: [pedro] }], [], []],
+    ['one of the two last ones', [{ id: 'a1', list: [ada, marta] }, { id: 'a2', list: [ada, pedro], add: [ada] }], [ada, marta], ['a1']],
+  ])('names nobody from a record that is wrong: %s', async (_, records, list, lastOnes) => {
+    await save(...records);
+    const shown = await show();
+    expect(shown).toMatchObject({ list, last: lastOnes.map(last), inGit: { name: pedro, onTheList: false } });
+    expect(shown.toMend.length).toBeGreaterThan(0);
+  });
+
   it('does not say that the last ones differ, because the list can be another one', async () => {
     await save({ id: 'a1', list: [ada] }, { id: 'a2', list: [pedro] });
     expect(await show()).toHaveProperty('lastDiffer');
