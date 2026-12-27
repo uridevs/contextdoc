@@ -88,6 +88,12 @@ async function stored(): Promise<[string, string][]> {
   return Promise.all(files.map(async (file): Promise<[string, string]> => [file, await readFile(file, 'utf8')]));
 }
 
+/** The list of who can answer, in the place of the one that every test starts with. */
+async function listed(...list: string[]): Promise<void> {
+  const people = peopleRecord({ id: 'a1', list });
+  await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
+}
+
 async function edit(path: string, from: string, to: string): Promise<void> {
   const before = (await readFile(at(path), 'utf8')).replaceAll('\r\n', '\n');
   expect(before).toContain(from);
@@ -111,6 +117,7 @@ async function addRule(text: string, source: string): Promise<string> {
 
 describe('the question', () => {
   it('starts by asking an agent to stop, has all of the claim, and ends with as whom one answers and what is asked', async () => {
+    await listed('Marta Example', 'Pedro Example');
     const result = await confirm({ answer: { is: 'ended' } });
     const lines = whole(result).split('\n');
     expect(result.asked).toHaveLength(1);
@@ -125,12 +132,13 @@ describe('the question', () => {
       '    33 |   for (const line of lines) {',
       `Code (whole piece): ${pricing}#BULK_QUANTITY`,
       `Test (said to prove: asserts-real): ${tests}#takes 10 % off from five copies of the same title`,
+      'Who can answer: Marta Example, Pedro Example',
       'A yes confirms this claim and accepts its 4 tests, with your name and the date.',
       'You answer as Pedro Example, the name in git config user.name.',
     ].map((line) => lines.indexOf(line));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(lines.slice(-2)).toEqual(['You answer as Pedro Example, the name in git config user.name.', 'Confirm it? Only y or yes confirms it: ']);
+    expect(lines.slice(-2)).toEqual(['You answer as Pedro Example, the name in git config user.name.', `Confirm ${bulk}? Only y or yes confirms it: `]);
   });
 
   it('says that an agent wrote it, and has the alternatives of a decision, with no code nor tests', async () => {
@@ -204,7 +212,7 @@ describe('a yes', () => {
   it.each(['y', 'yes'])('confirms the claim as who git says, and accepts its tests: %s', async (text) => {
     const result = await confirm({ answer: { is: 'typed', text }, extra: { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace' } });
     expect(result).toMatchObject({ code: 0, stderr: '' });
-    const said = joined(result.stdout.slice(result.asked[0]?.lastIndexOf('Confirm it?')));
+    const said = joined(result.stdout.slice(result.asked[0]?.lastIndexOf('Confirm clm-')));
     expect(said).toMatch(new RegExp(`^Confirmed ${bulk} of capabilities/order-pricing\\.yaml as Pedro Example through changes/[\\w-]+\\.yaml\n`));
     const its = await shown();
     expect(its).toMatch(new RegExp(`^- ${bulk} \\[confirmed\\] .*\n {2}- Confirmed by Pedro Example on \\d{4}-\\d\\d-\\d\\d\n`));
@@ -233,6 +241,7 @@ describe('a yes', () => {
     ['the text of the claim', () => edit(capability, 'Five or more', 'Six or more')],
     ['its source', () => edit(capability, 'README.md', 'OTHER.md')],
     ['the name in git', () => Promise.resolve(git('config', 'user.name', 'Marta Example'))],
+    ['who can answer', () => listed('Marta Example', 'Pedro Example')],
     ['a record deleted', () => rm(at('.contextdoc/changes/2026-12-17-chg-00000001.yaml'))],
     ['a tie made by link', () => run(['link', bulk, `${app}/src/money.ts#divideRoundingHalfUp`])],
   ])('saves nothing when something is not as it was shown: %s', async (_, change) => {
@@ -344,6 +353,21 @@ describe('who is refused before anything is shown', () => {
     expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
     expect(result.stderr).toContain(why);
     expect(result.stderr).not.toContain('@');
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe('who is not on the list', () => {
+  it.each([[{}], [{ CONTEXTDOC_ACTOR_NAME: 'Pedro Example' }]])('is refused before the question, and told who can answer: %j', async (extra) => {
+    git('config', 'user.name', 'Marta Example');
+    const before = await stored();
+    const result = await confirm({ extra });
+    expect({ ...result, stderr: joined(result.stderr) }).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: Marta Example, the name in git config user.name, is not on the list of who can answer. Nothing was saved\n  who can answer: Pedro Example\n',
+      asked: [],
+    });
     expect(await stored()).toEqual(before);
   });
 });

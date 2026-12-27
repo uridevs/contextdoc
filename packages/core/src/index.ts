@@ -50,11 +50,12 @@ export {
   type StoreKind,
 } from './ports/store.js';
 export { codeNotLookedAt, renderCapabilityViews, type RenderOptions, type RenderedView } from './views/render.js';
-export { CommandError } from './use-cases/command-error.js';
+export { CommandError, StoreToMendError } from './use-cases/command-error.js';
 export { addCapability, assertCapabilityId, initStore, readCapability, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';
 export { askToStartPeople, startPeople, type StartPeopleQuestion } from './use-cases/start-people.js';
+export { showPeople, type ShownPeople } from './use-cases/show-people.js';
 export type { AnswerContext } from './use-cases/two-steps.js';
 export { changeInName, waysOut, type WayOut } from './use-cases/way-out.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';

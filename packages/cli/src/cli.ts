@@ -1,12 +1,14 @@
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
   InvalidStoreIdError,
   SETTINGS_ID,
+  StoreToMendError,
   addCapability,
   addClaim,
   askToConfirm,
+  askToStartPeople,
   assertCapabilityId,
   assertClaimId,
   checkClaims,
@@ -25,9 +27,12 @@ import {
   parseDocument,
   renderStoreViews,
   showCapability,
+  showPeople,
+  startPeople,
   testStrengths,
   whyNotOneLine,
   type Actor,
+  type AnswerContext,
   type AnchorPiece,
   type Anchoring,
   type CapabilitySummary,
@@ -39,6 +44,7 @@ import {
   type ShownClaim,
   type ShownStatus,
   type SourceRef,
+  type StartPeopleQuestion,
   type Store,
   type TestToLink,
 } from '@contextdoc/core';
@@ -46,8 +52,9 @@ import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
 import { linesFor } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
-import { openDirectory, reported } from './open-directory.js';
-import { confirmPrompt, modeNames, printQuestion } from './question.js';
+import { openDirectory, reported, type OpenedStore } from './open-directory.js';
+import { linesOfPeople } from './people-lines.js';
+import { confirmPrompt, modeNames, printQuestion, printStartQuestion, startPrompt } from './question.js';
 import { openRepository, placeIn } from './repository-files.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
@@ -65,7 +72,7 @@ const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed'
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
   let stopCode: number | undefined;
-  const openFolder = (folder: string): Store =>
+  const openFolder = (folder: string): OpenedStore =>
     openDirectory(folder, environment, (code) => {
       stopCode = code;
     });
@@ -102,13 +109,37 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   const storeOption = (): string | undefined => program.opts<{ store?: string }>().store;
 
   // Every command but init and lint needs a store whose settings can be read.
-  async function openStore(): Promise<Store> {
+  async function openStore(): Promise<OpenedStore> {
     const store = openFolder(await locateStore(environment, storeOption()));
     const read = parseDocument('settings', (await store.read('settings', SETTINGS_ID)) ?? '');
     if (!read.ok) {
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
     }
     return store;
+  }
+
+  function answerContext(store: Store): AnswerContext {
+    return { store, clock: environment.clock, ids: environment.ids, nameInGit: () => environment.git.config('user.name') };
+  }
+
+  /** Whether the person says yes. If not, the exit code says how they left. */
+  async function saidYes(terminal: Terminal, prompt: string): Promise<boolean> {
+    const answer = await terminal.ask(prompt);
+    if (answer.is === 'typed' && (answer.text === 'y' || answer.text === 'yes')) return true;
+    exitCode = answer.is === 'stopped' ? STOPPED : PROBLEMS_FOUND;
+    return false;
+  }
+
+  function startIsAccepted(terminal: Terminal, question: StartPeopleQuestion): Promise<boolean> {
+    printStartQuestion(question, out);
+    return saidYes(terminal, startPrompt);
+  }
+
+  /** Gives the file of the record. */
+  async function saveStart(context: AnswerContext, question: StartPeopleQuestion): Promise<string> {
+    const { changeFile } = await startPeople(context, question);
+    out(`Started the list of who can answer, with ${question.name}, through ${changeFile}`);
+    return changeFile;
   }
 
   // To show a claim, git is not needed: without a repository, only its code is not looked at.
@@ -126,8 +157,77 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
     .action(async () => {
       const folder = await placeForStore(environment, storeOption());
-      await initStore(openFolder(folder), { project: basename(environment.cwd) || 'project' });
+      const store = openFolder(folder);
+      await initStore(store, { project: basename(environment.cwd) || 'project' });
       out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
+      // A folder with no contextdoc.yaml can have all the rest.
+      const { list } = await showPeople(answerContext(store));
+      if (list.length > 0) {
+        out(`It already has a list of who can answer for the claims: ${list.length === 1 ? list.join('') : listWith('and', list)}`);
+        return;
+      }
+      const sayNobody = (why: string, problems: readonly string[] = []): void => {
+        out(`Nobody is on the list of who can answer for the claims: ${why}`);
+        problems.forEach((problem) => { out(`  ${problem}`); });
+        out('Until somebody is, no claim can be confirmed. To start the list, a person runs ctxdoc people start in a terminal that no agent opened.');
+      };
+      const at = personAt(environment, 'init');
+      if ('why' in at) {
+        sayNobody(`${at.why}.`);
+        return;
+      }
+      // Stopped while it made the store: whoever stopped it is not there to be asked.
+      if (stopCode !== undefined) return;
+      const context = answerContext(store);
+      let question: StartPeopleQuestion;
+      try {
+        question = await askToStartPeople(context);
+      } catch (error) {
+        if (!(error instanceof CommandError)) throw error;
+        // The store was saved, and it is there.
+        sayNobody(`${error.message.replace('. Nothing was saved', '')}.`, error.problems);
+        if (error instanceof StoreToMendError) out('ctxdoc lint says what to do first.');
+        return;
+      }
+      out('');
+      if (!(await startIsAccepted(at.terminal, question))) {
+        sayNobody('nobody said yes.');
+        // The store is what was asked for, and it is there.
+        if (exitCode !== STOPPED) exitCode = DONE;
+        return;
+      }
+      try {
+        const changeFile = await saveStart(context, question);
+        out(whatToCommit([documentPath('settings', SETTINGS_ID), changeFile].map((file) => shownPath(environment.cwd, join(folder, file)))));
+      } catch (error) {
+        if (!(error instanceof CommandError)) throw error;
+        throw new CommandError(error.message, [...error.problems, 'The store was created. Run ctxdoc people to see who is on the list and, while nobody is, ctxdoc people start']);
+      }
+    });
+
+  const people = program
+    .command('people')
+    .description('show the list of who can answer for the claims, whether its last records say the same, and whether the name in git config user.name is on it. Changes no file')
+    .option('--json', 'print JSON')
+    .action(async (options: { json?: boolean }) => {
+      const shown = await showPeople(answerContext(await openStore()));
+      if (options.json === true) outJson(shown);
+      else linesOfPeople(shown).forEach(out);
+    });
+  people
+    .command('start')
+    .description('start the list of who can answer for the claims, with you alone, while nobody is on it: shows it whole and asks. A person has to answer, in a terminal. Only y or yes starts it; exit 1 with any other answer, which saves nothing. Being on the list is a name in git: whoever has that name in git config user.name can answer')
+    .action(async () => {
+      const terminal = whereAPersonIs(environment, 'people start');
+      const store = await openStore();
+      const context = answerContext(store);
+      const question = await askToStartPeople(context);
+      if (!(await startIsAccepted(terminal, question))) {
+        out('Nothing was saved: the list of who can answer was not started.');
+        return;
+      }
+      const changeFile = await saveStart(context, question);
+      out(whatToCommit([shownPath(environment.cwd, join(store.folder, changeFile))]));
     });
 
   const capability = program.command('capability').description('work with capabilities');
@@ -250,27 +350,19 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('confirm that a claim is right, when nobody has yet: shows it with its sources, its code and its tests, and asks. A person has to answer, in a terminal. Only y or yes confirms it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the name in git config user.name and the date')
     .argument('<claim>', 'the claim id, as show prints it')
     .action(async (claimId: string) => {
-      const terminal = whereAPersonIs(environment);
+      const terminal = whereAPersonIs(environment, 'confirm');
       const store = await openStore();
       // Before git is read, so that a wrong id is never reported as a problem of git.
       assertClaimId(claimId);
-      const context = {
-        store,
-        clock: environment.clock,
-        ids: environment.ids,
-        anchoring: openCode(await environment.git.root()),
-        nameInGit: () => environment.git.config('user.name'),
-      };
+      const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
       const question = await askToConfirm(context, claimId);
       printQuestion(question, {
         line: out,
         code: (lines) => { environment.stdout(textOfLines(lines)); },
         columns: terminal.columns('stdout'),
       });
-      const answer = await terminal.ask(confirmPrompt);
-      if (answer.is !== 'typed' || (answer.text !== 'y' && answer.text !== 'yes')) {
+      if (!(await saidYes(terminal, confirmPrompt(claimId)))) {
         out(`Nothing was saved: ${claimId} is not confirmed.`);
-        exitCode = answer.is === 'stopped' ? STOPPED : PROBLEMS_FOUND;
         return;
       }
       const { claim: confirmed, changeRecord, changeFile } = await confirmClaim(context, question);
@@ -435,22 +527,36 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
  * The terminal to ask in, or why nobody can be asked (ADR-0024, "How a person answers"). An agent is told first that a person has to
  * do it, also when it has no terminal. This stops slips and shortcuts, and not whoever wants to get past it.
  */
-function whereAPersonIs({ env, terminal }: CliEnvironment): Terminal {
+function whereAPersonIs(environment: CliEnvironment, command: string): Terminal {
+  const at = personAt(environment, command);
+  if ('why' in at) throw new CommandError(`${at.why}. Nothing was saved: ${at.todo}`);
+  return at.terminal;
+}
+
+function personAt({ env, terminal }: CliEnvironment, command: string): { terminal: Terminal } | { why: string; todo: string } {
   if (env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined) {
-    throw new CommandError(
-      'a person has to answer this, and it was started by an agent, or in a terminal that an agent opened. Nothing was saved: a person can run it in a terminal that no agent opened',
-    );
+    return {
+      why: 'a person has to answer this, and it was started by an agent, or in a terminal that an agent opened',
+      todo: 'a person can run it in a terminal that no agent opened',
+    };
   }
   const missing = [
     ...(terminal?.input === true ? [] : ['its input']),
     ...(terminal?.columns('stdout') === undefined ? ['its output'] : []),
   ];
   if (terminal === undefined || missing.length > 0) {
-    throw new CommandError(
-      `confirm asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one. Nothing was saved: run it in a terminal, with no pipe and no file`,
-    );
+    return {
+      why: `${command} asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one`,
+      todo: 'run it in a terminal, with no pipe and no file',
+    };
   }
-  return terminal;
+  return { terminal };
+}
+
+/** Said after starting the list. Files are given as the person sees them from where they are. */
+function whatToCommit(files: readonly string[]): string {
+  const [these, they] = files.length === 1 ? ['this file', 'it is'] : ['these files', 'they are'];
+  return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} in it, the list does not count on the other computers.`;
 }
 
 function textOfLines(lines: readonly string[]): string {

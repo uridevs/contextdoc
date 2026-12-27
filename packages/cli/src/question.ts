@@ -1,4 +1,4 @@
-import { documentPath, type AnchorMode, type Claim, type ConfirmQuestion, type TestInQuestion } from '@contextdoc/core';
+import { documentPath, storeLayout, type AnchorMode, type Claim, type ConfirmQuestion, type StartPeopleQuestion, type TestInQuestion } from '@contextdoc/core';
 import { linesOfCodeFor } from './lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
@@ -11,14 +11,18 @@ export interface QuestionPrinter {
   columns: number | undefined;
 }
 
-export const confirmPrompt = 'Confirm it? Only y or yes confirms it: ';
+// Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
+export const confirmPrompt = (claim: string): string => `Confirm ${claim}? Only y or yes confirms it: `;
+export const startPrompt = 'Start the list of who can answer? Only y or yes starts it: ';
+
+const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
 
 /**
  * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
  * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
  */
-export function printQuestion({ capability, claim, code, tests, name }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
-  line('A person has to answer this. If you are an agent, stop and ask them to run it.');
+export function printQuestion({ capability, claim, code, tests, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
+  line(forAgents);
   line('');
   line(`Claim ${claim.id} of ${documentPath('capability', capability)}: ${claim.text}`);
   line(`  Kind: ${claim.kind}`);
@@ -47,8 +51,33 @@ export function printQuestion({ capability, claim, code, tests, name }: ConfirmQ
     codeOut(linesOfCodeFor(passages, columns));
     line('');
   });
+  line(`Who can answer: ${list.join(', ')}`);
   line(`A yes confirms this claim${whatIsAccepted(tests)}, with your name and the date.`);
-  line(`You answer as ${name}, the name in git config user.name.`);
+  line(answersAs(name));
+}
+
+/** All that a person has to see before starting the list of who can answer. As whom they answer comes last here too. */
+export function printStartQuestion({ name, list, out, last, answered }: StartPeopleQuestion, line: (line: string) => void): void {
+  line(forAgents);
+  line('');
+  if (answered.length > 0) {
+    if (last.length === 0) {
+      line(`Somebody has already answered here, and there is no list. If the project had one, do not start another: put its change record back from git, in ${storeLayout.change.folder}/, and run this again if it is still needed.`);
+    }
+    line(`Who has answered: ${answered.join(', ')}`);
+    line('');
+  }
+  line('The whole list of who can answer for the claims, as a yes leaves it:');
+  list.forEach((one) => { line(`  ${one}`); });
+  if (out.length > 0) line(`Not on it, and they are in one of its last records: ${out.join(', ')}`);
+  line('');
+  line('Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.');
+  line('The names are kept in the files of the store, and go into git with them.');
+  line(answersAs(name));
+}
+
+function answersAs(name: string): string {
+  return `You answer as ${name}, the name in git config user.name.`;
 }
 
 function writtenBy({ provenance: { recordedBy, recordedAt } }: Claim): string {

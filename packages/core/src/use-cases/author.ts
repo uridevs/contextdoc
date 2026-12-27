@@ -4,19 +4,24 @@ import { problemsOfNewTexts, whyNotOneLine } from '../model/texts.js';
 import { CommandError } from './command-error.js';
 
 /**
- * The name of the person who answers, as it is stored and shown: the one that git has at that moment, and no other
- * (ADR-0024, "Who somebody is"). It is not repeated in the error, which can end in a log.
+ * The name of a person as the list has it: the one that git has at that moment, and no other (ADR-0024, "Who somebody is"). When it
+ * cannot be one, why, and what to do. That never repeats it, because it can end in a log.
  */
-export function nameToAnswer(inGit: string | undefined): string {
+export function personInGit(inGit: string | undefined): { name: string } | { why: string; todo?: string } {
   const setting = 'git config user.name';
   const name = asOneName(inGit ?? '');
-  if (name === '') throw new CommandError(`git has no name for you, and the answer is kept with it: set ${setting}. Nothing was saved`);
+  if (name === '') return { why: `git has no name for you, and the answer is kept with it: set ${setting}` };
   const why = whyNotOneLine(name);
-  if (why !== undefined) throw new CommandError(`${setting} ${why}. Nothing was saved`);
-  if (holdsEmail(name)) {
-    throw new CommandError(`${setting} holds an e-mail, and only names are stored. Nothing was saved: set it to your name and surname`);
-  }
-  return name;
+  if (why !== undefined) return { why: `${setting} ${why}` };
+  if (holdsEmail(name)) return { why: `${setting} holds an e-mail, and only names are stored`, todo: 'set it to your name and surname' };
+  return { name };
+}
+
+/** The name of the person who answers, as it is stored and shown. */
+export function nameToAnswer(inGit: string | undefined): string {
+  const person = personInGit(inGit);
+  if ('name' in person) return person.name;
+  throw new CommandError(`${person.why}. Nothing was saved${person.todo === undefined ? '' : `: ${person.todo}`}`);
 }
 
 /**

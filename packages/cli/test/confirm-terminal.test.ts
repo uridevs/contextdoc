@@ -22,7 +22,7 @@ if (noTerminal !== undefined) process.stderr.write(`confirm-terminal.test.ts is 
 const repository = join(import.meta.dirname, '..', '..', '..');
 const app = 'fixtures/sample-app';
 const bulk = 'clm-00000002';
-const prompt = 'Confirm it? Only y or yes confirms it: ';
+const prompt = `Confirm ${bulk}? Only y or yes confirms it: `;
 const nothingSaved = `Nothing was saved: ${bulk} is not confirmed.\r\n`;
 /** That, just after the question, but for what moves the cursor there. */
 const onlyNothingSaved = new RegExp(`^(?:${String.fromCharCode(27)}\\[\\d+G)?\r+\n${nothingSaved.replace('.', '\\.')}$`);

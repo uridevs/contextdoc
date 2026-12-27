@@ -9,3 +9,6 @@ export class CommandError extends Error {
     this.problems = problems;
   }
 }
+
+/** A command that stores a name, an owner or an answer, refused because of files that waysOut() says what to do with. */
+export class StoreToMendError extends CommandError {}

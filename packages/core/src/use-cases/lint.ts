@@ -4,7 +4,7 @@ import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { lastAnswersOf, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
-import { CommandError } from './command-error.js';
+import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whoCanChange, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
@@ -154,7 +154,7 @@ export async function readRecorded(store: Store, report: Report = () => undefine
 }
 
 /** What stops every command that stores a name, an owner or an answer: any of these can be what says who is on the list (ADR-0024). */
-function toMendFirst({ notRead, people }: Recorded): LintProblem[] {
+export function toMendFirst({ notRead, people }: Recorded): LintProblem[] {
   return [...notRead, ...people.wrong];
 }
 
@@ -162,7 +162,7 @@ function toMendFirst({ notRead, people }: Recorded): LintProblem[] {
 export function assertNamesCanBeStored(recorded: Recorded): void {
   const problems = toMendFirst(recorded);
   if (problems.length === 0) return;
-  throw new CommandError(
+  throw new StoreToMendError(
     'no name, owner or answer can be stored until this is mended. Nothing was saved',
     problems.map(({ file, problem }) => `${file}: ${problem}`),
   );

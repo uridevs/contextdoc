@@ -1,0 +1,406 @@
+import { execFileSync } from 'node:child_process';
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
+
+// The list of who can answer (ADR-0024, "The list"): init, people start and people, with the real git. The terminal is a false one here:
+// confirm-terminal.test.ts has a real one.
+
+const [ada, marta, pedro] = ['Ada Example', 'Marta Example', 'Pedro Example'];
+const prompt = 'Start the list of who can answer? Only y or yes starts it: ';
+const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
+const howToStart = 'Until somebody is, no claim can be confirmed. To start the list, a person runs ctxdoc people start in a terminal that no agent opened.\n';
+let folder: string;
+let workspace: string;
+const at = (path: string): string => join(workspace, ...path.split('/'));
+const git = (...args: string[]): string => execFileSync('git', args, { cwd: workspace, env: env(), encoding: 'utf8' }).trim();
+
+// Without the git of whoever runs the tests, nor the marks of an agent that runs them.
+const env = (): Record<string, string | undefined> => ({
+  ...process.env,
+  GIT_CONFIG_GLOBAL: join(folder, 'no-such-config'),
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CEILING_DIRECTORIES: folder,
+  CLAUDE_CODE_CHILD_SESSION: undefined,
+  CODEX_CI: undefined,
+  CONTEXTDOC_ACTOR_NAME: undefined,
+  CONTEXTDOC_STORE: undefined,
+});
+
+beforeEach(async () => {
+  folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-people-')));
+  workspace = join(folder, 'project');
+  await mkdir(workspace);
+  git('init', '--quiet');
+  expect(git('rev-parse', '--show-toplevel')).toBe(workspace);
+  git('config', 'user.name', pedro);
+  git('config', 'user.email', 'pedro@example.com');
+});
+
+afterEach(async () => {
+  await rm(folder, { recursive: true, force: true });
+});
+
+interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** What was on the screen when it asked, with the question. None when it did not ask. */
+  asked: string[];
+}
+
+interface Options {
+  answer?: Answer | (() => Promise<Answer>);
+  terminal?: Partial<Terminal> | 'none';
+  extra?: Record<string, string | undefined>;
+  cwd?: string;
+}
+
+const yes: Answer = { is: 'typed', text: 'y' };
+const columns = (width: number | undefined): Partial<Terminal> => ({ columns: (its) => (its === 'stdout' ? width : 80) });
+const pipe: Options = { terminal: 'none' };
+
+async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cwd = workspace }: Options = {}): Promise<Run> {
+  let [stdout, stderr] = ['', ''];
+  const asked: string[] = [];
+  const system = systemEnvironment(cwd, { ...env(), ...extra });
+  delete system.terminal;
+  const given: Terminal = {
+    input: true,
+    columns: () => 80,
+    ask: (question) => {
+      asked.push(joined(stdout) + question);
+      return typeof answer === 'function' ? answer() : Promise.resolve(answer);
+    },
+    ...(terminal === 'none' ? {} : terminal),
+  };
+  const code = await runCli(args, {
+    ...system,
+    stdout: (text) => { stdout += text; },
+    stderr: (text) => { stderr += text; },
+    ...(terminal !== 'none' && { terminal: given }),
+  });
+  return { code, stdout: joined(stdout), stderr: joined(stderr), asked };
+}
+/** What was printed, with each line that goes on put back in its own. */
+const joined = (printed: string): string => printed.replace(/\n {6}/g, '');
+
+async function stored(): Promise<[string, string][]> {
+  const entries = await readdir(at('.contextdoc'), { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).sort();
+  return Promise.all(files.map(async (file): Promise<[string, string]> => [file, await readFile(file, 'utf8')]));
+}
+const records = async (): Promise<string[]> => (await readdir(at('.contextdoc/changes')).catch(() => [])).sort();
+async function record(one: PeopleRecordCase): Promise<string> {
+  const { name, text } = peopleRecord(one);
+  await mkdir(at('.contextdoc/changes'), { recursive: true });
+  await writeFile(at(`.contextdoc/changes/${name}.yaml`), text);
+  return `changes/${name}.yaml`;
+}
+const listNow = async (): Promise<unknown> => (JSON.parse((await run(['people', '--json'], pipe)).stdout) as { list: unknown }).list;
+const endsWell = async (): Promise<void> => {
+  for (const command of ['check', 'lint']) expect(await run([command], pipe)).toMatchObject({ code: 0 });
+};
+/** A computer with no git: PATH leads to an empty folder. */
+const noGit = (): Record<string, string | undefined> => ({
+  ...Object.fromEntries(Object.keys(process.env).filter((name) => name.toUpperCase() === 'PATH').map((name) => [name, folder])),
+  PATH: folder,
+});
+
+/** Who nobody can ask, and the reason. */
+const refused: [string, () => Options, string][] = [
+  ['no terminal', () => pipe, 'asks a question and waits for the answer in a terminal, and its input and its output are not one'],
+  ['only the input', () => ({ terminal: columns(undefined) }), 'and its output is not one'],
+  ['only the output', () => ({ terminal: { input: false } }), 'and its input is not one'],
+  ['an agent', () => ({ extra: { CLAUDE_CODE_CHILD_SESSION: '1' } }), 'a person has to answer this, and it was started by an agent'],
+  ['another agent', () => ({ extra: { CODEX_CI: '1' } }), 'a person has to answer this, and it was started by an agent'],
+  ['no name in git', () => (git('config', '--unset', 'user.name'), { extra: { CONTEXTDOC_ACTOR_NAME: ada } }), 'git has no name for you, and the answer is kept with it: set git config user.name'],
+  ['an e-mail in git', () => (git('config', 'user.name', 'pedro@example.com'), {}), 'git config user.name holds an e-mail, and only names are stored'],
+  ['no git installed', () => ({ extra: noGit() }), 'the git command was not found. Install git, or add it to PATH'],
+];
+const otherAnswers: [string, Answer, number][] = [
+  ['n', { is: 'typed', text: 'n' }, 0],
+  ['Enter', { is: 'typed', text: '' }, 0],
+  ['yeah', { is: 'typed', text: 'yeah' }, 0],
+  ['the end of the input', { is: 'ended' }, 0],
+  ['Ctrl-C', { is: 'stopped' }, 130],
+];
+
+describe('init', () => {
+  it('makes the store first, asks afterwards, and ends with what goes in the commit', async () => {
+    const result = await run(['init'], {
+      answer: async () => {
+        // The lock is free while it asks.
+        expect(await readdir(at('.contextdoc'))).toEqual(['contextdoc.yaml']);
+        return yes;
+      },
+    });
+    const [name = '', ...others] = await records();
+    expect(others).toEqual([]);
+    expect(name).toMatch(/^\d{4}-\d\d-\d\d-chg-[0-9a-z]{8}\.yaml$/);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.asked).toHaveLength(1);
+    expect(result.asked[0]).toMatch(new RegExp(`^Created a ContextDoc store in \\.contextdoc\n\n${forAgents.replaceAll('.', '\\.')}\n`));
+    expect(result.stdout.slice(result.stdout.indexOf('Started'))).toBe(
+      `Started the list of who can answer, with ${pedro}, through changes/${name}\n` +
+        `Add these files to a commit: .contextdoc/contextdoc.yaml and .contextdoc/changes/${name}. Until they are in it, the list does not count on the other computers.\n`,
+    );
+    expect(await listNow()).toEqual([pedro]);
+    await endsWell();
+  });
+
+  it.each(otherAnswers)('leaves the store with no list when the answer is not a yes, and says how to start it: %s', async (_, answer, code) => {
+    const result = await run(['init'], { answer });
+    expect(result).toMatchObject({ code, stderr: '' });
+    expect(result.asked).toHaveLength(1);
+    expect(result.stdout.endsWith(`\nNobody is on the list of who can answer for the claims: nobody said yes.\n${howToStart}`)).toBe(true);
+    expect((await stored()).map(([file]) => file)).toEqual([at('.contextdoc/contextdoc.yaml')]);
+    await endsWell();
+  });
+
+  it.each(refused)('makes the store with no list when nobody can answer, and says why and how to start it: %s', async (_, options, why) => {
+    const result = await run(['init'], options());
+    expect(result).toMatchObject({ code: 0, stderr: '', asked: [] });
+    const [created, reason, how] = result.stdout.split(/(?<=\n)/);
+    expect(created).toBe('Created a ContextDoc store in .contextdoc\n');
+    expect(reason).toMatch(/^Nobody is on the list of who can answer for the claims: /);
+    expect(reason).toContain(why);
+    // The store was.
+    expect(result.stdout).not.toContain('Nothing was saved');
+    expect(result.stdout).not.toContain('@');
+    expect(how).toBe(howToStart);
+    expect((await stored()).map(([file]) => file)).toEqual([at('.contextdoc/contextdoc.yaml')]);
+    git('config', 'user.name', pedro);
+    await endsWell();
+  });
+
+  it('asks nothing, and says who is on it, when the folder already has a list', async () => {
+    await record({ id: 'a1', list: [ada, marta] });
+    const result = await run(['init']);
+    expect(result).toEqual({ code: 0, stdout: `Created a ContextDoc store in .contextdoc\nIt already has a list of who can answer for the claims: ${ada} and ${marta}\n`, stderr: '', asked: [] });
+  });
+
+  it('says what stops the list, and to run lint, when the folder has a record that cannot be read', async () => {
+    await mkdir(at('.contextdoc/changes'), { recursive: true });
+    await writeFile(at('.contextdoc/changes/2026-12-17-chg-000000a1.yaml'), '');
+    const { code, stdout, asked } = await run(['init']);
+    expect({ code, asked }).toEqual({ code: 0, asked: [] });
+    expect(stdout).toContain('\n  changes/2026-12-17-chg-000000a1.yaml: is empty: ');
+    expect(stdout).toContain('ctxdoc lint');
+  });
+});
+
+describe('people start', () => {
+  beforeEach(async () => {
+    expect((await run(['init'], pipe)).code).toBe(0);
+  });
+
+  it('shows the whole list, what being on it means and as whom one answers, and ends with what goes in the commit', async () => {
+    const sub = at('src');
+    await mkdir(sub);
+    const result = await run(['people', 'start'], { cwd: sub });
+    const lines = (result.asked[0] ?? '').split('\n');
+    expect(lines[0]).toBe(forAgents);
+    const order = [
+      'The whole list of who can answer for the claims, as a yes leaves it:',
+      `  ${pedro}`,
+      'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.',
+      'The names are kept in the files of the store, and go into git with them.',
+      `You answer as ${pedro}, the name in git config user.name.`,
+      prompt,
+    ].map((line) => lines.indexOf(line));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(lines.at(-1)).toBe(prompt);
+    const [name = ''] = await records();
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout.slice(result.stdout.indexOf('Started'))).toBe(
+      `Started the list of who can answer, with ${pedro}, through changes/${name}\n` +
+        `Add this file to a commit: ../.contextdoc/changes/${name}. Until it is in it, the list does not count on the other computers.\n`,
+    );
+    expect(await listNow()).toEqual([pedro]);
+    await endsWell();
+  });
+
+  it('says who stays out, when the last records have nobody in common', async () => {
+    await record({ id: 'a1', list: [marta, pedro] });
+    await record({ id: 'b1', list: [ada] });
+    const { asked, code } = await run(['people', 'start']);
+    expect(asked[0]).toContain(`\n  ${pedro}\nNot on it, and they are in one of its last records: ${ada}, ${marta}\n`);
+    expect(code).toBe(0);
+    expect(await listNow()).toEqual([pedro]);
+  });
+
+  it('says first to put the list back from git, when somebody has answered and there is none', async () => {
+    const list = await record({ id: 'a1', list: [pedro] });
+    await writeFile(at('code.ts'), 'export const one = 1;\n');
+    git('add', '--all');
+    git('commit', '--quiet', '--message', 'Start');
+    await run(['capability', 'add', 'one', '--title', 'One', '--summary', 'One.']);
+    const added = await run(['claim', 'add', 'one', '--kind', 'rule', '--audience', 'both', '--text', 'One.', '--source', 'pr:1']);
+    expect((await run(['confirm', /clm-\w{8}/.exec(added.stdout)?.[0] ?? ''])).code).toBe(0);
+    await rm(at(`.contextdoc/${list}`));
+    const { asked } = await run(['people', 'start'], { answer: { is: 'ended' } });
+    const [first, blank, second, third] = (asked[0] ?? '').split('\n');
+    expect([first, blank]).toEqual([forAgents, '']);
+    expect(second).toBe('Somebody has already answered here, and there is no list. If the project had one, do not start another: put its change record back from git, in changes/, and run this again if it is still needed.');
+    expect(third).toBe(`Who has answered: ${pedro}`);
+  });
+
+  it.each(otherAnswers)('saves nothing with any other answer: %s', async (_, answer, code) => {
+    const before = await stored();
+    const result = await run(['people', 'start'], { answer });
+    expect(result).toMatchObject({ code: code === 130 ? 130 : 1, stderr: '' });
+    expect(result.stdout).toMatch(/\nNothing was saved: the list of who can answer was not started\.\n$/);
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each(refused)('is refused before the question when nobody can answer: %s', async (_, options, why) => {
+    const before = await stored();
+    const result = await run(['people', 'start'], options());
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain(why);
+    expect(result.stderr).not.toContain('@');
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each([
+    ['them', [pedro], `${pedro} is already on the list of who can answer`],
+    ['another', [ada], 'the list of who can answer already has somebody'],
+  ])('is refused when somebody is on the list: %s', async (_, list, why) => {
+    await record({ id: 'a1', list });
+    const before = await stored();
+    const result = await run(['people', 'start']);
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain(why);
+    expect(result.stderr).toContain('Nothing was saved');
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe('what changes while it asks', () => {
+  it.each<[string, string[]]>([
+    ['people start', ['people', 'start']],
+    ['init', ['init']],
+  ])('is not saved, and it says to start again: %s', async (what, args) => {
+    const changes: [() => Promise<unknown>, string][] = [
+      [() => record({ id: 'a1', list: [marta] }), `who can change the list: ${marta}`],
+      [() => Promise.resolve(git('config', 'user.name', marta)), 'start again'],
+    ];
+    for (const [change, why] of changes) {
+      await rm(at('.contextdoc'), { recursive: true, force: true });
+      git('config', 'user.name', pedro);
+      if (what !== 'init') await run(['init'], pipe);
+      let before: [string, string][] = [];
+      const result = await run(args, {
+        answer: async () => {
+          await change();
+          before = await stored();
+          return yes;
+        },
+      });
+      expect(result.asked).toHaveLength(1);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toMatch(/^ctxdoc: Nothing was saved, because something is not as it was shown: start again\n/);
+      expect(result.stderr).toContain(why);
+      // Init cannot be run again.
+      expect(result.stderr.includes('The store was created. Run ctxdoc people to see who is on the list and, while nobody is, ctxdoc people start')).toBe(what === 'init');
+      expect(await stored()).toEqual(before);
+    }
+  });
+});
+
+describe('people', () => {
+  const shown = (options: Options = pipe): Promise<Run> => run(['people'], options);
+  const json = async (options: Options = pipe): Promise<Record<string, unknown>> => JSON.parse((await run(['people', '--json'], options)).stdout) as Record<string, unknown>;
+
+  beforeEach(async () => {
+    expect((await run(['init'], pipe)).code).toBe(0);
+  });
+
+  it.each([
+    ['by a pipe', pipe],
+    ['in a terminal', {}],
+    ['for an agent', { terminal: 'none', extra: { CODEX_CI: '1' } }],
+  ] as [string, Options][])('says who is on the list and as whom one is on it, and asks nothing: %s', async (_, options) => {
+    const file = await record({ id: 'a1', list: [ada, pedro] });
+    const before = await stored();
+    expect(await shown(options)).toEqual({
+      code: 0,
+      stdout: `Who can answer for the claims:\n  ${ada}\n  ${pedro}\nLast change of the list: ${file}\nYou are on it as ${pedro}, the name in git config user.name.\n`,
+      stderr: '',
+      asked: [],
+    });
+    expect(await stored()).toEqual(before);
+    expect(await json(options)).toEqual({
+      list: [ada, pedro],
+      last: [{ change: 'chg-000000a1', file }],
+      toMend: [],
+      notInAll: [],
+      inGit: { name: pedro, onTheList: true },
+    });
+  });
+
+  it('says which name was read, and what to do, when the one in git is not on it', async () => {
+    await record({ id: 'a1', list: [ada] });
+    const { stdout } = await shown({ ...pipe, extra: { CONTEXTDOC_ACTOR_NAME: ada } });
+    expect(stdout).toContain(`\nYou are not on it: git config user.name is ${pedro}. If your name on the list is another one, set git config user.name to it.\n`);
+    expect((await json())['inGit']).toEqual({ name: pedro, onTheList: false });
+  });
+
+  it('says that there is no list, and how to start it', async () => {
+    const { code, stdout } = await shown();
+    expect(code).toBe(0);
+    expect(stdout).toBe(
+      `Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start\nThe name in git config user.name is ${pedro}.\n`,
+    );
+    expect(await json()).toMatchObject({ list: [], last: [] });
+  });
+
+  it('says that the last records do not say the same, and who is not in all of them', async () => {
+    const files = [await record({ id: 'a1', list: [ada, pedro] }), await record({ id: 'b1', list: [marta, pedro] })];
+    const { code, stdout } = await shown();
+    expect(code).toBe(0);
+    expect(stdout).toContain(`Who can answer for the claims:\n  ${pedro}\nLast changes of the list: ${files.join(', ')}\n`);
+    expect(stdout).toContain(`\n${files[0] ?? ''}: and ${files[1] ?? ''} are the last records of the list of who can answer, and they do not say the same: ${ada} and ${marta} are not in all of them.`);
+    expect(await json()).toMatchObject({ list: [pedro], notInAll: [ada, marta], lastDiffer: { file: files[0] } });
+  });
+
+  it('shows what there is while a record cannot be read, and says which one', async () => {
+    const first = await record({ id: 'a1', list: [ada, pedro] });
+    const second = await record({ id: 'a2', list: [ada], after: ['a1'], add: [], remove: [pedro] });
+    await writeFile(at(`.contextdoc/${second}`), '');
+    const { code, stdout } = await shown();
+    expect(code).toBe(0);
+    expect(stdout).toContain(`Who is on the list of who can answer for the claims, by the change records that can be taken as good:\n  ${ada}\n  ${pedro}\nLast change of the list: ${first}\n`);
+    expect(stdout).toContain(`\nNobody can answer until this is mended, and then the list can be another one. ctxdoc lint says what to do:\n  ${second}: is empty: `);
+    expect(await json()).toMatchObject({ list: [ada, pedro], toMend: [{ file: second }] });
+  });
+
+  it.each<[string, () => Options, string]>([
+    ['an e-mail', () => (git('config', 'user.name', 'pedro@example.com'), pipe), 'git config user.name holds an e-mail, and only names are stored: set it to your name and surname'],
+    ['no name', () => (git('config', '--unset', 'user.name'), pipe), 'git has no name for you, and the answer is kept with it: set git config user.name'],
+    ['no git', () => ({ ...pipe, extra: noGit() }), 'cannot read git: the git command was not found. Install git, or add it to PATH'],
+  ])('shows the list all the same, and says why it does not look for you, with %s in git', async (_, options, why) => {
+    await record({ id: 'a1', list: [ada] });
+    const its = options();
+    const [text, data] = [await shown(its), await run(['people', '--json'], its)];
+    expect(text.stdout).toContain(`  ${ada}\n`);
+    expect(text.stdout).toContain(`\nNobody can tell whether you are on it: ${why}\n`);
+    expect(JSON.parse(data.stdout)).toMatchObject({ list: [ada], inGit: { problem: why } });
+    for (const { code, stdout, stderr } of [text, data]) {
+      expect(code).toBe(0);
+      expect(stdout + stderr).not.toContain('@');
+    }
+  });
+
+  it('needs no repository', async () => {
+    await record({ id: 'a1', list: [ada] });
+    await rm(at('.git'), { recursive: true });
+    await expect(access(at('.git'))).rejects.toThrow();
+    expect(await shown()).toMatchObject({ code: 0, stdout: expect.stringContaining('git has no name for you') as string });
+  });
+});

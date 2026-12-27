@@ -119,7 +119,9 @@ describe('ctxdoc init', () => {
   it('creates .contextdoc/ in the current directory with the format and the project name', async () => {
     const result = await run(['init']);
 
-    expect(result).toEqual({ code: 0, stdout: 'Created a ContextDoc store in .contextdoc\n', stderr: '' });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    // What else it says, of the list of who can answer, is in people.test.ts.
+    expect(result.stdout).toMatch(/^Created a ContextDoc store in \.contextdoc\nNobody is on the list /);
     expect(await readFile(store('contextdoc.yaml'), 'utf8')).toBe(`contextdoc: 1\nproject: ${basename(workspace)}\n`);
   });
 
@@ -127,7 +129,7 @@ describe('ctxdoc init', () => {
     const result = await run(['init', '--store', 'docs/store']);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe('Created a ContextDoc store in docs/store\n');
+    expect(result.stdout).toMatch(/^Created a ContextDoc store in docs\/store\n/);
     expect(await readFile(join(workspace, 'docs', 'store', 'contextdoc.yaml'), 'utf8')).toContain('contextdoc: 1\n');
   });
 
@@ -1718,7 +1720,7 @@ describe('exit codes and usage', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Usage: ctxdoc');
-    for (const command of ['init', 'capability', 'claim', 'link', 'confirm', 'check', 'show', 'render', 'lint']) {
+    for (const command of ['init', 'people', 'capability', 'claim', 'link', 'confirm', 'check', 'show', 'render', 'lint']) {
       expect(result.stdout).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
     }
   });
