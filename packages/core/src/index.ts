@@ -35,7 +35,7 @@ export type {
 export { timestampOf, type Clock } from './ports/clock.js';
 export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';
 export { createMemoryStore } from './ports/memory-store.js';
-export type { FileHistory, History, VersionText } from './ports/history.js';
+export type { FileHistory, History, VersionInGit } from './ports/history.js';
 export type { FoundFile, RepositoryFiles } from './ports/repository-files.js';
 export {
   InvalidStoreIdError,

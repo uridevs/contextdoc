@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Terminal } from '../src/index.js';
 
 // What the commands say to do in git with each file that stops them (ADR-0024). Each thing is done as it is printed, by a shell, with the
-// real git, in a repository of its own whose path has spaces and a $. Which version is the good one is in way-out.test.ts.
+// real git, in a repository of its own whose path has spaces and a $. Which files are named is in way-out.test.ts.
 
 const [ada, pedro] = ['Ada Example', 'Pedro Example'];
 const good = peopleRecord({ id: 'a1', list: [ada] });
@@ -73,20 +73,62 @@ async function run(args: string[], { cwd = root, store = storeIn(), width }: { c
 /** The lines that are to be run: nothing else starts four spaces in. */
 const commandsIn = (printed: string): string[] => printed.split('\n').filter((line) => /^ {4}\S/.test(line));
 
-/** Does what lint prints, until it prints nothing to do. Gives all that was run. */
-async function doWhatItSays(cwd: string, store = storeIn()): Promise<string[]> {
-  const done: string[] = [];
-  for (let times = 0; times < 3; times += 1) {
-    // In a terminal, where the other lines are cut.
-    const { stdout } = await run(['lint'], { cwd, store, width: 80 });
-    const commands = commandsIn(stdout);
-    if (commands.length === 0) return done;
-    expect(stdout.replace(/\n {6}/g, '')).toContain(heading);
-    expect(stdout.endsWith(`\n${last}\n`)).toBe(true);
-    for (const command of commands) execFileSync('bash', ['-c', command], { cwd, env: { ...env(), GIT_PAGER: 'cat' }, stdio: ['ignore', 'pipe', 'pipe'] });
-    done.push(...commands);
+const placeholder = 'PUT_THE_ID_HERE';
+const inBash = (command: string, cwd: string): string => execFileSync('bash', ['-c', command], { cwd, env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+/** Every id that the commands of a file show: those of the commits, each in its line, and the one that was added. */
+const idsIn = (shown: string): string[] => [...shown.matchAll(/^(?: {2}id )?([0-9a-f]{12,})(?: |$)/gm)].map(([, id]) => id ?? '');
+/** What lint says of each file, in a terminal, where the other lines are cut: the file, and the commands that it gives. */
+async function saidIn(cwd: string, store = storeIn()): Promise<{ file: string; commands: string[] }[]> {
+  const stdout = (await run(['lint'], { cwd, store, width: 80 })).stdout.replace(/\n {6}/g, '');
+  if (!stdout.includes(heading)) return [];
+  expect(stdout.endsWith(`\n${last}\n`)).toBe(true);
+  const said: { file: string; commands: string[] }[] = [];
+  for (const line of stdout.slice(stdout.indexOf(heading)).split('\n')) {
+    const its = /^ {2}(changes\/[^:]+): /.exec(line)?.[1];
+    if (its !== undefined) said.push({ file: its, commands: [] });
+    else said.at(-1)?.commands.push(...commandsIn(line).map((one) => one.trim()));
   }
-  throw new Error(`there is always something to do: ${done.join('\n')}`);
+  return said;
+}
+
+/** All that is in the folder and what is added, byte by byte. */
+async function everything(): Promise<Record<string, string>> {
+  const all: Record<string, string> = { added: git('ls-files', '--stage') };
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    const its = join(entry.parentPath, entry.name);
+    if (entry.isFile() && !its.startsWith(join(root, '.git'))) all[its] = await readFile(its, 'latin1');
+  }
+  return all;
+}
+
+const nothingChanged = 'Nothing was changed: that is not the id of a version of this file\n';
+
+/**
+ * Follows what is said of each file as a person does: sees the ids, looks at each one whole, and puts back the one that is good. Before,
+ * every command is run as it is printed, and with ids that are not of that file, and nothing changes.
+ */
+async function follow(cwd: string, goodOf: Record<string, string>): Promise<string[]> {
+  const done: string[] = [];
+  for (const { file: its, commands } of await saidIn(cwd)) {
+    const [see = '', put = ''] = commands.slice(-2);
+    const lists = commands.slice(0, -2);
+    expect(see.endsWith(` cat-file blob ${placeholder}`)).toBe(true);
+    expect(put.startsWith(`id=${placeholder}; `)).toBe(true);
+    expect(put.split(placeholder)).toHaveLength(2);
+    const before = await everything();
+    const ids = idsIn(lists.map((one) => inBash(one, cwd)).join('\n'));
+    expect(() => inBash(see, cwd)).toThrow();
+    const ofOthers = [git('rev-parse', 'HEAD:src/code.ts'), git('rev-parse', `:${inRoot}/contextdoc.yaml`), git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}')];
+    for (const id of [placeholder, '', 'HEAD', ...ofOthers]) expect(inBash(put.replace(placeholder, id), cwd)).toBe(nothingChanged);
+    expect(await everything()).toEqual(before);
+    // The tool wrote no id of its own.
+    for (const id of ids) for (const command of commands) expect(command).not.toContain(id);
+    const chosen = ids.find((id) => inBash(see.replace(placeholder, id), cwd) === goodOf[its]);
+    if (chosen === undefined) throw new Error(`the good one of ${its} is not shown: ${ids.join()}`);
+    expect(inBash(put.replace(placeholder, chosen), cwd)).toBe('');
+    done.push(its);
+  }
+  return done;
 }
 
 const path = (at = root): string => join(storeIn(at), file);
@@ -105,57 +147,133 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     ['the folder of the store', () => storeIn()],
     ['outside the repository', () => folder],
   ];
-  const states: [string, () => Promise<void>, RegExp][] = [
-    ['not committed', async () => { await spoil(); }, /restore --source=[0-9a-f]{40} --staged --worktree -- /],
-    ['added', async () => { await spoil(); git('add', '--all'); }, /restore --source=[0-9a-f]{40} --staged --worktree -- /],
-    ['in a commit', async () => { await spoil(); commit(); }, /restore --source=[0-9a-f]{40} --staged --worktree -- /],
-  ];
-  const all = states.flatMap(([state, make, command]) => places.map(([place, from]) => [state, place, make, from, command] as const));
+  const second = peopleRecord({ id: 'a2', list: [ada, pedro], add: [pedro], after: ['a1'] });
+  const secondFile = `changes/${second.name}.yaml`;
+  const secondPath = (): string => join(storeIn(), secondFile);
+  const isGood = async (): Promise<void> => { expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' }); };
 
-  it.each(all)('the good one is back, and another one that is not committed is as it was: %s, from %s', async (_state, _place, make, from, command) => {
-    await writeFile(path(), good.text);
-    await writeFile(other(), link);
+  it('a record that was corrected and only added is as it was, and no command names it, when another one is spoiled', async () => {
+    const old = (text: string): string => text.replaceAll(ada, 'Ada Exmaple');
+    await writeFile(path(), old(good.text));
+    await writeFile(secondPath(), old(second.text));
     commit();
-    await make();
-    const changed = link.replace(/intent: .*/, 'intent: Another.');
-    await writeFile(other(), changed);
-    const done = await doWhatItSays(from());
-    expect(done).toHaveLength(1);
-    expect(done[0]).toMatch(command);
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
-    expect(await readFile(other(), 'utf8')).toBe(changed);
-    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
-    expect(git('diff', '--cached', '--name-only')).toBe(_state === 'in a commit' ? `${inRoot}/${file}` : '');
-  });
-
-  it.each(places)('the good one goes in an ordinary commit, when the wrong one was added with git add: from %s', async (_, from) => {
     await writeFile(path(), good.text);
-    commit();
-    await spoil();
+    await writeFile(secondPath(), second.text);
     git('add', '--all');
-    await writeFile(join(root, 'src', 'code.ts'), 'export const one = 2;\n');
-    git('add', 'src');
-    await doWhatItSays(from());
-    git('commit', '--quiet', '--message', 'Change the code');
-    expect(git('show', `HEAD:${inRoot}/${file}`)).toBe(good.text.trim());
-    expect(git('show', 'HEAD:src/code.ts')).toBe('export const one = 2;');
+    await writeFile(secondPath(), '');
+    git('add', '--all');
+    const added = git('ls-files', '--stage', '--', `:(literal)${inRoot}/${file}`);
+    const isAsItWas = async (): Promise<void> => {
+      expect(await readFile(path(), 'utf8')).toBe(good.text);
+      expect(git('ls-files', '--stage', '--', `:(literal)${inRoot}/${file}`)).toBe(added);
+    };
+    const { stdout } = await run(['lint']);
+    for (const command of commandsIn(stdout)) {
+      expect(command).not.toMatch(/a1/);
+      if (!command.endsWith(placeholder)) inBash(command, root);
+    }
+    await isAsItWas();
+    expect(await follow(root, { [secondFile]: old(second.text) })).toEqual([secondFile]);
+    await isAsItWas();
+    // The one that git has does not agree with it, and lint says so. The other is named only in words.
+    const again = (await run(['lint'])).stdout;
+    expect(again).toContain(`  If this file is as it was, what somebody changed can be in what it comes after: ${file}. Compare that with what git has of it, and do not change this one.\n`);
+    for (const command of commandsIn(again)) expect(command).not.toMatch(/a1/);
+    await writeFile(secondPath(), second.text);
+    await isGood();
   });
 
-  it.each(places)('the good one is back from inside a merge commit, from %s', async (_, from) => {
-    git('switch', '--quiet', '--create', 'other');
-    await writeFile(join(root, 'other.txt'), 'other');
-    commit();
-    git('switch', '--quiet', 'main');
-    await writeFile(join(root, 'main.txt'), 'main');
-    commit();
-    git('merge', '--quiet', '--no-commit', '--no-ff', 'other');
+  const change = async (): Promise<void> => { await mkdir(dirname(path()), { recursive: true }); await spoil(); };
+  const states: [string, (spoiled: () => Promise<void>) => Promise<void>][] = [
+    ['the last commit has', async (spoiled) => { commit(); await spoiled(); }],
+    ['the last commit has, and the wrong one was added,', async (spoiled) => { commit(); await spoiled(); git('add', '--all'); }],
+    ['an older commit has', async (spoiled) => { commit(); await spoiled(); commit(); }],
+    ['was only added, and git had it wrong,', async (spoiled) => { await spoiled(); commit(); await writeFile(path(), good.text); git('add', '--all'); await spoiled(); }],
+    ['was only added, and no commit has any,', async (spoiled) => { git('add', '--all'); await spoiled(); }],
+    ['another branch has', async (spoiled) => { git('switch', '--quiet', '--create', 'other'); commit(); git('switch', '--quiet', 'main'); await spoiled(); commit(); }],
+    ['a tag has', async (spoiled) => { git('switch', '--quiet', '--detach'); commit(); git('tag', 'kept'); git('switch', '--quiet', 'main'); await spoiled(); commit(); }],
+    ['a stash has', async (spoiled) => { git('add', '--all'); git('stash', '--quiet'); await spoiled(); commit(); }],
+    ['a stash of files that were not in git has', async (spoiled) => { git('stash', '--quiet', '--include-untracked'); await spoiled(); commit(); }],
+    ['an older stash has', async (spoiled) => {
+      await spoiled();
+      commit();
+      await writeFile(path(), good.text);
+      git('stash', '--quiet');
+      await writeFile(join(root, 'src', 'code.ts'), 'export const one = 2;\n');
+      git('stash', '--quiet');
+    }],
+    ['a commit that was undone has', async (spoiled) => { commit(); git('reset', '--quiet', '--hard', 'HEAD~1'); await spoiled(); commit(); }],
+    ['a commit that was changed has', async (spoiled) => { commit(); await spoiled(); git('add', '--all'); git('commit', '--quiet', '--amend', '--message', 'Change'); }],
+    ['a merge commit has', async (spoiled) => {
+      git('switch', '--quiet', '--create', 'other');
+      git('commit', '--quiet', '--allow-empty', '--message', 'Other');
+      git('switch', '--quiet', 'main');
+      git('commit', '--quiet', '--allow-empty', '--message', 'Main');
+      git('merge', '--quiet', '--no-commit', '--no-ff', 'other');
+      expect(git('rev-list', '--parents', '--max-count=1', commit()).split(' ')).toHaveLength(3);
+      await spoiled();
+      commit();
+    }],
+    ['the first commit of all has', async (spoiled) => { git('update-ref', '-d', 'HEAD'); commit(); await spoiled(); commit(); git('config', 'log.showRoot', 'false'); }],
+    ['another folder had', async (spoiled) => {
+      await mkdir(join(root, 'old', 'changes'), { recursive: true });
+      await writeFile(join(root, 'old', file), good.text);
+      await rm(path());
+      commit();
+      git('mv', `old/${file}`, `${inRoot}/${file}`);
+      await spoiled();
+      commit();
+    }],
+  ];
+  it.each(states.flatMap(([where, make]) => places.map(([place, from]) => [where, place, make, from] as const)))('the person puts back the one that %s from %s', async (_where, _place, make, from) => {
     await writeFile(path(), good.text);
-    const merge = commit();
-    expect(git('rev-list', '--parents', '--max-count=1', merge).split(' ')).toHaveLength(3);
+    await make(change);
+    for (const [key, value] of [['log.follow', 'true'], ['color.ui', 'always'], ['diff.renames', 'copies'], ['core.abbrev', '5']] as const) git('config', key, value);
+    // Another one that is not committed is as it was.
+    await writeFile(other(), link);
+    expect(await follow(from(), { [file]: good.text })).toEqual([file]);
+    expect(await readFile(path(), 'utf8')).toBe(good.text);
+    expect(git('show', `:${inRoot}/${file}`)).toBe(good.text.trim());
+    expect(await readFile(other(), 'utf8')).toBe(link);
+    await isGood();
+  });
+
+  it.each(places)('each one of two that were emptied is put back, from %s', async (_, from) => {
+    await writeFile(path(), good.text);
+    await writeFile(secondPath(), second.text);
+    commit();
+    for (const its of [path(), secondPath()]) await writeFile(its, '');
+    commit();
+    expect(await follow(from(), { [file]: good.text, [secondFile]: second.text })).toEqual([file, secondFile]);
+    await isGood();
+  });
+
+  it('the id of another record changes nothing, also when it was only added', async () => {
+    await writeFile(path(), good.text);
+    await writeFile(secondPath(), second.text);
+    commit();
+    await writeFile(path(), good.text.replace(/intent: .*/, 'intent: Another.'));
+    git('add', '--all');
+    await writeFile(secondPath(), '');
+    const before = await everything();
+    const [{ commands } = { commands: [] }, ...others] = await saidIn(root);
+    expect(others).toEqual([]);
+    for (const its of ['HEAD:', ':']) expect(inBash((commands.at(-1) ?? '').replace(placeholder, git('rev-parse', `${its}${inRoot}/${file}`)), root)).toBe(nothingChanged);
+    expect(await everything()).toEqual(before);
+  });
+
+  it('the good one is back while a merge is not finished', async () => {
+    await writeFile(path(), good.text);
+    const before = commit();
     await writeFile(path(), '');
     commit();
-    expect((await doWhatItSays(from())).join()).toContain(`--source=${merge} `);
+    git('switch', '--quiet', '--create', 'other', before);
+    await spoil();
+    commit();
+    expect(() => git('merge', '--quiet', 'main')).toThrow();
+    await follow(root, { [file]: good.text });
     expect(await readFile(path(), 'utf8')).toBe(good.text);
+    expect(git('ls-files', '--unmerged')).toBe('');
   });
 
   it.each(places)('the good one is back in a clone that has only a part of the history, from %s', async (_, from) => {
@@ -165,10 +283,14 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     commit();
     const clone = join(folder, 'the $HOME clone');
     gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
-    const where = from().replace(root, clone);
-    const done = await doWhatItSays(where, storeIn(clone));
-    expect(done).toHaveLength(2);
-    expect(done[0]).toMatch(/ fetch --unshallow$/);
+    const cwd = from().replace(root, clone);
+    const [{ commands } = { commands: [] }] = await saidIn(cwd, storeIn(clone));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatch(/ fetch --unshallow$/);
+    inBash(commands[0] ?? '', cwd);
+    const [{ commands: [log = '', see = '', put = ''] } = { commands: [] }] = await saidIn(cwd, storeIn(clone));
+    const id = idsIn(inBash(log, cwd)).find((one) => inBash(see.replace(placeholder, one), cwd) === good.text) ?? '';
+    inBash(put.replace(placeholder, id), cwd);
     expect(await readFile(path(clone), 'utf8')).toBe(good.text);
   });
 
@@ -186,272 +308,142 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(commandsIn(stdout)).toEqual([]);
   });
 
-  it('what was added is back, when only that is good', async () => {
-    await writeFile(path(), good.text);
-    git('add', '--all');
-    await spoil();
-    expect((await doWhatItSays(root))[0]).toMatch(/ restore --worktree -- /);
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
-  });
-
-  it('the good one is back while a merge is not finished', async () => {
-    await writeFile(path(), good.text);
-    const before = commit();
-    await writeFile(path(), '');
-    commit();
-    git('switch', '--quiet', '--create', 'other', before);
-    await spoil();
-    commit();
-    expect(() => git('merge', '--quiet', 'main')).toThrow();
-    await doWhatItSays(root);
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
-    expect(git('ls-files', '--unmerged')).toBe('');
-  });
-
-  it.each(
-    ([
-      ['not added', () => undefined, [/^ {4}rm -- /]],
-      ['added', () => { git('add', '--all'); }, [/^ {4}git -C .* rm -f -- /]],
-      ['in a commit', () => { commit(); }, [/^ {4}git -C .* log -- /, /^ {4}git -C .* rm -f -- /]],
-      ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `${inRoot}/${file}`); }, [/^ {4}git -C .* log -- /, /^ {4}rm -- /]],
-    ] as [string, () => void, RegExp[]][]).flatMap(([state, then, expected]) => places.map(([place, from]) => [state, place, then, from, expected] as const)),
-  )('the one that git never had good is taken out: %s, from %s', async (_state, _place, then, from, expected) => {
+  it.each(places)('the one that git never had is taken out, from %s', async (_, from) => {
     await writeFile(path(), neverGood);
     await writeFile(other(), link);
-    then();
-    const done = await doWhatItSays(from());
-    expect(done).toHaveLength(expected.length);
-    expected.forEach((one, index) => { expect(done[index]).toMatch(one); });
+    const [{ commands: [command = '', ...others] } = { commands: [] }] = await saidIn(from());
+    expect(others).toEqual([]);
+    expect(command).toMatch(/^rm -- /);
+    inBash(command, from());
     expect(await readdir(dirname(path()))).toEqual(['2026-12-17-chg-000000b1.yaml']);
-    expect(git('ls-files')).not.toContain(file);
-    expect((await run(['lint'])).code).toBe(0);
+    await isGood();
+  });
+
+  it.each<[string, () => void]>([
+    ['it was added', () => { git('add', '--all'); }],
+    ['a commit has it', () => { commit(); }],
+    ['a commit has it, and it is no longer added', () => { commit(); git('rm', '--quiet', '--cached', `${inRoot}/${file}`); }],
+  ])('nothing takes out one that git has, though it never was good: %s', async (_what, then) => {
+    await writeFile(path(), neverGood);
+    then();
+    const { stdout } = await run(['lint']);
+    expect(stdout).toContain('\n  If none is good, correct the file by hand, or take it out of the store.\n');
+    expect(stdout).not.toMatch(/\brm\b/);
+    await follow(root, { [file]: neverGood });
+    expect(await readFile(path(), 'utf8')).toBe(neverGood);
   });
 
   const onlyCopy = 'no other copy of it was found, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, ';
-  const correct = 'no good version of it was found in git: correct what is wrong in it, and take it out of the store';
 
-  it.each<[string, () => void, string, RegExp[]]>([
-    ['not added', () => undefined, `${onlyCopy}${correct} only if it never was a change record`, []],
-    ['added', () => { git('add', '--all'); }, `${onlyCopy}${correct} and of what was added with git add only if it never was a change record`, []],
-    ['in a commit', () => { commit(); }, `${correct} and of what was added with git add only if it never was a change record. Before, look at what the commits have of it`, [/ log -- /]],
-  ])('nothing deletes a record that is not of the list, and one character mends it: %s', async (_state, then, said, expected) => {
+  it('nothing deletes a record that is not of the list, and one character mends it', async () => {
     await writeFile(other(), link.replace('contextdoc: 1', 'contextdoc: a'));
-    then();
     const { stdout } = await run(['lint']);
-    expect(stdout).toContain(`\n  changes/2026-12-17-chg-000000b1.yaml: ${said}\n`);
-    const commands = commandsIn(stdout);
-    expect(commands).toHaveLength(expected.length);
-    expected.forEach((one, index) => { expect(commands[index]).toMatch(one); });
+    expect(stdout).toContain(`\n  changes/2026-12-17-chg-000000b1.yaml: ${onlyCopy}correct what is wrong in it, and take it out of the store only if it never was a change record\n`);
+    expect(commandsIn(stdout)).toEqual([]);
     await writeFile(other(), link);
-    expect((await run(['lint'])).code).toBe(0);
+    await isGood();
+  });
+
+  it('nothing deletes one that git never had when the changed one can be the one before it', async () => {
+    await writeFile(path(), good.text);
+    commit();
+    await writeFile(secondPath(), second.text);
+    await writeFile(path(), peopleRecord({ id: 'a1', list: [ada, 'Eve Example'] }).text);
+    const { stdout } = await run(['lint']);
+    expect(commandsIn(stdout)).toEqual([]);
+    expect(stdout).toContain(`\n  ${secondFile}: no version of it was found in git. If this file is as it was, what somebody changed can be in what it comes after: ${file}. Compare that with what git has of it, and do not change this one. Only if they are as they were, take this one out of the store, in ${inRoot}\n`);
   });
 
   it('what is said before one of the list is deleted is that no other copy of it was found, and nothing of one that is empty', async () => {
-    const said = 'no good version of it was found in git, so take it out of the store';
     await writeFile(path(), neverGood);
-    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: ${onlyCopy}${said}\n    rm -- `);
+    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: ${onlyCopy}take it out of the store\n    rm -- `);
     await writeFile(path(), '');
-    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: ${said}\n    rm -- `);
+    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: no version of it was found in git, so take it out of the store\n    rm -- `);
   });
 
-  const placeholder = 'PUT_THE_ID_HERE';
-  const inBash = (command: string, cwd: string): string => execFileSync('bash', ['-c', command], { cwd, env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  /** The id after the two dots, in what git log shows, of the version that puts Ada and does not put Pedro, who is in the wrong one. */
-  const idOf = (shown: string): string => {
-    const puts = (its: string, name: string): boolean => its.split('\n').some((line) => line.startsWith('+') && line.endsWith(`- ${name}`));
-    const its = shown.split(/^diff --git /m).find((one) => puts(one, ada) && !puts(one, pedro));
-    return /^index [0-9a-f]+\.\.([0-9a-f]+)/m.exec(its ?? '')?.[1] ?? 'none';
-  };
-  /** Looks, chooses the good one, and puts it back with what is printed and nothing else. Nothing chosen changes nothing. */
-  async function lookAndPutBack(cwd: string): Promise<void> {
-    const { stdout } = await run(['lint'], { cwd, width: 80 });
-    const [log = '', put = '', ...others] = commandsIn(stdout);
-    expect(others).toEqual([]);
-    expect(put.split(placeholder)).toHaveLength(2);
-    const filesNow = async (): Promise<string[]> => Promise.all((await readdir(root, { recursive: true, withFileTypes: true })).filter((one) => one.isFile()).map(async (one) => `${join(one.parentPath, one.name)}: ${await readFile(join(one.parentPath, one.name), 'latin1')}`));
-    const before = await filesNow();
-    const shown = inBash(log, cwd);
-    expect(() => inBash(put, cwd)).toThrow();
-    // The id of the commit is not the one that is asked for.
-    expect(() => inBash(put.replace(placeholder, /^commit (\S+)/m.exec(shown)?.[1] ?? ''), cwd)).toThrow();
-    expect(await filesNow()).toEqual(before);
-    inBash(put.replace(placeholder, idOf(shown)), cwd);
-  }
+  const inFolder = `git -C '${inRoot}/changes'`;
+  const log = 'log --all --reflog --full-history -m --root --no-renames';
+  const spec = "':(top,glob)**/*chg-000000a1*'";
+  const ids = "sed -E -e '/^:([^ ]+ ){3}0+ /d' -e 's/^:([^ ]+ ){3}([^ ]+) [A-Z][0-9]*[[:space:]]+/  id \\2  /'";
+  const putBack = (isOfIt: string): string => `    id=PUT_THE_ID_HERE; if ${inFolder} cat-file -e "$id^{blob}" 2>/dev/null && ${isOfIt} | grep -q .; then ${inFolder} cat-file blob "$id" > '${inRoot}/${file}' && ${inFolder} add -- ':(literal)${good.name}.yaml'; else echo 'Nothing was changed: that is not the id of a version of this file'; fi`;
+  const find = `${inFolder} ${log} --format=%h --find-object="$id" -- ${spec}`;
+  const none = '  If none is good, correct the file by hand, or take it out of the store.';
 
-  const onlyThere: [string, (spoiled: () => Promise<void>) => Promise<void>][] = [
-    ['another branch', async (spoiled) => { git('switch', '--quiet', '--create', 'other'); commit(); git('switch', '--quiet', 'main'); await spoiled(); commit(); }],
-    ['a tag', async (spoiled) => { git('switch', '--quiet', '--detach'); commit(); git('tag', 'kept'); git('switch', '--quiet', 'main'); await spoiled(); commit(); }],
-    ['a stash', async (spoiled) => { git('add', '--all'); git('stash', '--quiet'); await spoiled(); commit(); }],
-    ['a stash of files that were not in git', async (spoiled) => { git('stash', '--quiet', '--include-untracked'); await spoiled(); commit(); }],
-    ['an older stash of a file that git had wrong', async (spoiled) => {
-      await spoiled();
-      commit();
-      await writeFile(path(), good.text);
-      git('stash', '--quiet');
-      await writeFile(join(root, 'src', 'code.ts'), 'export const one = 2;\n');
-      git('stash', '--quiet');
-    }],
-    ['a commit that was undone', async (spoiled) => { commit(); git('reset', '--quiet', '--hard', 'HEAD~1'); await spoiled(); commit(); }],
-    ['a commit that was changed', async (spoiled) => { commit(); await spoiled(); git('add', '--all'); git('commit', '--quiet', '--amend', '--message', 'Change'); }],
-  ];
-  it.each(onlyThere.flatMap(([where, make]) => places.map(([place, from]) => [where, place, make, from] as const)))('the person puts back the one that only %s has, from %s', async (_where, _place, make, from) => {
-    const spoiled = async (): Promise<void> => {
-      await mkdir(dirname(path()), { recursive: true });
-      await spoil();
-    };
+  it('says what each thing that is printed is for, and what the person sees', async () => {
     await writeFile(path(), good.text);
-    await make(spoiled);
-    git('config', 'log.follow', 'true');
-    git('config', 'diff.renames', 'copies');
-    await lookAndPutBack(from());
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
-    expect(git('show', `:${inRoot}/${file}`)).toBe(good.text.trim());
-    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
-  });
-
-  it.each(places)('the person puts back the one that git has in another folder, from %s', async (_, from) => {
-    await mkdir(join(root, 'old', 'changes'), { recursive: true });
-    await writeFile(join(root, 'old', file), good.text);
     commit();
-    git('mv', `old/${file}`, `${inRoot}/${file}`);
-    commit();
-    git('reset', '--quiet', '--hard', 'HEAD~1');
-    git('rm', '--quiet', `old/${file}`);
-    await mkdir(dirname(path()), { recursive: true });
     await writeFile(path(), '');
-    commit();
-    await lookAndPutBack(from());
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
-  });
-
-  it('says what each thing that is printed is for, and what to do when none is good', async () => {
-    await writeFile(path(), good.text);
-    git('switch', '--quiet', '--create', 'other');
-    commit();
-    git('switch', '--quiet', 'main');
-    await mkdir(dirname(path()), { recursive: true });
-    await writeFile(path(), '');
-    const inFolder = `git -C '${inRoot}/changes'`;
-    expect((await run(['lint'])).stdout).toContain([
+    const { stdout } = await run(['lint']);
+    expect(stdout).toContain([
       heading,
-      `  ${file}: nobody can tell from here which version is the good one. Look at the ones that git has, also in other branches, tags and stashes and in what was undone, before you change or take out anything:`,
-      `    ${inFolder} log --all --reflog --full-history -m -p --no-renames -- ':(top,glob)**/*chg-000000a1*'`,
-      '  To put back the good one, write its id in place of PUT_THE_ID_HERE. In what the other command shows, it is the one after the two dots, in the line that starts with index:',
-      `    id=PUT_THE_ID_HERE; ${inFolder} cat-file -e "$id^{blob}" && ${inFolder} cat-file blob "$id" > '${inRoot}/${file}' && ${inFolder} add -- ':(literal)${good.name}.yaml'`,
-      '  If none is good, correct the file by hand, or take it out of the store.',
+      `  ${file}: these are the versions that git has of it, also in other branches, tags and stashes and in what was undone, from the newest, each one with its id:`,
+      `    ${inFolder} ${log} --raw --abbrev=12 --no-color --date=iso --format='%n%ad, %an: %s' -- ${spec} | ${ids}`,
+      '  Look at one whole before you put it back, with its id in place of PUT_THE_ID_HERE:',
+      `    ${inFolder} cat-file blob PUT_THE_ID_HERE`,
+      '  Put back the good one, with the same id:',
+      putBack(find),
+      none,
       last,
       '',
     ].join('\n'));
+    const id = git('rev-parse', '--short=12', `HEAD:${inRoot}/${file}`);
+    expect(inBash(commandsIn(stdout)[0] ?? '', root)).toMatch(new RegExp(`^\\n\\d{4}-\\d\\d-\\d\\d [^,]+, ${ada}: Change\\n\\n?  id ${id}  .*${good.name}\\.yaml\\n$`));
   });
 
-  it.each(places)('the commits that can have it good are shown, and nothing is changed, when the store was moved: from %s', async (_, from) => {
-    await mkdir(join(root, 'old', 'changes'), { recursive: true });
-    await writeFile(join(root, 'old', file), good.text);
-    const old = commit();
-    git('mv', `old/${file}`, `${inRoot}/${file}`);
-    await writeFile(path(), '');
-    commit();
-    const { stdout } = await run(['lint'], { cwd: from() });
-    expect(stdout).toContain(`\n  ${file}: nobody can tell from here which version is the good one. `);
-    const [command = ''] = commandsIn(stdout);
-    const shown = execFileSync('bash', ['-c', command], { cwd: from(), env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8' });
-    expect(shown).toContain(`commit ${old}`);
-    expect(shown).toContain(`old/${file}`);
-    expect(await readFile(path(), 'utf8')).toBe('');
-  });
-
-  it('the commits that no branch has any more are shown too', async () => {
-    await mkdir(join(root, 'old', 'changes'), { recursive: true });
-    await writeFile(join(root, 'old', file), good.text);
-    const old = commit();
-    git('mv', `old/${file}`, `${inRoot}/${file}`);
-    await writeFile(path(), '');
-    git('add', '--all');
-    git('commit', '--quiet', '--amend', '--message', 'Change');
-    const [command = ''] = commandsIn((await run(['lint'])).stdout);
-    expect(execFileSync('bash', ['-c', command], { cwd: root, env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8' })).toContain(`commit ${old}`);
-  });
-
-  it('what was corrected in the last commit comes back, and not what it had before', async () => {
-    const list = peopleRecord({ id: 'c1', list: [ada] });
-    await writeFile(join(storeIn(), 'changes', `${list.name}.yaml`), list.text);
-    await writeFile(other(), link.replace(/intent: .*/, 'intent: Ask ada@example.com.'));
-    commit();
-    await writeFile(other(), link);
-    commit();
-    await writeFile(other(), '');
-    expect(await doWhatItSays(root)).toHaveLength(1);
-    expect(await readFile(other(), 'utf8')).toBe(link);
-    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
-  });
-
-  it.each(['copy.yaml', "it's.yaml", file.slice('changes/'.length).replace('.yaml', '.yml')])('the commits are shown also for a file with another name: %s', async (name) => {
+  it('says of one that was only added that it is in no commit, and gives its id', async () => {
     await writeFile(path(), good.text);
-    const old = commit();
-    await rm(path());
-    await writeFile(join(dirname(path()), name), '');
-    const { stdout } = await run(['lint']);
-    const [log = '', see = '', ...others] = commandsIn(stdout);
-    expect(others).toEqual([]);
-    const shown = inBash(log, root);
-    expect(shown).toContain(`commit ${old}`);
-    expect(stdout).toContain('Then copy what this prints into the file:');
-    expect(() => inBash(see, root)).toThrow();
-    expect(inBash(see.replace(placeholder, idOf(shown)), root)).toBe(good.text);
-  });
-
-  it('what only another branch has is shown also when the name of the file says no change', async () => {
-    const copy = join(dirname(path()), 'copy.yaml');
-    git('switch', '--quiet', '--create', 'other');
-    await writeFile(copy, good.text);
-    commit();
-    git('switch', '--quiet', 'main');
-    await mkdir(dirname(copy), { recursive: true });
-    await writeFile(copy, '');
-    const [log = '', see = ''] = commandsIn((await run(['lint'])).stdout);
-    expect(inBash(see.replace(placeholder, idOf(inBash(log, root))), root)).toBe(good.text);
-  });
-
-  it('what was added is shown, and how to put it back, when only that can be good', async () => {
-    const second = peopleRecord({ id: 'a2', list: [ada, pedro], add: [ada], after: ['a1'] });
+    git('add', '--all');
+    await writeFile(path(), '');
+    const added = `    ${inFolder} rev-parse --short=12 ':./${good.name}.yaml'`;
+    const isAdded = `{ ${find}; ${inFolder} ls-files --stage -- ':(literal)${good.name}.yaml' | grep " $(${inFolder} rev-parse "$id") "; }`;
+    const rest = ['  Look at one whole before you put it back, with its id in place of PUT_THE_ID_HERE:', `    ${inFolder} cat-file blob PUT_THE_ID_HERE`, '  Put back the good one, with the same id:', putBack(isAdded), none, last, ''];
+    expect((await run(['lint'])).stdout).toContain([heading, `  ${file}: a version was added with git add and is in no commit. This gives its id:`, added, ...rest].join('\n'));
     await writeFile(path(), 'nothing');
-    await writeFile(join(storeIn(), 'changes', `${second.name}.yaml`), second.text);
-    commit();
-    await writeFile(path(), good.text);
+    git('commit', '--quiet', '--message', 'Good');
+    await writeFile(path(), neverGood);
     git('add', '--all');
-    await writeFile(path(), peopleRecord({ id: 'a1', list: [ada, 'Eve Example'], add: [ada] }).text);
-    const { stdout } = await run(['lint']);
-    const [show = '', put = '', ...others] = commandsIn(stdout);
-    expect(others).toEqual([]);
-    expect(stdout).toContain('nobody can tell from here whether what was added with git add is good');
-    expect(inBash(show, root)).toBe(good.text);
-    inBash(put, root);
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
+    expect((await run(['lint'])).stdout).toContain(['  Besides, a version was added with git add and is in no commit, so it is not there. This gives its id:', added, ...rest].join('\n'));
   });
 
-  it('each one of several is done, from another repository', async () => {
-    const second = peopleRecord({ id: 'a2', list: [ada, pedro], add: [pedro], after: ['a1'] });
+  it.each(['copy.yaml', "it's.yaml", file.slice('changes/'.length).replace('.yaml', '.yml')])('the versions are shown also for a file with another name: %s', async (name) => {
     await writeFile(path(), good.text);
-    await writeFile(join(storeIn(), 'changes', `${second.name}.yaml`), second.text);
     commit();
-    for (const { name } of [good, second]) await writeFile(join(storeIn(), 'changes', `${name}.yaml`), '');
+    await rm(path());
+    const strange = join(dirname(path()), name);
+    await writeFile(strange, '');
+    const { stdout } = await run(['lint']);
+    const [list = '', see = '', ...others] = commandsIn(stdout);
+    expect(others).toEqual([]);
+    expect(stdout).toContain('  To put back the good one, copy what that prints into the file.\n');
+    expect(() => inBash(see, root)).toThrow();
+    expect(idsIn(inBash(list, root)).map((id) => inBash(see.replace(placeholder, id), root))).toEqual([good.text]);
+    await writeFile(strange, 'nothing');
+    git('add', '--all');
+    expect((await run(['lint'])).stdout).toContain('  Besides, a version was added with git add and is in no commit, so it is not there. git ls-files --stage shows its id, which is the second number of its line.\n');
+  });
+
+  it('two files are done from another repository', async () => {
+    await writeFile(path(), good.text);
+    await writeFile(secondPath(), second.text);
+    commit();
+    for (const its of [path(), secondPath()]) await writeFile(its, '');
     const another = join(folder, 'another');
     await mkdir(another);
     gitAt(another, 'init', '--quiet');
-    expect(await doWhatItSays(another)).toHaveLength(2);
-    expect(await readFile(path(), 'utf8')).toBe(good.text);
-    expect((await run(['lint'])).code).toBe(0);
+    expect(await follow(another, { [file]: good.text, [secondFile]: second.text })).toHaveLength(2);
+    await isGood();
   });
 });
 
 describe('what is printed', () => {
   it('is the same after each refusal and in check, whole also in a terminal, and not in --json', async () => {
     await writeFile(path(), good.text);
-    const source = commit();
+    commit();
     await writeFile(path(), '');
-    const command = `    git -C '${inRoot}/changes' restore --source=${source} --staged --worktree -- ':(literal)${good.name}.yaml'`;
-    const lines = [heading, `  ${file}: put back the good version, which git has in a commit`, command, last, ''].join('\n');
     const lint = await run(['lint']);
+    const lines = lint.stdout.slice(lint.stdout.indexOf(heading));
+    const command = commandsIn(lines).at(-1) ?? '';
+    expect(command).toMatch(/^ {4}id=/);
     expect(lint.code).toBe(1);
     expect(lint.stdout.endsWith(`\n${lines}`)).toBe(true);
     expect((await run(['check'])).stdout.endsWith(`\n${lines}`)).toBe(true);
@@ -532,17 +524,23 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     const strange = join(storeIn(), 'changes', name);
     await writeFile(strange, '');
     const never = (await run(['lint'])).stdout;
-    expect(never).toContain(`\n  changes/${marked}: no good version of it was found in git, so take it out of the store, in ${inRoot}\n`);
+    expect(never).toContain(`\n  changes/${marked}: no version of it was found in git, so take it out of the store, in ${inRoot}\n`);
     git('add', '--all');
-    expect((await run(['lint'])).stdout).toContain(`\n  changes/${marked}: no good version of it was found in git, so take it out of the store and of what was added with git add, in ${inRoot}\n`);
+    const added = (await run(['lint'])).stdout;
+    expect(added).toContain(`\n  changes/${marked}: a version was added with git add and is in no commit. git ls-files --stage shows its id, which is the second number of its line.\n`);
     await writeFile(strange, link);
-    const its = commit();
+    commit();
     await writeFile(strange, 'nothing');
     const hadIt = (await run(['lint'])).stdout;
-    expect(hadIt).toContain(`\n  changes/${marked}: put it back from git as commit ${its} has it, which is good, in ${inRoot}\n`);
-    for (const printed of [never, hadIt]) {
-      expect(commandsIn(printed)).toEqual([]);
-      expect(printed).not.toMatch(/git -C|:\(literal\)/);
+    expect(hadIt).toContain(`\n  changes/${marked}: these are the versions that git has of it, `);
+    expect(commandsIn(never)).toEqual([]);
+    for (const printed of [added, hadIt]) {
+      expect(commandsIn(printed).length).toBeGreaterThan(0);
+      // The change of a name that has one is what is looked for, and never the name.
+      for (const command of commandsIn(printed)) {
+        expect(command.replace(':(top,glob)**/*chg-000000a1*', '')).not.toContain(name.replace(/\n[^]*/, ''));
+        if (!command.includes(placeholder)) inBash(command, root);
+      }
     }
     expect(await readdir(root)).not.toContain('run');
   });
@@ -562,7 +560,22 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     await writeFile(join(store, file), '');
     const { stdout } = await run(['lint'], { store });
     expect(commandsIn(stdout)).toEqual([]);
-    expect(stdout).toContain(`\n  ${file}: no good version of it was found in git, so take it out of the store, in ${marked}/.contextdoc\n`);
+    expect(stdout).toContain(`\n  ${file}: no version of it was found in git, so take it out of the store, in ${marked}/.contextdoc\n`);
+    await writeFile(join(store, file), good.text);
+    commit();
+    await writeFile(join(store, file), 'nothing');
+    git('add', '--all');
+    await writeFile(join(store, file), '');
+    const hadIt = (await run(['lint'], { store })).stdout;
+    expect(commandsIn(hadIt)).toEqual([]);
+    expect(hadIt).toContain([
+      `  ${file}: look at the versions that git has of it, also in other branches, tags and stashes and in what was undone, with git log --all --reflog --full-history -m --root --no-renames --raw --no-abbrev, in ${marked}/.contextdoc. In the lines that start with a colon, the id is the one just before the letter`,
+      `  ${file}: a version was added with git add and is in no commit. git ls-files --stage, in ${marked}/.contextdoc, shows its id, which is the second number of its line`,
+      '  git cat-file blob, with that id, prints one whole. Look at it before you copy it into the file.',
+      '  If none is good, correct the file by hand, or take it out of the store.',
+      '',
+    ].join('\n'));
+    await rm(join(root, '.git'), { recursive: true });
     // From inside, that name is not seen.
     expect(commandsIn((await run(['lint'], { store, cwd: join(root, name) })).stdout)).toEqual([`    rm -- .contextdoc/${file}`]);
   });

@@ -8,8 +8,9 @@ import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemEnvironment } from '../src/index.js';
 
-// Stores made at random, always the same ones, with the real git: whatever is spoiled in them, what git has good is put back and is
-// never taken out. Each case that is known by its name is in way-out.test.ts, here and in the core.
+// Stores made at random, always the same ones, with the real git: whatever is spoiled in them, a person who does what is said, and knows
+// which version is good, ends with nothing wrong, and is never told to take out what git has. Each case that is known by its name is in
+// way-out.test.ts, here and in the core.
 
 let folder: string;
 beforeAll(async () => {
@@ -63,8 +64,8 @@ const spoiledIn = ({ below, oneOf }: Random, one: Case, size: number): string =>
   ])();
 };
 
-/** Does what it is told until nothing stops the commands, and gives how many rounds it took and what each file was told. */
-async function mendAtRandom(seed: number, isOneNeverGood: boolean): Promise<{ rounds: number; told: string[]; lint: string[]; never: string | undefined }> {
+/** Does what it is told until nothing stops the commands, and gives how many rounds it took and what is still wrong. */
+async function mendAtRandom(seed: number, isOneNeverGood: boolean): Promise<{ rounds: number; lint: string[] }> {
   const random = randomFrom(seed);
   const { below, oneOf } = random;
   const root = join(folder, String(seed));
@@ -116,25 +117,34 @@ async function mendAtRandom(seed: number, isOneNeverGood: boolean): Promise<{ ro
   }
 
   const store = createDirectoryStore(dir);
-  const toMend = async (): Promise<number> => {
-    const { notRead, people } = await readRecorded(store);
-    return notRead.length + people.wrong.length;
+  const goodOf = new Map(records.filter((one) => one !== never).map((one) => [fileOf(one), textOf(one)]));
+  /** Gives whether the file was not already good. Of one that never was good, no version does, and it is taken out. */
+  const putBack = async (file: string): Promise<boolean> => {
+    const good = goodOf.get(file);
+    if (good !== undefined && (await readFile(join(dir, file), 'utf8')) === good) return false;
+    await (good === undefined ? rm(join(dir, file)) : writeFile(join(dir, file), good));
+    return true;
   };
-  const told: string[] = [];
   let rounds = 0;
-  for (; rounds < 4 && (await toMend()) > 0; rounds += 1) {
+  for (; ; rounds += 1) {
+    const { notRead, people } = await readRecorded(store);
+    if (notRead.length + people.wrong.length === 0) break;
+    expect({ seed, rounds }).not.toEqual({ seed, rounds: 8 });
     const before = await everything(root);
     const ways = await waysOut({ store, history: systemEnvironment(root, env).git.history(dir) });
     expect(await everything(root)).toEqual(before);
+    expect(ways.map(({ file }) => file)).toEqual([...new Set([...notRead, ...people.wrong].map(({ file }) => file))].sort());
+    let isChanged = false;
     for (const way of ways) {
-      told.push(`${way.do} ${way.file}`);
-      if (way.do === 'take-out') await rm(join(dir, way.file));
-      if (way.do === 'restore') git('restore', ...(way.from === 'commit' ? [`--source=${way.commit}`, '--staged'] : []), '--worktree', '--', `:(top,literal).contextdoc/${way.file}`);
+      if (way.do !== 'choose') throw new Error(`${String(seed)}: ${way.do} ${way.file}`);
+      if (await putBack(way.file)) isChanged = true;
+      // When the one that is named was good, the changed one is one of those that it comes after.
+      else for (const file of way.before) if (await putBack(file)) isChanged = true;
     }
+    expect({ seed, isChanged }).toEqual({ seed, isChanged: true });
   }
-  expect(await toMend()).toBe(0);
   const lint = (await lintStore(store)).map(({ problem }) => problem).filter((problem) => !problem.includes('do not say the same'));
-  return { rounds, told, lint, never: never && fileOf(never) };
+  return { rounds, lint };
 }
 
 /** Every file but the objects of git: also the index. */
@@ -150,19 +160,15 @@ async function everything(at: string): Promise<Record<string, string>> {
 const seeds = (from: number): number[] => Array.from({ length: 10 }, (_, index) => from + index * 7919);
 
 describe.concurrent('the way out of what is spoiled at random', () => {
-  it.each([1, 2, 3, 4, 5, 6])('puts back what git has good, and lint ends well: part %i', async (part) => {
+  it.each([1, 2, 3, 4, 5, 6])('ends with nothing wrong, when git has all of them good: part %i', async (part) => {
     for (const seed of seeds(part * 1_000_003)) {
-      const { rounds, told, lint } = await mendAtRandom(seed, false);
-      expect({ seed, others: told.filter((one) => !one.startsWith('restore ')), lint }).toEqual({ seed, others: [], lint: [] });
+      const { rounds, lint } = await mendAtRandom(seed, false);
+      expect({ seed, lint }).toEqual({ seed, lint: [] });
       expect(rounds).toBeLessThanOrEqual(3);
     }
   }, 60_000);
 
-  it.each([1, 2, 3])('takes out only the one that git never had good: part %i', async (part) => {
-    for (const seed of seeds(part * 2_000_003)) {
-      const { rounds, told, never } = await mendAtRandom(seed, true);
-      expect({ seed, others: told.filter((one) => !one.startsWith('restore ') && one !== `take-out ${String(never)}`) }).toEqual({ seed, others: [] });
-      expect(rounds).toBeLessThanOrEqual(3);
-    }
+  it.each([1, 2, 3])('ends too when one of them was never good: part %i', async (part) => {
+    for (const seed of seeds(part * 2_000_003)) expect((await mendAtRandom(seed, true)).rounds).toBeLessThanOrEqual(4);
   }, 60_000);
 });

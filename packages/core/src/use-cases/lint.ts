@@ -484,7 +484,7 @@ function readableClaims(text: string): Pick<CapabilityFile, 'claims' | 'readWhol
 }
 
 /** Whether all that is wrong in a change record can be that a newer version wrote it. */
-export function isOfNewerVersion(text: string): boolean {
+function isOfNewerVersion(text: string): boolean {
   const parsed = parseDocument('changeRecord', text);
   return !parsed.ok && (parsed.onlyUnknown === true || isNewer(text));
 }

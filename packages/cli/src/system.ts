@@ -1,10 +1,9 @@
-import { isUtf8 } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { CommandError, encodeId, type FileHistory, type VersionText } from '@contextdoc/core';
+import { CommandError, encodeId, type FileHistory, type VersionInGit } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
 import { nonEmpty, shownPath } from './locate-store.js';
 import { ownTerminal } from './terminal.js';
@@ -132,57 +131,38 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
     },
     history(store) {
       // The files of a store are in few folders, and what is asked of the repository is the same for all of them.
-      const repositories = new Map<string, Promise<Repository | undefined>>();
-      const inRepository = async <T>(file: string, ask: (its: Repository, name: string) => Promise<T>): Promise<T | undefined> => {
-        const path = join(store, file);
-        const folder = dirname(path);
-        try {
-          const its = repositories.get(folder) ?? repositoryOf(folder, cwd, env);
-          repositories.set(folder, its);
-          const repository = await its;
-          return repository === undefined ? undefined : await ask(repository, basename(path));
-        } catch (error) {
-          if (error instanceof CommandError) throw error;
-          // Of an object that is missing, git status says nothing.
-          throw gitProblem('the history of the store', error, cwd, '', 'git fsck');
-        }
-      };
+      const repositories = new Map<string, Promise<HistoryIn | undefined>>();
       return {
-        of: (file) => inRepository(file, historyOf),
-        elsewhere: async (file) => (await inRepository(file, async (repository, name) => (await repository.records())(name))) ?? [],
+        async of(file) {
+          const path = join(store, file);
+          const folder = dirname(path);
+          try {
+            const its = repositories.get(folder) ?? repositoryOf(folder, cwd, env);
+            repositories.set(folder, its);
+            return await (await its)?.(basename(path));
+          } catch (error) {
+            if (error instanceof CommandError) throw error;
+            // Of an object that is missing, git status says nothing.
+            throw gitProblem('the history of the store', error, cwd, '', 'git fsck');
+          }
+        },
       };
     },
   };
 }
 
-/** That a commit left a file so. */
-interface Change {
-  commit: string;
-  blob: string;
-  path: string;
-}
-
-/** The repository that holds a folder. */
-interface Repository {
-  git: (args: string[], input?: string | Buffer) => Promise<Buffer>;
-  /** What the commits that are asked for left, from the newest, by what comes after what and never by the dates: a clock can be wrong. */
-  changes: (which: string[], where: string[]) => Promise<Change[]>;
-  whole: boolean;
-  /** Asked only when it is not whole. */
-  noRemote: boolean;
-  hasCommits: boolean;
-  /** What History.elsewhere says of a file of the folder. */
-  records: () => Promise<(name: string) => string[]>;
-}
+/** What the repository that holds a folder has of a file of it, given by its name. */
+type HistoryIn = (name: string) => Promise<FileHistory>;
 
 /** What git gives with -z. */
 const partsOf = (output: Buffer): string[] => output.toString('utf8').split('\0').filter((part) => part !== '');
 
 /** Undefined when there is none. Rejects when there is one that git cannot use: that is not the same. */
-async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['env']): Promise<Repository | undefined> {
+async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['env']): Promise<HistoryIn | undefined> {
   const its = await repositoryEnv(folder, cwd, env);
   if (its === undefined) return undefined;
   const options = { cwd: folder, env: { ...its.env, LC_ALL: 'C' }, encoding: 'buffer', maxBuffer: 2 ** 28 } as const;
+  // None of the commands that are run writes the index, not even to bring it up to date, as git status does.
   const git = async (args: string[], input: string | Buffer = ''): Promise<Buffer> => {
     // A setting of the person can have every path read as it is written.
     const running = run('git', ['--no-literal-pathspecs', ...args], options);
@@ -203,62 +183,27 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
     throw new CommandError(`cannot read the history of the store: git does not use ${shownPath(await realOf(cwd), its.dotGit)}, and says "${firstLineOf(stderr, cwd)}". Correct that first`);
   }
   const noRemote = isPart === 'true' && (await lines(['remote'])).length === 0;
-  const hasCommits = await lines(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).then(() => true, (error: unknown) => {
-    // It ends so, and in silence, when the branch has no commits yet.
-    if (exitOf(error).code === 1) return false;
-    throw error;
-  });
 
-  async function changes(which: string[], where: string[]): Promise<Change[]> {
+  /** What each commit left in the folder, and in any file that can hold a record, also in the commits that nothing but the reflog has. */
+  async function findInCommits(): Promise<VersionInGit[]> {
+    const where = ['.', ':(top,glob)**/*chg-*'];
     // The full history also has what a merge left out, and the changes that a merge itself made.
-    const commits = await git(['rev-list', '--full-history', '--topo-order', ...which, '--', ...where]);
+    const commits = await git(['rev-list', '--all', '--reflog', '--full-history', '--', ...where]);
     // For each commit, its id, and then ":<mode> <mode> <blob> <blob> <what>" and the path of each file, once for each parent.
     const raw = commits.length === 0 ? [] : partsOf(await git(['diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '-z', '--', ...where], commits));
-    const all: Change[] = [];
-    let commit = '';
-    for (let at = 0; at < raw.length; at += 1) {
-      const blob = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(raw[at] ?? '')?.[1];
-      if (blob === undefined) commit = raw[at] ?? '';
+    return raw.flatMap((part, at) => {
+      const id = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(part)?.[1];
       // All zeros where the commit took it out.
-      else if ((at += 1) && !/^0+$/.test(blob)) all.push({ commit, blob, path: raw[at] ?? '' });
-    }
-    return all;
+      return id === undefined || /^0+$/.test(id) ? [] : [{ id, path: raw[at + 1] ?? '' }];
+    });
   }
 
-  let records: ReturnType<Repository['records']> | undefined;
-  async function findRecords(): ReturnType<Repository['records']> {
-    const prefix = (await git(['rev-parse', '--show-prefix'])).toString('utf8').replace(/\n$/, '');
-    const where = ['.', ':(top,glob)**/*chg-*'];
-    const ofHead = hasCommits ? await changes(['HEAD'], where) : [];
-    // Not the two sides of a merge that is not finished: those are not read.
-    const added = partsOf(await git(['ls-files', '--stage', '-z', '--', ...where])).map((entry) => /^\d+ ([0-9a-f]+) 0\t/.exec(entry)?.[1]);
-    const known = new Set([...ofHead.map(({ blob }) => blob), ...added]);
-    const others = (await changes(['--all', '--reflog', ...(hasCommits ? ['--not', 'HEAD'] : [])], where)).filter(({ blob }) => !known.has(blob));
-    return (name) => [...new Set([...ofHead.filter(({ path }) => path !== prefix + name), ...others].map(({ path }) => path))];
-  }
-  return { git, changes, whole: isPart !== 'true', noRemote, hasCommits, records: () => (records ??= findRecords()) };
-}
-
-/** Reads only: none of these commands writes the index, not even to bring it up to date, as git status does. */
-async function historyOf({ git, changes, whole, noRemote, hasCommits }: Repository, name: string): Promise<FileHistory> {
-  // A name is never read as a pattern.
-  const ofFile = [`:(literal)${name}`];
-  const [all, added] = await Promise.all([
-    hasCommits ? changes(['HEAD'], ofFile) : [],
-    // "<mode> <blob> <stage>", then a tab and the name. While a merge is not finished there are several, none with stage 0.
-    git(['ls-files', '--stage', '-z', '--', ...ofFile]),
-  ]);
-  const texts = new Map<string, VersionText>();
-  const textOf = async (blob: string): Promise<VersionText> => {
-    const bytes = texts.has(blob) ? undefined : await git(['cat-file', 'blob', blob]);
-    if (bytes !== undefined) texts.set(blob, isUtf8(bytes) ? { text: bytes.toString('utf8') } : {});
-    return texts.get(blob) ?? {};
+  let inCommits: Promise<VersionInGit[]> | undefined;
+  return async (name) => {
+    // "<mode> <blob> <stage>", then a tab and the name, which is never read as a pattern. While a merge is not finished none has stage 0.
+    const added = /^\d+ ([0-9a-f]+) 0\t/.exec((await git(['ls-files', '--stage', '-z', '--', `:(literal)${name}`])).toString())?.[1];
+    return { whole: isPart !== 'true', ...(noRemote && { noRemote }), inCommits: await (inCommits ??= findInCommits()), ...(added !== undefined && { added }) };
   };
-  // The first is the one of the current commit: a merge that left out a newer one is itself in the history, before both.
-  const versions: ({ commit: string } & VersionText)[] = [];
-  for (const { commit, blob } of all) versions.push({ commit, ...(await textOf(blob)) });
-  const blob = /^\d+ ([0-9a-f]+) 0\t/.exec(added.toString())?.[1];
-  return { whole, ...(noRemote && { noRemote }), versions, ...(added.length > 0 && { added: blob === undefined ? {} : await textOf(blob) }) };
 }
 
 // What says which repository git works in. With git rev-parse --local-env-vars it gives these and those of its settings.

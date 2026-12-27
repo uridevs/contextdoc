@@ -25,7 +25,7 @@ export interface People {
 }
 
 /** What a record says of the list, with the file that it is in. */
-export interface OfPeople {
+interface OfPeople {
   file: string;
   after: readonly string[];
   list: readonly string[];
@@ -34,10 +34,10 @@ export interface OfPeople {
 }
 
 /** By change. One has several only when it is in several files with wrong names, and nobody knows which one is good. */
-export type ByChange = ReadonlyMap<string, readonly OfPeople[]>;
+type ByChange = ReadonlyMap<string, readonly OfPeople[]>;
 
 /** The records of the list. */
-export function peopleByChange(records: readonly KeptRecord[]): ByChange {
+function peopleByChange(records: readonly KeptRecord[]): ByChange {
   const byChange = new Map<string, OfPeople[]>();
   for (const one of records) {
     const its = whatItSaysOfPeople(one);
@@ -107,7 +107,7 @@ export function together(names: readonly string[], word: 'and' | 'or' = 'and'): 
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1) ?? ''}`;
 }
 
-export function inAllOf([first, ...others]: readonly Pick<OfPeople, 'list'>[]): string[] {
+function inAllOf([first, ...others]: readonly Pick<OfPeople, 'list'>[]): string[] {
   return (first?.list ?? []).filter((name) => others.every(({ list }) => list.includes(name)));
 }
 
@@ -162,7 +162,7 @@ function whyWrong({ file, after, list, add, remove }: OfPeople, byChange: ByChan
 }
 
 /** Who is on a list and should not be, and who should be and is not, by what its change did to the records before it. */
-export function notWhatItLeft({ list, add, remove }: Pick<OfPeople, 'list' | 'add' | 'remove'>, before: readonly Pick<OfPeople, 'list'>[]): { tooMany: string[]; lacks: string[] } {
+function notWhatItLeft({ list, add, remove }: Pick<OfPeople, 'list' | 'add' | 'remove'>, before: readonly Pick<OfPeople, 'list'>[]): { tooMany: string[]; lacks: string[] } {
   const left = new Set([...inAllOf(before), ...add].filter((name) => !remove.includes(name)));
   return { tooMany: list.filter((name) => !left.has(name)), lacks: sortIds(left).filter((name) => !list.includes(name)) };
 }
@@ -191,7 +191,7 @@ function whyInRings(byChange: ByChange): LintProblem[] {
 }
 
 /** Whether a change comes after itself, by one step or by several, if it comes after those. */
-export function comesAfterItself(change: string, after: readonly string[], byChange: ByChange): boolean {
+function comesAfterItself(change: string, after: readonly string[], byChange: ByChange): boolean {
   const seen = new Set<string>();
   const toSee = [...after];
   for (let one = toSee.pop(); one !== undefined; one = toSee.pop()) {
