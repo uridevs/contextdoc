@@ -58,14 +58,17 @@ function linesOf(way: WayOut, folder: string): Line[] {
       return [say(what), { command: `${git} ${command}` }];
     }
     case 'take-out': {
+      const first = way.isOnlyCopy ? 'there is no other copy of it, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, ' : '';
+      const from = way.added ? ' and of what was added with git add' : '';
       const look = way.inCommits ? '. Before, look at what the commits have of it' : '';
-      const what = `git never had it good, so take it out of the store${way.added ? ' and of what was added with git add' : ''}`;
-      if (at === undefined) return [say(`${what}${where}${look}`)];
-      return [
-        say(`${what}${look}`),
-        ...(way.inCommits ? [{ command: `${at.git} log ${everyCommit} -- ${at.spec}` }] : []),
-        { command: way.added ? `${at.git} rm -f -- ${at.spec}` : `rm -- ${at.path}` },
-      ];
+      const log = at !== undefined && way.inCommits ? [{ command: `${at.git} log ${everyCommit} -- ${at.spec}` }] : [];
+      const isPlaced = at === undefined ? where : '';
+      // Any other record is what somebody wrote, and nothing can make it again. So no command is given that deletes it.
+      if (way.holds === 'other') {
+        return [say(`${first}git never had it good: correct what is wrong in it, and take it out of the store${from} only if it never was a change record${isPlaced}${look}`), ...log];
+      }
+      const what = `${first}git never had it good, so take it out of the store${from}${isPlaced}${look}`;
+      return at === undefined ? [say(what)] : [say(what), ...log, { command: way.added ? `${at.git} rm -f -- ${at.spec}` : `rm -- ${at.path}` }];
     }
   }
 }
@@ -82,7 +85,8 @@ function placeOf(file: string, folder: string): { git: string; spec: string; pat
 
 function gitAt(file: string, folder: string): string | undefined {
   const its = posix.join(folder, posix.dirname(file));
-  return /[\p{Quotation_Mark}`]/u.test(its) || visible(its) !== its ? undefined : `git -C ${quoted(its)}`;
+  // Between single quotes, a shell can still read a backslash as something else.
+  return /[\p{Quotation_Mark}`\\]/u.test(its) || visible(its) !== its ? undefined : `git -C ${quoted(its)}`;
 }
 
 function quoted(path: string): string {

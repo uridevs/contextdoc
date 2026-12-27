@@ -55,6 +55,8 @@ async function made(one: PeopleRecordCase): Promise<string> {
 }
 
 const fromCommit = (id: string, commit = 'c1'): WayOut => ({ file: fileOf(id), do: 'restore', from: 'commit', commit });
+type TakeOut = Extract<WayOut, { do: 'take-out' }>;
+const takeOut = (id: string, how: Partial<TakeOut> = {}): WayOut => ({ file: fileOf(id), do: 'take-out', added: false, inCommits: false, holds: 'nothing', isOnlyCopy: false, ...how });
 const first = { id: 'a1', list: [ada] };
 const second = { id: 'a2', after: ['a1'], list: [ada, pedro], add: [pedro] };
 const third = { id: 'a3', after: ['a2'], list: [ada, marta, pedro], add: [marta] };
@@ -124,7 +126,7 @@ describe('the way out of a file that stops the commands', () => {
     await now('a2', wrong);
     git.set(fileOf('a2'), committed(wrong));
     await made(third);
-    expect(await ways()).toEqual([{ file: fileOf('a2'), do: 'take-out', added: false, inCommits: true }]);
+    expect(await ways()).toEqual([takeOut('a2', { inCommits: true, holds: 'list' })]);
   });
 
   it('is of the one that closed the ring, and not of the others in it', async () => {
@@ -138,7 +140,7 @@ describe('the way out of a file that stops the commands', () => {
     const itself = textOf({ id: 'a1', after: ['a1'], list: [ada] });
     await now('a1', itself);
     git.set(fileOf('a1'), { ...none, added: { text: itself } });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: true, inCommits: false }]);
+    expect(await ways()).toEqual([takeOut('a1', { added: true, holds: 'list', isOnlyCopy: true })]);
   });
 
   it('is what was added when no commit has a good one', async () => {
@@ -201,7 +203,7 @@ describe('the way out of a file that stops the commands', () => {
 
   it('is to take it out when the store is in no repository', async () => {
     await now('a1', '');
-    expect(await waysOut({ store, history: { of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) } })).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
+    expect(await waysOut({ store, history: { of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) } })).toEqual([takeOut('a1')]);
   });
 
   it('ends in a history with many branches that were joined', async () => {
@@ -263,7 +265,7 @@ describe('the way out of a file that stops the commands', () => {
 
   describe('when one was never good in a commit, and was then changed by hand to be good alone', () => {
     const alone = textOf({ id: 'a1', list: [bob] });
-    const taken = [{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: true }];
+    const taken = [takeOut('a1', { inCommits: true, holds: 'list', isOnlyCopy: true })];
     beforeEach(async () => {
       git.set(fileOf('a1'), committed('nothing'));
       await now('a1', alone);
@@ -330,7 +332,7 @@ describe('the way out of a file that stops the commands', () => {
     await now('a2', '');
     git.set(fileOf('a3'), committed('nothing'));
     await now('a3', textOf({ ...third, list: [bob], add: [bob] }));
-    expect(await ways()).toEqual([fromCommit('a2'), { file: fileOf('a3'), do: 'take-out', added: false, inCommits: true }]);
+    expect(await ways()).toEqual([fromCommit('a2'), takeOut('a3', { inCommits: true, holds: 'list', isOnlyCopy: true })]);
   });
 
   it('is of the one that comes after a record of another kind, also when one of those before it is not there', async () => {
@@ -354,7 +356,7 @@ describe('the way out of a file that stops the commands', () => {
 
   it('is to take out the one that comes after itself in every commit', async () => {
     await made({ id: 'a1', after: ['a1'], list: [ada] });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: true }]);
+    expect(await ways()).toEqual([takeOut('a1', { inCommits: true, holds: 'list' })]);
   });
 
   describe('changes the fewest', () => {
@@ -430,7 +432,7 @@ describe('the way out of a file that stops the commands', () => {
     await now('a1', textOf({ ...first, after: ['a3'] }));
     for (const one of [second, third]) await made(one);
     await now('a2', textOf({ ...second, after: ['a1', 'a3'] }));
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: true }, fromCommit('a2')]);
+    expect(await ways()).toEqual([takeOut('a1', { inCommits: true, holds: 'list', isOnlyCopy: true }), fromCommit('a2')]);
   });
 
   it('is to look at the commits of one that is as git has it, when the one before it was changed after it was given another name', async () => {
@@ -458,7 +460,7 @@ describe('the way out of a file that stops the commands', () => {
     git.set(fileOf('a2'), committed(wrong));
     await made(third);
     await now('a3', textOf({ ...third, list: [ada, bob, marta, pedro] }));
-    expect(await ways()).toEqual([{ file: fileOf('a2'), do: 'take-out', added: false, inCommits: true }, fromCommit('a3')]);
+    expect(await ways()).toEqual([takeOut('a2', { inCommits: true, holds: 'list' }), fromCommit('a3')]);
   });
 
   it('is what is wrong with git, when it cannot say what else it has', async () => {
@@ -482,7 +484,7 @@ describe('the way out of a file that stops the commands', () => {
     elsewhere = [other];
     expect(await ways()).toEqual([{ file: `changes/${name}`, do: 'look', change: 'chg-000000a1', inCommits: true }]);
     elsewhere = [other.replace('000000a1', '000000a9')];
-    expect(await ways()).toEqual([{ file: `changes/${name}`, do: 'take-out', added: false, inCommits: false }]);
+    expect(await ways()).toEqual([{ ...takeOut('a1'), file: `changes/${name}` }]);
   });
 
   it('is to look at the commits when the name says no change and git has a record that is no longer here', async () => {
@@ -492,7 +494,7 @@ describe('the way out of a file that stops the commands', () => {
     elsewhere = [`.contextdoc/${fileOf('a1')}`, `.contextdoc/${fileOf('a2')}`];
     expect(await ways()).toEqual([{ file: 'changes/copy.yaml', do: 'look', inCommits: true }]);
     elsewhere = [`.contextdoc/${fileOf('a1')}`];
-    expect(await ways()).toEqual([{ file: 'changes/copy.yaml', do: 'take-out', added: false, inCommits: false }]);
+    expect(await ways()).toEqual([{ ...takeOut('a1'), file: 'changes/copy.yaml' }]);
   });
 
   it('is the version that agrees with the one after it, and not only with the one before', async () => {
@@ -513,5 +515,34 @@ describe('the way out of a file that stops the commands', () => {
     git.set(fileOf('a1'), committed(link, textOf(first)));
     await now('a1', '');
     expect(await ways()).toEqual([fromCommit('a1', 'c2')]);
+  });
+
+  describe('says what would be lost with one that is to be taken out', () => {
+    const other = textOf(first).replace(/delta:[^]*status/, 'delta:\n  - op: link\n    claim: clm-00000001\nstatus').replace('contextdoc: 1', 'contextdoc: one');
+    const list = textOf(first).replace('contextdoc: 1', 'contextdoc: one');
+
+    it.each<[string, string, FileHistory, Partial<TakeOut>]>([
+      ['a record that is in no commit', other, none, { holds: 'other', isOnlyCopy: true }],
+      ['one that was added and nothing else', other, { ...none, added: { text: other } }, { holds: 'other', isOnlyCopy: true, added: true }],
+      ['one that a commit has as it is', other, committed(other), { holds: 'other', inCommits: true }],
+      ['one that a commit has in another way', other, committed('nothing'), { holds: 'other', isOnlyCopy: true, inCommits: true }],
+      ['one of the list', list, none, { holds: 'list', isOnlyCopy: true }],
+      ['one that nobody can tell what it is', 'nothing', none, { holds: 'other', isOnlyCopy: true }],
+      ['one that is empty', ' \n', none, {}],
+      ['an empty one, when what was added is not', '', { ...none, added: { text: other } }, { holds: 'other', isOnlyCopy: true, added: true }],
+      ['an empty one, when what was added is of the list', '', { ...none, added: { text: list } }, { holds: 'list', isOnlyCopy: true, added: true }],
+      ['an empty one, when what was added is not text', '', { ...none, added: {} }, { holds: 'other', isOnlyCopy: true, added: true }],
+      ['one of the list, when what was added is not', list, { ...none, added: { text: other } }, { holds: 'other', isOnlyCopy: true, added: true }],
+    ])('%s', async (_what, text, its, how) => {
+      await now('a1', text);
+      git.set(fileOf('a1'), its);
+      expect(await ways()).toEqual([takeOut('a1', how)]);
+    });
+
+    it('one that is not text', async () => {
+      await now('a1', '');
+      instead.set(`${keyOf('a1')}.yaml`, { name: `${keyOf('a1')}.yaml`, ok: false, problem: 'is not text in UTF-8' });
+      expect(await ways()).toEqual([takeOut('a1', { holds: 'other', isOnlyCopy: true })]);
+    });
   });
 });

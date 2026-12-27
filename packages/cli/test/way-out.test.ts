@@ -185,17 +185,17 @@ describe('the way out in git', () => {
   });
 
   it.each<[string, () => void, object]>([
-    ['not added', () => undefined, { added: false, inCommits: false }],
-    ['added', () => { git('add', '--all'); }, { added: true, inCommits: false }],
-    ['in a commit', () => { commit(); }, { added: true, inCommits: true }],
-    ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `.contextdoc/${fileOf('a2')}`); }, { added: false, inCommits: true }],
+    ['not added', () => undefined, { added: false, inCommits: false, isOnlyCopy: true }],
+    ['added', () => { git('add', '--all'); }, { added: true, inCommits: false, isOnlyCopy: true }],
+    ['in a commit', () => { commit(); }, { added: true, inCommits: true, isOnlyCopy: false }],
+    ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `.contextdoc/${fileOf('a2')}`); }, { added: false, inCommits: true, isOnlyCopy: false }],
   ])('is to take it out, when git never had it good: %s', async (_what, then, how) => {
     await made(first);
     commit();
     await write('a2', 'nothing');
     then();
     const given = await ways();
-    expect(given).toEqual([{ file: fileOf('a2'), do: 'take-out', ...how }]);
+    expect(given).toEqual([{ file: fileOf('a2'), do: 'take-out', holds: 'other', ...how }]);
     await works(given);
   });
 
@@ -450,7 +450,7 @@ describe('when git cannot say', () => {
   it('is to take it out in a folder with no repository, where there is nothing to put back', async () => {
     await write('a1', '');
     await rm(join(root, '.git'), { recursive: true });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false, holds: 'nothing', isOnlyCopy: false }]);
   });
 
   it('is to mend git when there is no git, or when the repository is broken, and never to take it out', async () => {
@@ -525,7 +525,7 @@ describe('git is asked in the repository of the store', () => {
     expect(await waysAt(root, folder, { GIT_DIR: apart, GIT_WORK_TREE: root })).toEqual([restore('a1', good)]);
     const other = join(folder, 'other');
     await mkdir(other);
-    expect(await waysAt(root, other, { GIT_DIR: apart })).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
+    expect(await waysAt(root, other, { GIT_DIR: apart })).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false, holds: 'nothing', isOnlyCopy: false }]);
   });
 
   it('and with the index that a hook is given, when it is of the same repository', async () => {

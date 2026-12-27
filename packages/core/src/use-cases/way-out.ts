@@ -1,7 +1,7 @@
 import type { ChangeRecord } from '../model/schemas.js';
 import { parseDocument } from '../model/serialize.js';
 import type { FileHistory, History } from '../ports/history.js';
-import { sortIds, type Store } from '../ports/store.js';
+import { sortIds, storeLayout, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
 import { isOfNewerVersion, readRecorded } from './lint.js';
 import { comesAfterItself, inAllOf, notWhatItLeft, peopleByChange, peopleOf, whatItSaysOfPeople, type OfPeople } from './people.js';
@@ -27,8 +27,12 @@ export type WayOut = { file: string } & (
    * the one to look for. Not in commits when only what was added with git add has it.
    */
   | { do: 'look'; change?: string; inCommits: boolean }
-  /** Git never had it good. If it is added it has to leave there too, and what commits have of it can be looked at. */
-  | { do: 'take-out'; added: boolean; inCommits: boolean }
+  /**
+   * Git never had it good. If it is added it has to leave there too, and what commits have of it can be looked at. It says what would be
+   * lost, in the file or in what was added: a record of the list can be made again, and any other one cannot. With the only copy, no
+   * commit has it as it is.
+   */
+  | { do: 'take-out'; added: boolean; inCommits: boolean; holds: 'nothing' | 'list' | 'other'; isOnlyCopy: boolean }
 );
 
 type Source = { from: 'now' } | { from: 'commit'; commit: string } | { from: 'added' };
@@ -43,7 +47,11 @@ interface InGit {
   oldest?: Version;
   hasNewer: boolean;
   added: boolean;
+  /** What was added, when it is text. */
+  addedText?: string;
   inCommits: boolean;
+  /** The text of each version that a commit has, also of those that cannot be read. */
+  inSomeCommit: ReadonlySet<string | undefined>;
 }
 type Verdict = 'can be good' | 'nobody can tell' | 'never good';
 
@@ -333,15 +341,30 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
     const elsewhere = await isElsewhere(file);
     if (typeof elsewhere === 'object') return { do: 'mend-git', why: elsewhere.why };
     if (elsewhere) canBeGood.add('commit');
-    if (canBeGood.size === 0) return { do: 'take-out', added, inCommits };
+    if (canBeGood.size === 0) return { do: 'take-out', added, inCommits, ...(await whatIsLost(file)) };
     const change = changeOf(file);
     return { do: 'look', ...(change !== undefined && { change }), inCommits: canBeGood.has('commit') };
   }
+
+  async function whatIsLost(file: string): Promise<Pick<Extract<WayOut, { do: 'take-out' }>, 'holds' | 'isOnlyCopy'>> {
+    const { added, addedText, inSomeCommit } = await gitOf(file);
+    const here = (await store.files('change')).find(({ name }) => `${storeLayout.change.folder}/${name}` === file);
+    // One that is not text can be anything.
+    const all = [...(here === undefined ? [] : [here.ok ? here.text : undefined]), ...(added ? [addedText] : [])].filter((text) => text?.trim() !== '');
+    const holds = all.length === 0 ? 'nothing' : all.every((text) => text !== undefined && isOfTheList(text)) ? 'list' : 'other';
+    return { holds, isOnlyCopy: all.some((text) => !inSomeCommit.has(text)) };
+  }
+}
+
+/** What a record that cannot be read is of: it is of the list when all that it can be seen to do is that. */
+function isOfTheList(text: string): boolean {
+  const operations = [...text.matchAll(/^[\s-]*op:\s*["']?([\w-]*)/gm)];
+  return operations.length > 0 && operations.every(([, name]) => name === 'people');
 }
 
 type DistributedOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-const nothing: InGit = { whole: true, versions: [], hasNewer: false, added: false, inCommits: false };
+const nothing: InGit = { whole: true, versions: [], hasNewer: false, added: false, inCommits: false, inSomeCommit: new Set() };
 
 /**
  * One version of each record before this one with which its list is what its change left, or undefined when there is none: the first ones
@@ -405,7 +428,9 @@ async function whatGitHas(history: History, file: string): Promise<InGit> {
     ...(oldest !== undefined && { oldest }),
     hasNewer: texts.some((text) => text !== undefined && isOfNewerVersion(text)),
     added: added !== undefined,
+    ...(added?.text !== undefined && { addedText: added.text }),
     inCommits: versions.length > 0,
+    inSomeCommit: new Set(versions.map(({ text }) => text)),
   };
 }
 

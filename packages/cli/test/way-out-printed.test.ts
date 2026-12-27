@@ -92,6 +92,8 @@ async function doWhatItSays(cwd: string, store = storeIn()): Promise<string[]> {
 const path = (at = root): string => join(storeIn(at), file);
 const other = (): string => join(storeIn(), 'changes', '2026-12-17-chg-000000b1.yaml');
 const link = good.text.replace(/delta:[^]*status/, 'delta: []\nstatus').replace('000000a1', '000000b1');
+/** One of the list whose list no change left. */
+const neverGood = good.text.replace(/ {4}add:[^]*status/, 'status');
 const spoil = (): Promise<void> => writeFile(path(), good.text.replace(`- ${ada}\n`, `- ${pedro}\n`));
 
 const runsBash = process.platform !== 'win32';
@@ -200,7 +202,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
       ['in a commit, and no longer added', () => { commit(); git('rm', '--quiet', '--cached', `${inRoot}/${file}`); }, [/^ {4}git -C .* log --all --reflog -- /, /^ {4}rm -- /]],
     ] as [string, () => void, RegExp[]][]).flatMap(([state, then, expected]) => places.map(([place, from]) => [state, place, then, from, expected] as const)),
   )('the one that git never had good is taken out: %s, from %s', async (_state, _place, then, from, expected) => {
-    await writeFile(path(), 'nothing');
+    await writeFile(path(), neverGood);
     await writeFile(other(), link);
     then();
     const done = await doWhatItSays(from());
@@ -209,6 +211,33 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(await readdir(dirname(path()))).toEqual(['2026-12-17-chg-000000b1.yaml']);
     expect(git('ls-files')).not.toContain(file);
     expect((await run(['lint'])).code).toBe(0);
+  });
+
+  const onlyCopy = 'there is no other copy of it, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, ';
+  const correct = 'git never had it good: correct what is wrong in it, and take it out of the store';
+
+  it.each<[string, () => void, string, RegExp[]]>([
+    ['not added', () => undefined, `${onlyCopy}${correct} only if it never was a change record`, []],
+    ['added', () => { git('add', '--all'); }, `${onlyCopy}${correct} and of what was added with git add only if it never was a change record`, []],
+    ['in a commit', () => { commit(); }, `${correct} and of what was added with git add only if it never was a change record. Before, look at what the commits have of it`, [/ log --all --reflog -- /]],
+  ])('nothing deletes a record that is not of the list, and one character mends it: %s', async (_state, then, said, expected) => {
+    await writeFile(other(), link.replace('contextdoc: 1', 'contextdoc: a'));
+    then();
+    const { stdout } = await run(['lint']);
+    expect(stdout).toContain(`\n  changes/2026-12-17-chg-000000b1.yaml: ${said}\n`);
+    const commands = commandsIn(stdout);
+    expect(commands).toHaveLength(expected.length);
+    expected.forEach((one, index) => { expect(commands[index]).toMatch(one); });
+    await writeFile(other(), link);
+    expect((await run(['lint'])).code).toBe(0);
+  });
+
+  it('what is said before one of the list is deleted is that there is no other copy of it, and nothing of one that is empty', async () => {
+    const said = 'git never had it good, so take it out of the store';
+    await writeFile(path(), neverGood);
+    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: ${onlyCopy}${said}\n    rm -- `);
+    await writeFile(path(), '');
+    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: ${said}\n    rm -- `);
   });
 
   it.each(places)('the commits that can have it good are shown, and nothing is changed, when the store was moved: from %s', async (_, from) => {
@@ -363,9 +392,9 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     [`${good.name}\n    rm -- x.yaml`, `${good.name}{U+000A}    rm -- x.yaml`],
   ])('is in no command, and is shown marked with what to do in words: %j', async (name, marked) => {
     const strange = join(storeIn(), 'changes', name);
-    await writeFile(strange, 'nothing');
-    const neverGood = (await run(['lint'])).stdout;
-    expect(neverGood).toContain(`\n  changes/${marked}: git never had it good, so take it out of the store, in ${inRoot}\n`);
+    await writeFile(strange, '');
+    const never = (await run(['lint'])).stdout;
+    expect(never).toContain(`\n  changes/${marked}: git never had it good, so take it out of the store, in ${inRoot}\n`);
     git('add', '--all');
     expect((await run(['lint'])).stdout).toContain(`\n  changes/${marked}: git never had it good, so take it out of the store and of what was added with git add, in ${inRoot}\n`);
     await writeFile(strange, link);
@@ -373,7 +402,7 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     await writeFile(strange, 'nothing');
     const hadIt = (await run(['lint'])).stdout;
     expect(hadIt).toContain(`\n  changes/${marked}: put it back from git as commit ${its} has it, which is good, in ${inRoot}\n`);
-    for (const printed of [neverGood, hadIt]) {
+    for (const printed of [never, hadIt]) {
       expect(commandsIn(printed)).toEqual([]);
       expect(printed).not.toMatch(/git -C|:\(literal\)/);
     }
@@ -386,6 +415,8 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     ['a `b`', 'a `b`'],
     ['a \u2019b', 'a \u2019b'],
     ['a\u200Bb', 'a{U+200B}b'],
+    ['a\\b', 'a\\b'],
+    ['a\\\\b', 'a\\\\b'],
   ])('is in no command either when it is of a folder: %j', async (name, marked) => {
     const store = join(root, name, '.contextdoc');
     await mkdir(join(store, 'changes'), { recursive: true });
