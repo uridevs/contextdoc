@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  CommandError,
   addCapability,
   addClaim,
   askToConfirm,
@@ -372,6 +373,111 @@ describe('a tie that is not in the claim is not named', () => {
     await takeOut(notice);
     spoiled.add(nameOf(other));
     expect((await problems()).join()).toContain(`is not tied to ${notice}`);
+  });
+});
+
+describe('link, on a tie that is not there', () => {
+  const start = `${rule} was not linked`;
+  async function refused(linking: () => Promise<unknown>): Promise<readonly string[]> {
+    const before = [await store.list('change'), await store.read('capability', pricing)];
+    const error: unknown = await linking().then(() => undefined, (reason: unknown) => reason);
+    if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
+    expect([await store.list('change'), await store.read('capability', pricing)]).toEqual(before);
+    expect(error.message).toBe(start);
+    return error.problems;
+  }
+  const hides = (target: string, file: string): string =>
+    `${target}: ${file} has that tie of the claim with another value than the one of now, so a new link could hide a change: put it back in the claim as it is there`;
+
+  it('is refused when its code has changed, with nothing saved, also with others that are good', async () => {
+    const file = await link([price, notice]);
+    code.set(notice, 'once');
+    await takeOut(notice);
+    expect(await refused(() => link([whole, notice]))).toEqual([hides(notice, file)]);
+    await isNamed(isNot(notice, file));
+  });
+
+  it('is refused when the test has changed', async () => {
+    const file = await linkTest(bulkTest);
+    code.set(bulkTest, '1');
+    await takeOut(bulkTest);
+    expect(await refused(() => linkTest(bulkTest))).toEqual([hides(bulkTest, file)]);
+  });
+
+  it('puts it back when its code is as the record has it', async () => {
+    await link([price, notice]);
+    const before = await claimNow();
+    await takeOut(notice);
+    await link([notice]);
+    expect(await claimNow()).toEqual(before);
+    await nothingIsNamed();
+  });
+
+  it('puts back a test as it was accepted', async () => {
+    await link([price]);
+    await linkTest(bulkTest);
+    await confirm();
+    const before = await claimNow();
+    await takeOut(bulkTest);
+    const file = await linkTest(bulkTest);
+    expect(await claimNow()).toEqual(before);
+    await nothingIsNamed('confirmed');
+    // Only an answer accepts a test.
+    expect(await store.read('change', nameOf(file).replace('.yaml', ''))).not.toContain('acceptedIn');
+  });
+
+  it('takes the value of any record of link, and only the one of the answer when an answer has it', async () => {
+    await link([price]);
+    await leftOut(() => link([notice]));
+    deleted.add(nameOf(`changes/${(await store.list('change')).at(-1) ?? ''}.yaml`));
+    code.set(notice, 'once');
+    await leftOut(() => link([notice]));
+    deleted.clear();
+    for (const value of ['twice', 'once']) {
+      code.set(notice, value);
+      await leftOut(async () => { await link([notice]); await nothingIsNamed(); });
+    }
+    code.set(notice, 'once');
+    await link([notice]);
+    const file = await confirm();
+    await takeOut(notice);
+    code.set(notice, 'twice');
+    expect(await refused(() => link([notice]))).toEqual([hides(notice, file)]);
+  });
+
+  it('is refused when it counts another part of the code, and says how to give it', async () => {
+    const file = await link([price], { signature: true });
+    const other = await link([notice]);
+    await takeOut(price);
+    await takeOut(notice);
+    expect(await refused(() => link([price]))).toEqual([`${price}: ${file} has that tie of the claim, and what counts there is its signature: give it with --signature`]);
+    expect(await refused(() => link([notice], { signature: true }))).toEqual([`${notice}: ${other} has that tie of the claim, and what counts there is the whole piece: give it without --signature`]);
+    await link([price], { signature: true });
+    await link([notice]);
+    await nothingIsNamed();
+  });
+
+  it('is refused when an answer has the test with another strength, and says which', async () => {
+    await linkTest(bulkTest);
+    const file = await confirm();
+    await takeOut(bulkTest);
+    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one`]);
+  });
+
+  it('takes another strength for a test that only a record of link has', async () => {
+    await linkTest(bulkTest);
+    await takeOut(bulkTest);
+    await linkTest(bulkTest, 'runs-only');
+    expect((await claimNow()).tests).toMatchObject([{ target: bulkTest, strength: 'runs-only' }]);
+    await nothingIsNamed();
+  });
+
+  it('is as always on code that was let go, whatever it has now', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    code.set(notice, 'once');
+    await link([notice]);
+    await nothingIsNamed();
   });
 });
 
