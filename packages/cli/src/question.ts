@@ -1,4 +1,4 @@
-import { documentPath, storeLayout, type AnchorMode, type Claim, type ConfirmQuestion, type StartPeopleQuestion, type TestInQuestion } from '@contextdoc/core';
+import { documentPath, oneInEachLine, storeLayout, type AnchorMode, type Claim, type ConfirmQuestion, type StartPeopleQuestion, type TestInQuestion } from '@contextdoc/core';
 import { linesOfCodeFor } from './lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
@@ -51,7 +51,8 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
     codeOut(linesOfCodeFor(passages, columns));
     line('');
   });
-  line(`Who can answer: ${list.join(', ')}`);
+  line('Who can answer:');
+  oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim${whatIsAccepted(tests)}, with your name and the date.`);
   line(answersAs(name));
 }
@@ -64,12 +65,14 @@ export function printStartQuestion({ name, list, out, last, answered }: StartPeo
     if (last.length === 0) {
       line(`Somebody has already answered here, and there is no list. If the project had one, do not start another: put its change record back from git, in ${storeLayout.change.folder}/, and run this again if it is still needed.`);
     }
-    line(`Who has answered: ${answered.join(', ')}`);
+    line('Who has answered:');
+    oneInEachLine(answered).forEach(line);
     line('');
   }
   line('The whole list of who can answer for the claims, as a yes leaves it:');
-  list.forEach((one) => { line(`  ${one}`); });
-  if (out.length > 0) line(`Not on it, and they are in one of its last records: ${out.join(', ')}`);
+  oneInEachLine(list).forEach(line);
+  if (out.length > 0) line('Not on it, and they are in one of its last records:');
+  oneInEachLine(out).forEach(line);
   line('');
   line('Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.');
   line('The names are kept in the files of the store, and go into git with them.');

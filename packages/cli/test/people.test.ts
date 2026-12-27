@@ -180,7 +180,7 @@ describe('init', () => {
   it('asks nothing, and says who is on it, when the folder already has a list', async () => {
     await record({ id: 'a1', list: [ada, marta] });
     const result = await run(['init']);
-    expect(result).toEqual({ code: 0, stdout: `Created a ContextDoc store in .contextdoc\nIt already has a list of who can answer for the claims: ${ada} and ${marta}\n`, stderr: '', asked: [] });
+    expect(result).toEqual({ code: 0, stdout: `Created a ContextDoc store in .contextdoc\nIt already has a list of who can answer for the claims:\n  ${ada}\n  ${marta}\n`, stderr: '', asked: [] });
   });
 
   it('says what stops the list, and to run lint, when the folder has a record that cannot be read', async () => {
@@ -190,6 +190,16 @@ describe('init', () => {
     expect({ code, asked }).toEqual({ code: 0, asked: [] });
     expect(stdout).toContain('\n  changes/2026-12-17-chg-000000a1.yaml: is empty: ');
     expect(stdout).toContain('ctxdoc lint');
+    expect(stdout).not.toContain('Nobody is on the list');
+  });
+
+  it('shows no list as good when it is not the one that its change left', async () => {
+    const list = await record({ id: 'a1', list: [ada] });
+    await writeFile(at(`.contextdoc/${list}`), (await readFile(at(`.contextdoc/${list}`), 'utf8')).replace(`      - ${ada}\n`, `      - ${marta}\n`));
+    const { code, stdout, asked } = await run(['init']);
+    expect({ code, asked }).toEqual({ code: 0, asked: [] });
+    expect(stdout).toMatch(/^Created a ContextDoc store in \.contextdoc\nNobody can tell who can answer for the claims until this is mended\. ctxdoc lint says what to do:\n {2}changes\//);
+    expect(stdout).not.toMatch(/already has a list|Nobody is on the list/);
   });
 });
 
@@ -229,7 +239,7 @@ describe('people start', () => {
     await record({ id: 'a1', list: [marta, pedro] });
     await record({ id: 'b1', list: [ada] });
     const { asked, code } = await run(['people', 'start']);
-    expect(asked[0]).toContain(`\n  ${pedro}\nNot on it, and they are in one of its last records: ${ada}, ${marta}\n`);
+    expect(asked[0]).toContain(`\n  ${pedro}\nNot on it, and they are in one of its last records:\n  ${ada}\n  ${marta}\n`);
     expect(code).toBe(0);
     expect(await listNow()).toEqual([pedro]);
   });
@@ -244,10 +254,10 @@ describe('people start', () => {
     expect((await run(['confirm', /clm-\w{8}/.exec(added.stdout)?.[0] ?? ''])).code).toBe(0);
     await rm(at(`.contextdoc/${list}`));
     const { asked } = await run(['people', 'start'], { answer: { is: 'ended' } });
-    const [first, blank, second, third] = (asked[0] ?? '').split('\n');
+    const [first, blank, second, ...others] = (asked[0] ?? '').split('\n');
     expect([first, blank]).toEqual([forAgents, '']);
     expect(second).toBe('Somebody has already answered here, and there is no list. If the project had one, do not start another: put its change record back from git, in changes/, and run this again if it is still needed.');
-    expect(third).toBe(`Who has answered: ${pedro}`);
+    expect(others.slice(0, 3)).toEqual(['Who has answered:', `  ${pedro}`, '']);
   });
 
   it.each(otherAnswers)('saves nothing with any other answer: %s', async (_, answer, code) => {
@@ -287,7 +297,7 @@ describe('what changes while it asks', () => {
     ['init', ['init']],
   ])('is not saved, and it says to start again: %s', async (what, args) => {
     const changes: [() => Promise<unknown>, string][] = [
-      [() => record({ id: 'a1', list: [marta] }), `who can change the list: ${marta}`],
+      [() => record({ id: 'a1', list: [marta] }), `who can change the list:\n    ${marta}`],
       [() => Promise.resolve(git('config', 'user.name', marta)), 'start again'],
     ];
     for (const [change, why] of changes) {
@@ -347,7 +357,7 @@ describe('people', () => {
   it('says which name was read, and what to do, when the one in git is not on it', async () => {
     await record({ id: 'a1', list: [ada] });
     const { stdout } = await shown({ ...pipe, extra: { CONTEXTDOC_ACTOR_NAME: ada } });
-    expect(stdout).toContain(`\nYou are not on it: git config user.name is ${pedro}. If your name on the list is another one, set git config user.name to it.\n`);
+    expect(stdout).toContain(`\nYou are not on it: git config user.name is ${pedro}. If you are on it with a name that you had before in git, put that one back. If not, ask one of them to answer.\n`);
     expect((await json())['inGit']).toEqual({ name: pedro, onTheList: false });
   });
 

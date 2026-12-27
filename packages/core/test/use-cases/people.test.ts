@@ -174,7 +174,7 @@ describe('who is on the list', () => {
     const why = `and ${fileOf('a2')} are the last records of the list of who can answer, and they do not say the same: ${marta} and ${pedro} are not in all of them. Nobody can answer until one of them starts the list again with ctxdoc people start`;
     expect(await problems()).toEqual([{ file: fileOf('a1'), problem: why }]);
     expect(await refused(() => askToConfirm(context, rule))).toBe(
-      `${pedro}, the name in git config user.name, is not on the list of who can answer. Nothing was saved\nnobody is in all its last records, so nobody can answer: ${marta} or ${pedro} can start it again with ctxdoc people start`,
+      `${pedro}, the name in git config user.name, is not on the list of who can answer. Nothing was saved\nnobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:\n  ${marta}\n  ${pedro}`,
     );
   });
 
@@ -423,7 +423,7 @@ describe('confirm', () => {
     const shown = await askToConfirm(context, rule);
     expect(shown).toMatchObject({ name: pedro, list: [ada, pedro] });
     name = marta;
-    const why = `${marta}, the name in git config user.name, is not on the list of who can answer. Nothing was saved\nwho can answer: ${ada} and ${pedro}`;
+    const why = `${marta}, the name in git config user.name, is not on the list of who can answer. Nothing was saved\nwho can answer:\n  ${ada}\n  ${pedro}`;
     expect(await refused(() => askToConfirm(context, rule))).toBe(why);
     expect(await refused(() => confirmClaim(context, shown))).toBe(`Nothing was saved, because something is not as it was shown: start again\n${why}`);
   });

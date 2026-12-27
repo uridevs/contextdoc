@@ -90,6 +90,19 @@ export function whoCanChange({ list, inSome }: People): string {
   return 'nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
 }
 
+/** The same for a refusal, in lines: each name has its own, so that one with a comma is not read as two people. */
+export function linesOfWhoCanChange(people: People): string[] {
+  const { list, inSome } = people;
+  if (list.length > 0) return ['who can change the list:', ...oneInEachLine(list)];
+  if (inSome.length > 0) return ['nobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:', ...oneInEachLine(inSome)];
+  return [whoCanChange(people)];
+}
+
+/** Names as they are read in a list. */
+export function oneInEachLine(names: readonly string[]): string[] {
+  return names.map((name) => `  ${name}`);
+}
+
 export function together(names: readonly string[], word: 'and' | 'or' = 'and'): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1) ?? ''}`;
 }

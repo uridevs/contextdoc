@@ -24,6 +24,7 @@ import {
   linkClaim,
   lintStore,
   listCapabilities,
+  oneInEachLine,
   parseDocument,
   renderStoreViews,
   showCapability,
@@ -172,9 +173,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       await initStore(store, { project: basename(environment.cwd) || 'project' });
       out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
       // A folder with no contextdoc.yaml can have all the rest.
-      const { list } = await showPeople(answerContext(store));
+      const { list, toMend } = await showPeople(answerContext(store));
+      if (toMend.length > 0) {
+        out('Nobody can tell who can answer for the claims until this is mended. ctxdoc lint says what to do:');
+        toMend.forEach(({ file, problem }) => { out(`  ${file}: ${problem}`); });
+        return;
+      }
       if (list.length > 0) {
-        out(`It already has a list of who can answer for the claims: ${list.length === 1 ? list.join('') : listWith('and', list)}`);
+        out('It already has a list of who can answer for the claims:');
+        oneInEachLine(list).forEach(out);
         return;
       }
       const sayNobody = (why: string, problems: readonly string[] = []): void => {

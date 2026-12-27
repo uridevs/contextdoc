@@ -149,9 +149,9 @@ describe('starting the list with nobody on it', () => {
 
   it('is refused when somebody is on it, with who can change it', async () => {
     await save({ id: 'a1', list: [ada, marta] });
-    expect(await refused(start)).toBe(`the list of who can answer already has somebody, so it cannot be started. Nothing was saved\nwho can change the list: ${ada} and ${marta}`);
+    expect(await refused(start)).toBe(`the list of who can answer already has somebody, so it cannot be started. Nothing was saved\nwho can change the list:\n  ${ada}\n  ${marta}`);
     name = ada;
-    expect(await refused(start)).toBe(`${ada} is already on the list of who can answer, so there is nothing to start. Nothing was saved\nwho can change the list: ${ada} and ${marta}`);
+    expect(await refused(start)).toBe(`${ada} is already on the list of who can answer, so there is nothing to start. Nothing was saved\nwho can change the list:\n  ${ada}\n  ${marta}`);
   });
 
   it('is refused before anybody is asked when the store has no folder to write in', async () => {
@@ -194,7 +194,7 @@ describe('starting it again after joining branches with nobody in common', () =>
     const why = await refused(start);
     expect(why).toBe(
       `${ada} is in none of the last records of the list of who can answer, and only somebody who is can start it again. Nothing was saved\n` +
-        `nobody is in all its last records, so nobody can answer: ${marta} or ${pedro} can start it again with ctxdoc people start`,
+        `nobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:\n  ${marta}\n  ${pedro}`,
     );
     expect(why).not.toContain('git config');
 

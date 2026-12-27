@@ -132,7 +132,9 @@ describe('the question', () => {
       '    33 |   for (const line of lines) {',
       `Code (whole piece): ${pricing}#BULK_QUANTITY`,
       `Test (said to prove: asserts-real): ${tests}#takes 10 % off from five copies of the same title`,
-      'Who can answer: Marta Example, Pedro Example',
+      'Who can answer:',
+      '  Marta Example',
+      '  Pedro Example',
       'A yes confirms this claim and accepts its 4 tests, with your name and the date.',
       'You answer as Pedro Example, the name in git config user.name.',
     ].map((line) => lines.indexOf(line));
@@ -365,7 +367,7 @@ describe('who is not on the list', () => {
     expect({ ...result, stderr: joined(result.stderr) }).toEqual({
       code: 2,
       stdout: '',
-      stderr: 'ctxdoc: Marta Example, the name in git config user.name, is not on the list of who can answer. Nothing was saved\n  who can answer: Pedro Example\n',
+      stderr: 'ctxdoc: Marta Example, the name in git config user.name, is not on the list of who can answer. Nothing was saved\n  who can answer:\n    Pedro Example\n',
       asked: [],
     });
     expect(await stored()).toEqual(before);
