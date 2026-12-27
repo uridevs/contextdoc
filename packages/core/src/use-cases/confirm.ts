@@ -95,19 +95,20 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const name = whoCanAnswer(inGit, recorded);
   const [shown] = await shownClaims([claim], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');
-  assertInferred(shown);
+  assertInferred(shown, claim);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
   const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
   return { capability, claim, question: { capability: capability.id, claim, code, tests, name, list: recorded.people.list } };
 }
 
-function assertInferred(shown: ShownClaim): void {
+function assertInferred(shown: ShownClaim, stored: Claim): void {
   const { id, status } = shown;
   switch (status) {
     case 'inferred':
       return;
     case 'in-doubt':
-      throw new CommandError(`${id} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`, linesOfWhy(shown));
+      // One that is only worked out ends when what is wrong is mended.
+      throw new CommandError(`${id} is in doubt, so it cannot be confirmed${stored.status === 'in-doubt' ? ': it stays in doubt' : ''}. Nothing was saved`, linesOfWhy(shown));
     case 'not-checked':
       throw new CommandError(`${id} cannot be confirmed, because some of its code cannot be read or compared: mend that first. Nothing was saved`, linesOfWhy(shown));
     case 'confirmed':
