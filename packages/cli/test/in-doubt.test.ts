@@ -21,6 +21,8 @@ const at = (path: string): string => join(workspace, ...path.split('/'));
 beforeEach(async () => {
   workspace = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-doubt-')));
   execFileSync('git', ['init', '--quiet'], { cwd: workspace });
+  // What saves something needs one, and the computer can have none.
+  execFileSync('git', ['config', 'user.name', 'Ada Example'], { cwd: workspace });
   await mkdir(at(app), { recursive: true });
   for (const folder of ['src', 'test']) await cp(join(fixtures, 'sample-app', folder), at(`${app}/${folder}`), { recursive: true });
   await cp(join(fixtures, 'sample-store'), at('.contextdoc'), { recursive: true });
@@ -489,7 +491,7 @@ describe('changes/ that cannot be read', () => {
 });
 
 it.each(['changes', 'views'])('claim add, link and render save nothing when %s is a file, and say what to do', async (folder) => {
-  for (const args of [['config', 'user.name', 'Ada Example'], ['config', 'user.email', 'ada@example.com'], ['commit', '--quiet', '--allow-empty', '-m', 'Start']]) {
+  for (const args of [['config', 'user.email', 'ada@example.com'], ['commit', '--quiet', '--allow-empty', '-m', 'Start']]) {
     execFileSync('git', args, { cwd: workspace });
   }
   await rename(at(`.contextdoc/${folder}`), at('moved'));

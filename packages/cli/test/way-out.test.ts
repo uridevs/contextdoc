@@ -1,15 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { waysOut, type WayOut } from '@contextdoc/core';
 import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemEnvironment } from '../src/index.js';
+import { expectOwnRepository, fileUrlOf } from './own-repository.js';
 
 // What git has of a file that stops the commands (ADR-0024), with the real git, each test in a repository of its own. What is
 // printed of it is followed in way-out-printed.test.ts.
+
+// Each test runs git many times, and on Windows each time takes some 90 ms and not 3.
+vi.setConfig({ testTimeout: 30_000 });
 
 const [ada, pedro] = ['Ada Example', 'Pedro Example'];
 const keyOf = (id: string): string => `2026-12-17-chg-${id.padStart(8, '0')}`;
@@ -28,7 +32,7 @@ beforeEach(async () => {
   await mkdir(join(root, '.contextdoc', 'changes'), { recursive: true });
   await writeFile(join(root, '.contextdoc', 'contextdoc.yaml'), 'contextdoc: 1\nproject: sample-app\n');
   git('init', '--quiet', '--initial-branch=main');
-  expect(git('rev-parse', '--show-toplevel')).toBe(root);
+  expectOwnRepository(git('rev-parse', '--show-toplevel'), root);
   commit();
 });
 
@@ -254,7 +258,7 @@ describe('what git has of a file', () => {
     await write('a1', '');
     commit();
     const clone = join(folder, 'clone');
-    gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
+    gitAt(folder, 'clone', '--quiet', '--depth', '1', fileUrlOf(root), clone);
     expect(await waysAt(clone)).toEqual([{ file: fileOf('a1'), do: 'get-history', change: 'chg-000000a1' }]);
     gitAt(clone, 'fetch', '--quiet', '--unshallow');
     expect(await waysAt(clone)).toEqual([choose('a1')]);
@@ -307,7 +311,8 @@ describe('a repository that git cannot use is not a folder with none', () => {
     await spoil();
     const its = await ways();
     expect(its).toMatchObject([{ file: fileOf('a1'), do: 'mend-git' }]);
-    expect(JSON.stringify(its)).not.toContain(folder);
+    // By its name, which is the same with any bar.
+    expect(JSON.stringify(its)).not.toContain(basename(folder));
   });
 
   it('git is told not to look for it that far', async () => {

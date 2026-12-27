@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Answer, type CliEnvironment, type Terminal } from '../src/index.js';
+import { expectOwnRepository } from './own-repository.js';
 
 // The list of who can answer (ADR-0024, "The list"): init, people start and people, with the real git. The terminal is a false one here:
 // start-terminal.test.ts has a real one.
@@ -35,7 +36,7 @@ beforeEach(async () => {
   workspace = join(folder, 'project');
   await mkdir(workspace);
   git('init', '--quiet');
-  expect(git('rev-parse', '--show-toplevel')).toBe(workspace);
+  expectOwnRepository(git('rev-parse', '--show-toplevel'), workspace);
   git('config', 'user.name', pedro);
   git('config', 'user.email', 'pedro@example.com');
 });
