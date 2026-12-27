@@ -93,6 +93,7 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 | Error | What is read |
 |---|---|
 | A text, a status, a tie, a value, a strength or an acceptance that is not the one of the last answer. A tie that is not in that answer has to be, with its value, in a record of `link` or `claim add` | The claim and the record in `answeredIn` or, if nobody answered, the one of `claim add` |
+| A tie that is not there. Going back from the last answer, the first one that has it or let it go counts. If none does, it has to be there when a record of `link` or `claim add` has it, also when an answer that is not on that way let it go | The claim and the record that has the tie |
 | Who confirmed and when, if it is not in the last record that confirms, reaffirms or corrects | The claim and the records behind `answeredIn`, by `after` |
 | An answer from somebody whom no `people` record ever added, back to the last one that confirms, reaffirms or corrects | The same, and all the `people` records, also those from before the roles |
 | Another kind, audience, alternatives, sources or `replaces` (ADR-0026), or another author or date in who wrote it and when. Of the author, the type, the name and the model count, and not an e-mail that an older version stored | The claim and the record of `claim add`, if it is there |
@@ -111,7 +112,7 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 
 **`check`, `show` and `render` ask the same of each claim.** One that is not what its records say is shown as in doubt, and they say why and which command mends it (ADR-0025). So is one that lacks a record without which nobody can tell: its last answer, those behind it back to the last one that confirms, reaffirms or corrects, or `claim add` if nobody has answered. If an older one is missing, the claim is shown as it is, and only `check` and `lint` fail. A record that is there and cannot be read counts here as one that is missing, because nobody knows what it says of the claim.
 
-`reaffirm` and `correct` mend it, because they write the whole claim again, with the kind, the audience, the alternatives, the sources and the `replaces`, and who wrote it and when, of the record of `claim add`, and the question shows what they put back. `retire` does when the error is that a record retires it. Of a tie that is there twice they keep one, with the value of now: the one that covers more code or, of a test, the one that proves less.
+`reaffirm` and `correct` mend it, because they write the whole claim again, with the ties that are missing, with the kind, the audience, the alternatives, the sources and the `replaces`, and who wrote it and when, of the record of `claim add`, and the question shows what they put back. `retire` does when the error is that a record retires it. Of a tie that is there twice they keep one, with the value of now: the one that covers more code or, of a test, the one that proves less.
 
 ### What is missing, and what cannot be read
 
@@ -124,7 +125,7 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 | A record was deleted, and something names it | They name it and do not end well, until the file is back or an answer has it in `lost`. If only a retired claim or its records name it, it is a note | They go on |
 | A record was deleted, and nothing names or needs it | **Nobody sees it** (see below) | They go on |
 | The claim of a record is in no capability, and the record was not discarded | They name both, and do not end well | They go on |
-| Two branches collided, and a person kept one side whole | They end well, unless the side left out retired the claim (ADR-0026) | They go on |
+| Two branches collided, and a person kept one side whole | They end well, unless the side left out retired the claim (ADR-0026) or tied it to something that the other does not have. Then they name that tie, and the claim is in doubt | They go on |
 | ... and chose only in the lines that collide | The claim is in doubt, if the mix with what git joined by itself is not what its last answer left | They go on, and `reaffirm` mends it |
 | The last records of the list do not say the same | They do not end well, as said in "The list" | They go on, but only whoever is in all of them can answer |
 
@@ -136,7 +137,7 @@ The message names the file, and those of its `after` when the changed one may be
 
 Neither `check` nor `lint` sees:
 
-- A tie that was let go once and that somebody puts back or takes out by hand, or a change by hand in the claim and also in its records.
+- A tie that was let go once and that somebody puts back, or takes out by hand before an answer has it again when the answer that let it go is the last one or one behind it, or a change by hand in the claim and also in its records.
 - A last `people` record changed by hand in more than its `list`, or in its `after` or its `anonymize`: not always.
 - A last `people` record that is missing, because somebody deleted it or did not add it to the commit: **whoever it removed can answer again, and if it was the one that turned roles on, names are stored again.** If all are missing, anybody can start the list.
 - Another record that is missing and that nothing names or needs: a `link` whose tie a later answer has or let go, or whose claim is retired, a `hold` that no longer counts, or an answer left out in a conflict. The claim is still shown right, and its history has a hole.

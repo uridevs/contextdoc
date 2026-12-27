@@ -49,6 +49,7 @@ Only the answer of a person changes the value of what is already tied. `confirm`
 - They are also refused **when the claim is in doubt and is tied to no code, unless its last answer left it inferred or confirmed, and already with no code.** So it is with a purpose or a decision that never had any: it is in doubt only because it is not what its records say, and `reaffirm` mends that. If nobody answered, `claim add` counts as the last answer; if that record is missing, `reaffirm` is refused only when the claim has `in-doubt` stored. A claim in doubt that was tied to the wrong code is reaffirmed first and let go after.
 - **Every claim in doubt has a command that a person on the list can run, and the message names it.** It is `reaffirm` or `correct`. If its code is not there, before them come `link`, to where it is now, and `unlink`, from where it was; if it is refused for having no code, only `link`. If its code cannot be read, the file is mended or that code is let go. If a record retires it, it is `retire`, which is also there for all the others.
 - `link` adds ties and never changes one. An agent can use it, and it clears no doubt.
+- `unlink` also lets go of a tie that is missing. `link` makes a missing tie again only with a value that a record has.
 
 ### Code that nobody has looked at
 
