@@ -1,10 +1,11 @@
 import { asOneName, withoutWhatIsNotSeen, whyNotName } from '../model/person-names.js';
 import type { ChangeRecord } from '../model/schemas.js';
-import { sortIds } from '../ports/store.js';
+import { sortIds, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
-import { readRecorded } from './lint.js';
+import { readRecorded, type Recorded } from './lint.js';
 import { lastRecordsOf, writePeople, type LastRecords } from './people-record.js';
-import { linesOfWhoAnswers, oneInEachLine, type People } from './people.js';
+import { linesOfWhoAnswers, oneInEachLine, wasEverAdded, type People } from './people.js';
+import { claimsOf, whoAnswered } from './start-people.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
 
 // Adding and removing people, by somebody on the list of who can answer (ADR-0024, "The list"), in the two steps of
@@ -27,6 +28,10 @@ export interface ChangePeopleQuestion {
   now: readonly string[];
   /** The whole list as a yes leaves it. */
   list: readonly string[];
+  /** Whoever comes in, and a change of the list took out before. Whoever joins two branches may not know it. */
+  takenOutBefore: readonly string[];
+  /** Whoever comes in, was never added before and gave the last answer of a claim, which counts after a yes. */
+  answered: readonly string[];
   /** Whoever the command does not name, is in one of the last records and not in all of them, and so will not be on the list. */
   out: readonly string[];
   /** Whether the person who answers will not be able to answer any more. */
@@ -65,9 +70,12 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
   if (list.length === 0) {
     throw new CommandError('the list of who can answer cannot be left with nobody: add somebody else first, with ctxdoc people add. Nothing was saved', linesOfWhoAnswers(people));
   }
+  const comeIn = change === 'add' ? names.filter((one) => !now.includes(one)) : [];
   return {
     question: {
       ...{ change, names, name, now, list },
+      takenOutBefore: comeIn.filter((one) => people.everRemoved.has(one)),
+      answered: await answeredBefore(store, recorded, comeIn.filter((one) => !wasEverAdded(people, one))),
       out: inSome.filter((one) => !now.includes(one) && !names.includes(one)),
       youStayOut: !list.includes(name),
       last: lastRecordsOf(recorded),
@@ -75,6 +83,16 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
       nothingSeen: names.filter((one) => withoutWhatIsNotSeen(one) === ''),
     },
   };
+}
+
+/**
+ * Here the claims are read after the records, so that whoever is not on the list is told only that. An answer that is saved
+ * in between is seen when all is read again with the store taken, and then nothing is saved.
+ */
+async function answeredBefore(store: Store, recorded: Recorded, neverAdded: readonly string[]): Promise<string[]> {
+  if (neverAdded.length === 0) return [];
+  const answered = whoAnswered(await claimsOf(store), recorded);
+  return neverAdded.filter((name) => answered.includes(name));
 }
 
 /** Any other would leave a record that says nothing of what changed, and lint would then stop everybody. */

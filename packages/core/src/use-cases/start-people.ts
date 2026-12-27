@@ -71,13 +71,13 @@ function assertCanStart(name: string, people: People): void {
   }
 }
 
-async function claimsOf(store: Store): Promise<Claim[]> {
+export async function claimsOf(store: Store): Promise<Claim[]> {
   const claims: Claim[] = [];
   for (const id of await store.list('capability')) claims.push(...(await readListedCapability(store, id)).claims);
   return claims;
 }
 
 /** Never the author of a record that no claim names: that answer was saved by half, or is not the last one. */
-function whoAnswered(claims: readonly Claim[], { byClaim }: Recorded): string[] {
+export function whoAnswered(claims: readonly Claim[], { byClaim }: Recorded): string[] {
   return sortIds(new Set(claims.flatMap((claim) => lastAnswersOf(claim, byClaim.get(claim.id)).map(({ actor }) => asOneName(actor.name)))));
 }

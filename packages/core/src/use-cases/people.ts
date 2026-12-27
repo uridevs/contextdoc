@@ -16,6 +16,8 @@ export interface People {
   inSome: readonly string[];
   /** Whoever a record ever added, also if they are not on the list now. */
   everAdded: ReadonlySet<string>;
+  /** Whoever a record ever took out, also if they are on the list again. */
+  everRemoved: ReadonlySet<string>;
   /** The records whose list nobody can take as good. While there is one, no name, owner or answer is stored. */
   wrong: readonly LintProblem[];
   /** The changes that a record comes after and that no record that can be read has. They stop nobody. */
@@ -72,6 +74,7 @@ export function peopleOf(records: readonly KeptRecord[]): People {
     last,
     inSome,
     everAdded: new Set(all.flatMap(({ add }) => add)),
+    everRemoved: new Set(all.flatMap(({ remove }) => remove)),
     wrong: [...whyInRings(byChange), ...lastRecords.flatMap((one) => whyNotWhatItLeft(one, byChange, others))].filter(isFirst),
     missing: all.flatMap(({ file, after }) => after.filter((change) => !byChange.has(change) && !others.has(change)).map((change) => ({ file, change }))),
     ...(differ !== undefined && { differ }),

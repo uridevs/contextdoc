@@ -114,6 +114,95 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
   return [error.message, ...error.problems].join('\n');
 }
 
+// Findings 1 and 3 of the review of the change: what a yes does and the names alone do not say.
+describe('whoever comes in', () => {
+  const both = async (): Promise<void> => save({ id: 'a1', list: [marta, pedro] });
+  const answers = async (): Promise<Pick<ChangePeopleQuestion, 'names' | 'takenOutBefore' | 'answered'>> => {
+    const { names, takenOutBefore, answered } = await ask('add', marta, ana);
+    return { names, takenOutBefore, answered };
+  };
+  const onlyMarta = { names: [ana, marta], takenOutBefore: [marta], answered: [] };
+
+  it.each<[string, () => Promise<void>]>([
+    ['the last record of its branch', () => save({ id: 'b1', after: ['a1'], list: [pedro], add: [], remove: [marta] })],
+    [
+      'followed by another change in its branch',
+      () => save({ id: 'b1', after: ['a1'], list: [pedro], add: [], remove: [marta] }, { id: 'b2', after: ['b1'], list: ['Luis Example', pedro], add: ['Luis Example'] }),
+    ],
+  ])('is named apart when a branch took them out, and that change is %s', async (_, takesOut) => {
+    await both();
+    await takesOut();
+    await save({ id: 'c1', after: ['a1'], list: [ana, marta, pedro], add: [ana] });
+    expect(await answers()).toEqual(onlyMarta);
+    await add(marta, ana);
+    expect(await listNow()).toContain(marta);
+    await endsWell();
+  });
+
+  it('is named apart with no branches too, each time that they come back, and it stops nobody', async () => {
+    await both();
+    for (let times = 0; times < 2; times += 1) {
+      await remove(marta);
+      expect(await answers()).toEqual(onlyMarta);
+      await add(marta);
+    }
+    await endsWell();
+  });
+
+  it('is only who comes in: not who is taken out again, nor who is already in all the last records', async () => {
+    await save(
+      { id: 'a1', list: [marta, pedro] },
+      { id: 'a2', after: ['a1'], list: [pedro], add: [], remove: [marta] },
+      { id: 'a3', after: ['a2'], list: [marta, pedro], add: [marta] },
+      { id: 'a4', after: ['a2'], list: [ana, marta, pedro], add: [ana, marta] },
+    );
+    expect(await ask('add', marta)).toMatchObject({ now: [marta, pedro], takenOutBefore: [] });
+    expect(await ask('remove', marta)).toMatchObject({ takenOutBefore: [], answered: [] });
+  });
+
+  /** Marta confirmed the rule, and no record that is there ever added her: only Pedro is on the list. */
+  const answeredByMarta = async (): Promise<void> => {
+    await both();
+    await as(marta, confirm);
+    await store.write('change', peopleRecord({ id: 'a1', list: [pedro] }).name, peopleRecord({ id: 'a1', list: [pedro] }).text);
+    name = pedro;
+  };
+
+  it('is named when they had answered and were never added, because a yes makes their answer count', async () => {
+    await answeredByMarta();
+    expect((await checkClaims({ store, anchoring })).toReview).toHaveLength(1);
+    expect(await answers()).toEqual({ names: [ana, marta], takenOutBefore: [], answered: [marta] });
+    expect((await ask('add', ana)).answered).toEqual([]);
+    await add(marta);
+    await endsWell();
+  });
+
+  it('is not named for that when a record had added them: what they answered counts already', async () => {
+    await both();
+    await as(marta, confirm);
+    await as(pedro, () => remove(marta));
+    expect(await answers()).toEqual(onlyMarta);
+  });
+
+  it('is asked about again when their answer arrives while the question is open', async () => {
+    const pending = (await store.read('capability', pricing)) ?? '';
+    await answeredByMarta();
+    const answered = (await store.read('capability', pricing)) ?? '';
+    await store.write('capability', pricing, pending);
+    const question = await ask('add', marta);
+    expect(question.answered).toEqual([]);
+    await store.write('capability', pricing, answered);
+    expect(await refused(() => changePeople(context, question))).toMatch(startAgain);
+  });
+
+  it('cannot be added while a capability cannot be read, but whoever is not on the list is told only that', async () => {
+    await save({ id: 'a1', list: [pedro] });
+    await store.write('capability', 'broken', 'id: [');
+    expect(await refused(() => ask('add', marta))).toMatch(/^capabilities\/broken\.yaml cannot be read/);
+    expect(await refused(() => as(marta, () => ask('add', marta)))).toMatch(/^Marta Example, the name in git config user\.name, is not on the list/);
+  });
+});
+
 // Check 2.
 describe('adding somebody', () => {
   it('lets them confirm, and keeps who added them and when', async () => {
@@ -121,7 +210,7 @@ describe('adding somebody', () => {
     const question = await ask('add', marta);
     expect(question).toEqual({
       ...{ change: 'add', names: [marta], name: pedro, now: [pedro], list: [marta, pedro], out: [], youStayOut: false },
-      ...{ last: [last('a1')], alike: [], nothingSeen: [] },
+      ...{ takenOutBefore: [], answered: [], last: [last('a1')], alike: [], nothingSeen: [] },
     });
     const { changeRecord, changeFile } = await changePeople(context, JSON.parse(JSON.stringify(question)) as typeof question);
     expect(changeFile).toBe(`changes/2026-12-27-${changeRecord.id}.yaml`);
