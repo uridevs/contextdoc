@@ -42,7 +42,7 @@ function linesOf(way: WayOut, folder: string): Line[] {
     const what = `${isPart}. Get all of it`;
     return at === undefined ? [say(`${what}, with git fetch --unshallow${where}`)] : [say(what), { command: `${at.git} fetch --unshallow` }];
   }
-  const none = 'no version of it was found in git';
+  const none = 'no other version of it was found in git';
   // This one can be right, and be the only copy. So no command is given that deletes it.
   if (way.before.length > 0) return [say(`${none}. ${changedBefore(way.before)}. Only if they are as they were, take this one out of the store${where}`)];
   const first = way.holds === 'nothing' ? '' : 'no other copy of it was found, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, ';
@@ -62,12 +62,12 @@ function changedBefore(before: readonly string[]): string {
  * command that puts it back. It is the id of what was in the file, because in that commit the file can have another name or be in another
  * folder. With nothing chosen, or with an id that is not of a version of this file, that command ends before it writes, and says so.
  */
-function linesToChoose({ file, change, inCommits, added, before }: Extract<WayOut, { do: 'choose' }>, folder: string): Line[] {
+function linesToChoose({ file, change, inCommits, merging, added, before }: Extract<WayOut, { do: 'choose' }>, folder: string): Line[] {
   const comesAfter = before.length === 0 ? [] : [`  ${changedBefore(before)}.`];
   const none = '  If none is good, correct the file by hand, or take it out of the store.';
-  const places = 'also in other branches, tags and stashes and in what was undone';
+  const places = `also in other branches, tags and stashes${merging === true ? ', in what was undone and in the other side of the merge that is not finished' : ' and in what was undone'}`;
   // Every change of a stash is in a merge, and git gives no id for a file that only has another name.
-  const log = 'log --all --reflog --full-history -m --root --no-renames';
+  const log = `log --all --reflog${merging === true ? ' MERGE_HEAD' : ''} --full-history -m --root --no-renames`;
   const at = placeOf(file, folder);
   const git = at?.git ?? gitAt(file, folder);
   if (git === undefined) {

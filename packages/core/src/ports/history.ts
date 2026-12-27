@@ -12,12 +12,14 @@ export interface FileHistory {
   whole: boolean;
   /** When it is not whole: the repository has no remote to bring the rest from. */
   noRemote?: boolean;
+  /** A merge is not finished: what it brings can be in no branch, and MERGE_HEAD names it. */
+  merging?: boolean;
   /**
    * What the commits left in the folder of the file, and in any other file that can hold a record, wherever it is: in any branch, tag or
-   * stash, and in what was undone. What is in them is not read.
+   * stash, in what was undone, and in the other side of a merge that is not finished. What is in them is not read.
    */
   inCommits: readonly VersionInGit[];
-  /** The id of what git add left of the file. None when it is not added, or while a merge is not finished. */
+  /** The id of what git add left of the file. None when it is not added, when it is what the folder has now, or while a merge leaves it in conflict. */
   added?: string;
 }
 

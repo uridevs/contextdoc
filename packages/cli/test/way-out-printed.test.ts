@@ -276,6 +276,43 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(git('ls-files', '--unmerged')).toBe('');
   });
 
+  it.each(places)('the good one is back from the other side of a merge that is not finished, which no branch has, from %s', async (_, from) => {
+    const start = git('rev-parse', 'HEAD');
+    await writeFile(path(), good.text);
+    commit();
+    const theirs = join(folder, 'theirs');
+    gitAt(folder, 'clone', '--quiet', '--bare', root, theirs);
+    git('reset', '--quiet', '--hard', start);
+    await change();
+    commit();
+    git('reflog', 'expire', '--expire=now', '--all');
+    git('gc', '--quiet', '--prune=now');
+    git('fetch', '--quiet', theirs, 'main');
+    expect(() => git('merge', '--quiet', 'FETCH_HEAD')).toThrow();
+    await writeFile(path(), '');
+    const { stdout } = await run(['lint']);
+    expect(stdout).toContain(`  ${file}: these are the versions that git has of it, also in other branches, tags and stashes, in what was undone and in the other side of the merge that is not finished, from the newest, each one with its id:\n`);
+    expect(commandsIn(stdout).filter((one) => one.includes(' --all --reflog MERGE_HEAD '))).toHaveLength(2);
+    await follow(from(), { [file]: good.text });
+    expect(await readFile(path(), 'utf8')).toBe(good.text);
+    expect(git('ls-files', '--unmerged')).toBe('');
+    await isGood();
+    commit();
+    await writeFile(path(), '');
+    expect((await run(['lint'])).stdout).not.toContain('MERGE_HEAD');
+  });
+
+  it('what was added is not shown when it is what the folder has now', async () => {
+    await writeFile(path(), good.text);
+    git('add', '--all');
+    await writeFile(path(), '');
+    git('add', '--all');
+    const { stdout } = await run(['lint']);
+    expect(stdout).not.toContain('git add');
+    expect(stdout).toContain(`\n  ${file}: no other version of it was found in git, so take it out of the store\n    rm -- `);
+    expect(commandsIn(stdout)).toHaveLength(1);
+  });
+
   it.each(places)('the good one is back in a clone that has only a part of the history, from %s', async (_, from) => {
     await writeFile(path(), good.text);
     commit();
@@ -320,7 +357,6 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
   });
 
   it.each<[string, () => void]>([
-    ['it was added', () => { git('add', '--all'); }],
     ['a commit has it', () => { commit(); }],
     ['a commit has it, and it is no longer added', () => { commit(); git('rm', '--quiet', '--cached', `${inRoot}/${file}`); }],
   ])('nothing takes out one that git has, though it never was good: %s', async (_what, then) => {
@@ -351,14 +387,14 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     await writeFile(path(), peopleRecord({ id: 'a1', list: [ada, 'Eve Example'] }).text);
     const { stdout } = await run(['lint']);
     expect(commandsIn(stdout)).toEqual([]);
-    expect(stdout).toContain(`\n  ${secondFile}: no version of it was found in git. If this file is as it was, what somebody changed can be in what it comes after: ${file}. Compare that with what git has of it, and do not change this one. Only if they are as they were, take this one out of the store, in ${inRoot}\n`);
+    expect(stdout).toContain(`\n  ${secondFile}: no other version of it was found in git. If this file is as it was, what somebody changed can be in what it comes after: ${file}. Compare that with what git has of it, and do not change this one. Only if they are as they were, take this one out of the store, in ${inRoot}\n`);
   });
 
   it('what is said before one of the list is deleted is that no other copy of it was found, and nothing of one that is empty', async () => {
     await writeFile(path(), neverGood);
     expect((await run(['lint'])).stdout).toContain(`\n  ${file}: ${onlyCopy}take it out of the store\n    rm -- `);
     await writeFile(path(), '');
-    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: no version of it was found in git, so take it out of the store\n    rm -- `);
+    expect((await run(['lint'])).stdout).toContain(`\n  ${file}: no other version of it was found in git, so take it out of the store\n    rm -- `);
   });
 
   const inFolder = `git -C '${inRoot}/changes'`;
@@ -402,6 +438,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     git('commit', '--quiet', '--message', 'Good');
     await writeFile(path(), neverGood);
     git('add', '--all');
+    await writeFile(path(), '');
     expect((await run(['lint'])).stdout).toContain(['  Besides, a version was added with git add and is in no commit, so it is not there. This gives its id:', added, ...rest].join('\n'));
   });
 
@@ -419,6 +456,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect(idsIn(inBash(list, root)).map((id) => inBash(see.replace(placeholder, id), root))).toEqual([good.text]);
     await writeFile(strange, 'nothing');
     git('add', '--all');
+    await writeFile(strange, '');
     expect((await run(['lint'])).stdout).toContain('  Besides, a version was added with git add and is in no commit, so it is not there. git ls-files --stage shows its id, which is the second number of its line.\n');
   });
 
@@ -524,8 +562,9 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     const strange = join(storeIn(), 'changes', name);
     await writeFile(strange, '');
     const never = (await run(['lint'])).stdout;
-    expect(never).toContain(`\n  changes/${marked}: no version of it was found in git, so take it out of the store, in ${inRoot}\n`);
+    expect(never).toContain(`\n  changes/${marked}: no other version of it was found in git, so take it out of the store, in ${inRoot}\n`);
     git('add', '--all');
+    await writeFile(strange, 'nothing');
     const added = (await run(['lint'])).stdout;
     expect(added).toContain(`\n  changes/${marked}: a version was added with git add and is in no commit. git ls-files --stage shows its id, which is the second number of its line.\n`);
     await writeFile(strange, link);
@@ -560,7 +599,7 @@ describe.skipIf(!runsBash)('a name that a shell or git can read as something els
     await writeFile(join(store, file), '');
     const { stdout } = await run(['lint'], { store });
     expect(commandsIn(stdout)).toEqual([]);
-    expect(stdout).toContain(`\n  ${file}: no version of it was found in git, so take it out of the store, in ${marked}/.contextdoc\n`);
+    expect(stdout).toContain(`\n  ${file}: no other version of it was found in git, so take it out of the store, in ${marked}/.contextdoc\n`);
     await writeFile(join(store, file), good.text);
     commit();
     await writeFile(join(store, file), 'nothing');

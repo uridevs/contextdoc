@@ -19,10 +19,10 @@ export type WayOut = { file: string } & (
   | { do: 'get-history'; noRemote?: true }
   /**
    * Git has versions of it, and a person chooses: nothing here says which one is good. The change is the one to look for. Added is only
-   * for a version that git add left and that no commit has.
+   * for a version that git add left, that no commit has and that is not what the file has now. Merging is while a merge is not finished.
    */
-  | { do: 'choose'; change?: string; inCommits: boolean; added: boolean; before: readonly string[] }
-  /** Git has no version of it. What it holds would be lost: a record of the list can be made again, and any other one cannot. */
+  | { do: 'choose'; change?: string; inCommits: boolean; merging?: true; added: boolean; before: readonly string[] }
+  /** Git has no version of it but, at most, the one that is there now, added. What it holds would be lost: a record of the list can be made again, and any other one cannot. */
   | { do: 'take-out'; holds: 'nothing' | 'list' | 'other'; before: readonly string[] }
 );
 // Before are the files of the records that it comes after, when it can be read: the changed one can be one of them, and this one be good.
@@ -53,7 +53,7 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
     const before = sortIds(new Set(after.flatMap((one) => changeFiles.get(one) ?? []))).filter((one) => one !== file);
     const versions = its.inCommits.filter(({ path }) => canBe(file, change, path));
     const added = its.added !== undefined && !versions.some(({ id }) => id === its.added);
-    if (versions.length > 0 || added) return { do: 'choose', ...(change !== undefined && { change }), inCommits: versions.length > 0, added, before };
+    if (versions.length > 0 || added) return { do: 'choose', ...(change !== undefined && { change }), inCommits: versions.length > 0, ...(its.merging === true && { merging: true }), added, before };
     return { do: 'take-out', holds: await whatItHolds(file), before };
   }
 

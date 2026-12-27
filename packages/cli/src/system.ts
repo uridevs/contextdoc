@@ -184,11 +184,16 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
   }
   const noRemote = isPart === 'true' && (await lines(['remote'])).length === 0;
 
-  /** What each commit left in the folder, and in any file that can hold a record, also in the commits that nothing but the reflog has. */
+  const merging = await git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).then(() => true, (error: unknown) => {
+    if (exitOf(error).code === 1) return false;
+    throw error;
+  });
+
+  /** What each commit left in the folder, and in any file that can hold a record, also in the commits that nothing but the reflog, or a merge that is not finished, has. */
   async function findInCommits(): Promise<VersionInGit[]> {
     const where = ['.', ':(top,glob)**/*chg-*'];
     // The full history also has what a merge left out, and the changes that a merge itself made.
-    const commits = await git(['rev-list', '--all', '--reflog', '--full-history', '--', ...where]);
+    const commits = await git(['rev-list', '--all', '--reflog', ...(merging ? ['MERGE_HEAD'] : []), '--full-history', '--', ...where]);
     // For each commit, its id, and then ":<mode> <mode> <blob> <blob> <what>" and the path of each file, once for each parent.
     const raw = commits.length === 0 ? [] : partsOf(await git(['diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '-z', '--', ...where], commits));
     return raw.flatMap((part, at) => {
@@ -202,7 +207,9 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
   return async (name) => {
     // "<mode> <blob> <stage>", then a tab and the name, which is never read as a pattern. While a merge is not finished none has stage 0.
     const added = /^\d+ ([0-9a-f]+) 0\t/.exec((await git(['ls-files', '--stage', '-z', '--', `:(literal)${name}`])).toString())?.[1];
-    return { whole: isPart !== 'true', ...(noRemote && { noRemote }), inCommits: await (inCommits ??= findInCommits()), ...(added !== undefined && { added }) };
+    // The id that git add would give to what the folder has now. Nothing is written.
+    const isNow = added !== undefined && (await lines(['hash-object', '--', name]))[0] === added;
+    return { whole: isPart !== 'true', ...(noRemote && { noRemote }), ...(merging && { merging }), inCommits: await (inCommits ??= findInCommits()), ...(added !== undefined && !isNow && { added }) };
   };
 }
 

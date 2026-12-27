@@ -104,10 +104,8 @@ describe('what git has of a file', () => {
 
   it.each<[string, (spoil: () => Promise<void>) => Promise<void>, Partial<Choose>]>([
     ['in the last commit', async (spoil) => { commit(); await spoil(); }, {}],
-    ['in the last commit, and the wrong one was added', async (spoil) => { commit(); await spoil(); add(); }, { added: true }],
     ['in an older commit', async (spoil) => { commit(); await spoil(); commit(); }, {}],
     ['only added', async (spoil) => { add(); await spoil(); }, { inCommits: false, added: true }],
-    ['only the wrong one, added', async (spoil) => { await spoil(); add(); }, { inCommits: false, added: true }],
     ['only the wrong one, in a commit', async (spoil) => { await spoil(); commit(); }, {}],
     ['in a commit that was changed', async (spoil) => { commit(); await spoil(); amend(); }, {}],
     ['in a commit that was undone', async (spoil) => { commit(); git('reset', '--quiet', '--hard', 'HEAD~1'); await spoil(); }, {}],
@@ -122,6 +120,44 @@ describe('what git has of a file', () => {
     expect(await ways()).toEqual([choose('a1', how)]);
     await write('a1', '');
     expect(await ways()).toEqual([choose('a1', how)]);
+  });
+
+  it('is not what was added when that is what the folder has now', async () => {
+    const text = await made(first);
+    await write('a1', '');
+    add();
+    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing }]);
+    await write('a1', without(text, ada));
+    expect(await ways()).toEqual([choose('a1', { inCommits: false, added: true })]);
+    add();
+    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing, holds: 'list' }]);
+    // As git stores it, whatever ends the lines in the folder.
+    git('config', 'core.autocrlf', 'true');
+    await write('a1', without(text, ada).replaceAll('\n', '\r\n'));
+    expect(await ways()).toEqual([{ file: fileOf('a1'), ...nothing, holds: 'list' }]);
+    await write('a1', text);
+    commit();
+    await write('a1', '');
+    add();
+    expect(await ways()).toEqual([choose('a1')]);
+    await write('a1', 'a: [');
+    expect(await ways()).toEqual([choose('a1', { added: true })]);
+  });
+
+  it('is in the other side of a merge that is not finished, which no branch has', async () => {
+    const start = git('rev-parse', 'HEAD');
+    const text = await made(first);
+    const theirs = commit();
+    git('reset', '--quiet', '--hard', start);
+    await write('a1', 'nothing');
+    commit();
+    git('reflog', 'expire', '--expire=now', '--all');
+    expect(await ways()).toEqual([choose('a1')]);
+    expect(() => git('merge', '--quiet', theirs)).toThrow();
+    await write('a1', without(text, ada));
+    expect(await ways()).toEqual([choose('a1', { merging: true })]);
+    git('merge', '--abort');
+    expect(await ways()).toEqual([choose('a1')]);
   });
 
   it('is nothing when only another record is in git', async () => {
@@ -164,7 +200,7 @@ describe('what git has of a file', () => {
     await write('a1', without(text, ada));
     commit();
     expect(() => git('merge', '--quiet', 'main')).toThrow();
-    expect(await ways()).toEqual([choose('a1')]);
+    expect(await ways()).toEqual([choose('a1', { merging: true })]);
   });
 
   it('is not read: one that is missing stops nothing', async () => {
