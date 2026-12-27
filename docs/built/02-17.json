@@ -24,7 +24,7 @@
     "Copy the sample store into a project of its own, to leave it as it is. Run: mkdir try-02-17 && cp -R fixtures/sample-store try-02-17/.contextdoc",
     "Take the change record of a claim away. It prints nothing. Run: mv try-02-17/.contextdoc/changes/2026-12-17-chg-00000001.yaml try-02-17/kept.yaml",
     "Check. It names the claim and the record to put back, and checks the nine claims. Run: node packages/cli/dist/bin.js check --store try-02-17/.contextdoc",
-    "Put the record back, and take its claim out by hand. It prints nothing. Run: mv try-02-17/kept.yaml try-02-17/.contextdoc/changes/2026-12-17-chg-00000001.yaml && sed '10,54d' fixtures/sample-store/capabilities/order-pricing.yaml > try-02-17/.contextdoc/capabilities/order-pricing.yaml",
+    "Put the record back, and take its claim out by hand. It prints nothing. Run: mv try-02-17/kept.yaml try-02-17/.contextdoc/changes/2026-12-17-chg-00000001.yaml && sed '10,50d' fixtures/sample-store/capabilities/order-pricing.yaml > try-02-17/.contextdoc/capabilities/order-pricing.yaml",
     "Check. It names the record, the claim that is missing with its text, and the two ways out, and checks the other eight. Run: node packages/cli/dist/bin.js check --store try-02-17/.contextdoc",
     "Put the claim back with another text. It prints nothing. Run: sed 's/Five or more/Six or more/' fixtures/sample-store/capabilities/order-pricing.yaml > try-02-17/.contextdoc/capabilities/order-pricing.yaml",
     "Review the files. It says that the text is not the one of its record, and the text to put back. Run: node packages/cli/dist/bin.js lint --store try-02-17/.contextdoc",
