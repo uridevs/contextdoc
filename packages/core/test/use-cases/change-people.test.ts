@@ -114,7 +114,7 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
   return [error.message, ...error.problems].join('\n');
 }
 
-// Findings 1 and 3 of the review of the change: what a yes does and the names alone do not say.
+// What a yes does and the names alone do not say.
 describe('whoever comes in', () => {
   const both = async (): Promise<void> => save({ id: 'a1', list: [marta, pedro] });
   const answers = async (): Promise<Pick<ChangePeopleQuestion, 'names' | 'takenOutBefore' | 'answered'>> => {
