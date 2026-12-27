@@ -737,6 +737,20 @@ describe('link, on a tie that is not there', () => {
       expect(said[0]).toMatch(/has an answer in chg-\w+, before its last one, which has no change record/);
       expect(said[1]).toMatch(new RegExp(`^${price}: changes/.* and until then nobody can tell`));
     });
+
+    it('takes no new value either when only an answer behind it, which let go of the tie, still has it', async () => {
+      await link([price]);
+      const linked = await link([notice], { tests: [{ target: bulkTest, strength: 'asserts-real' }] });
+      const file = await letGo({ targets: [notice], tests: [bulkTest] });
+      const last = await confirm();
+      deleted.add(nameOf(linked));
+      deleted.add(nameOf(last));
+      code.set(notice, 'once');
+      code.set(bulkTest, '1');
+      const [first, ...others] = await refused(() => link([notice], { tests: [{ target: bulkTest, strength: 'asserts-real' }] }));
+      expect(first).toContain(`${rule} has its last answer in`);
+      expect(others).toEqual([untold(notice, file), untold(bulkTest, file)]);
+    });
   });
 
   it('is as always on code that was let go, whatever it has now', async () => {
