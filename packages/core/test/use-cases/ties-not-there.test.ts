@@ -507,6 +507,12 @@ describe('unlink, on a tie that is not there', () => {
     await nothingIsNamed('in-doubt');
   });
 
+  it('does not say that a yes leaves a claim with no code when it already has none', async () => {
+    await link([notice]);
+    await takeOut(notice);
+    expect((await askToUnlink(context, asked({ targets: [notice] }))).leaves).toEqual({ inDoubt: true, noCode: false });
+  });
+
   it('does the same in a claim that was confirmed and in one that was in doubt, with a test as it was accepted', async () => {
     await link([price, notice]);
     await linkTest(bulkTest);
