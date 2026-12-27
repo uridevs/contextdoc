@@ -341,7 +341,7 @@ describe('the progress page rules', () => {
   it('refuses languages with a different number of items', () => {
     expect(
       progressProblems(broken((d) => items((d.es['today'] as Node)['notYet']).pop())),
-    ).toContain('en and es: notYet has 4 items in en and 3 in es');
+    ).toContain('en and es: notYet has 3 items in en and 2 in es');
   });
 
   it('refuses a try that differs between languages', () => {
