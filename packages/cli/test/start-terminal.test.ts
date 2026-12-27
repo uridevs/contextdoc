@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, env, held, noTerminal, noTurn, openTerminal, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, env, firstCheck, held, noTerminal, noTurn, openTerminal, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
 
 // The two questions that start the list of who can answer (ADR-0024, "The list"), with the real program in a real terminal. How an
 // answer is read is the same as in confirm, and confirm-terminal.test.ts has more of it. Everything else is in people.test.ts.
@@ -22,6 +22,8 @@ beforeAll(async () => {
   if (noTerminal !== undefined) return;
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-start-terminal-')));
   program = await buildProgram(folder);
+  await makeWorkspace();
+  await firstCheck({ program, workspace, command: ['init'], prompt });
 }, 120_000);
 
 afterAll(async () => {
@@ -30,12 +32,16 @@ afterAll(async () => {
 
 beforeEach(async (context) => {
   context.skip(noTerminal !== undefined, noTerminal);
+  await makeWorkspace();
+});
+
+async function makeWorkspace(): Promise<void> {
   count += 1;
   workspace = join(folder, `project-${String(count)}`);
   await mkdir(workspace);
   execFileSync('git', ['init', '--quiet'], { cwd: workspace, env: env() });
   execFileSync('git', ['config', 'user.name', pedro], { cwd: workspace, env: env() });
-});
+}
 
 afterEach(closeTerminals);
 

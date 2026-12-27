@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
+import type { TestContext } from 'vitest';
 
 // The real program in a real terminal, which python3 opens: Node cannot, and it needs no dependency. For the tests of the questions.
 
@@ -51,12 +52,31 @@ export function env(): Record<string, string | undefined> {
   };
 }
 
-const terminals = new Set<ChildProcess>();
-/** Closes what a test that failed left open. */
-export function closeTerminals(): void {
+/** A text with its control characters to be seen, and without the middle when it is long: a paste is on the screen too. */
+function visible(text: string): string {
+  const cut = text.length > 4_000 ? `${text.slice(0, 1_000)}[... ${String(text.length - 4_000)} more ...]${text.slice(-3_000)}` : text;
+  return JSON.stringify(cut).replace(/[\u007f-\u009f]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/** The process and all that it started, one in each line: its number, that of its parent, its state (Z has ended) and its command. */
+export function processesOf(pid: number | undefined): string {
+  const { stdout, error } = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,command='], { encoding: 'utf8' });
+  if (error !== undefined) return `  not known: ${error.message}`;
+  const all = stdout.split('\n').map((line) => ({ line: line.trim().slice(0, 300), numbers: line.trim().split(/\s+/).map(Number) }));
+  const from = (parent: number | undefined): string[] =>
+    all.filter(({ numbers }) => numbers[1] === parent).flatMap(({ line, numbers }) => [`  ${line}`, ...from(numbers[0])]);
+  return [...all.filter(({ numbers }) => numbers[0] === pid).map(({ line }) => `  ${line}`), ...from(pid)].join('\n') || '  none';
+}
+
+/** Each terminal that is open, with what there is in it. */
+const terminals = new Map<ChildProcess, () => string>();
+/** Closes what a test that failed left open, and adds to its error what there was: a test that ends at its limit says nothing else. */
+export function closeTerminals(context?: TestContext): void {
+  const left = [...terminals.values()].map((saw) => saw());
   // Any other signal would go to the command.
-  terminals.forEach((terminal) => terminal.kill('SIGKILL'));
+  terminals.forEach((_, terminal) => terminal.kill('SIGKILL'));
   terminals.clear();
+  if (context?.task.result?.state === 'fail' && left.length > 0) throw new Error(left.join('\n'));
 }
 
 export interface Opened {
@@ -66,6 +86,8 @@ export interface Opened {
   /** Types what answers the question, and again when the program says that it came too soon. Something always gets to the screen. */
   answer: (keys: string) => Promise<void>;
   screen: () => string;
+  /** The step that is waited for, the screen until now, what terminal.py said, and what is still running. */
+  saw: () => string;
   signal: (signal: 'SIGHUP' | 'SIGINT' | 'SIGQUIT' | 'SIGTERM') => void;
   ended: Promise<{ code: number; asItWas: boolean; screen: string }>;
 }
@@ -97,9 +119,23 @@ export function openTerminal({ program, workspace, command: asked, prompt, colum
     cwd: workspace,
     env: { ...env(), TYPED_BEFORE: typedBefore, TYPED: `${workspace}-typed`, HELD: moment, COMING: JSON.stringify(coming), PROMPT: prompt },
   });
-  terminals.add(child);
   let [screen, said] = ['', ''];
   let look = (): void => undefined;
+  let step = 'nothing yet';
+  const waitsFor = async <T>(what: string, wait: Promise<T>): Promise<T> => {
+    step = what;
+    const result = await wait;
+    step = `${what}, and it came`;
+    return result;
+  };
+  const saw = (): string =>
+    [
+      `The last step in the terminal waited for ${step}.`,
+      `The screen until then: ${visible(screen)}`,
+      `What terminal.py said in its errors: ${visible(said)}`,
+      `What was running, from terminal.py on:\n${processesOf(child.pid)}`,
+    ].join('\n');
+  terminals.set(child, saw);
   child.stdout.on('data', (data: Buffer) => {
     screen += data.toString();
     look();
@@ -125,7 +161,7 @@ export function openTerminal({ program, workspace, command: asked, prompt, colum
   const has = (text: string, times: number): boolean => joined().split(text).length > times;
   return {
     seen: (text, times = 1) =>
-      Promise.race([
+      waitsFor(`the screen to show ${JSON.stringify(text)}, ${String(times)} in all`, Promise.race([
         new Promise<void>((resolve) => {
           look = () => {
             if (has(text, times)) resolve();
@@ -135,9 +171,9 @@ export function openTerminal({ program, workspace, command: asked, prompt, colum
         ended.then((result) => {
           if (!has(text, times)) throw new Error(`it ended without showing ${text}: ${JSON.stringify(result)}`);
         }),
-      ]),
+      ])),
     type: (keys) => child.stdin.write(keys),
-    answer: async (keys) => {
+    answer: (keys) => waitsFor(`something on the screen after typing ${JSON.stringify(keys)}`, (async () => {
       for (;;) {
         await setTimeout(300);
         const [before, times] = [plain(), joined().split(askedAgain).length];
@@ -145,9 +181,40 @@ export function openTerminal({ program, workspace, command: asked, prompt, colum
         while (plain() === before) if (await Promise.race([over, setTimeout(20, false)])) return;
         if (!has(askedAgain, times)) return;
       }
-    },
+    })()),
     screen: () => screen,
+    saw,
     signal: (signal) => child.kill(signal),
-    ended,
+    get ended() {
+      return waitsFor('the command to end', ended);
+    },
   };
+}
+
+/** Enough for a very busy computer: it takes less than a second in one that is not. */
+const firstLimit = 20_000;
+
+/**
+ * Before the tests of a file: the question comes, it is answered, and the command ends. If not, the file fails here, soon and with what
+ * there was, and not each of its tests at its own limit.
+ */
+export async function firstCheck(options: Options): Promise<void> {
+  const terminal = openTerminal(options);
+  const steps = async (): Promise<void> => {
+    await terminal.seen(options.prompt);
+    await terminal.answer('n\r');
+    await terminal.ended;
+  };
+  const limit = new AbortController();
+  const late = setTimeout(firstLimit, undefined, { signal: limit.signal }).then(() => {
+    throw new Error(`it did not end in ${String(firstLimit / 1_000)} s`);
+  });
+  try {
+    await Promise.race([steps(), late]);
+  } catch (error) {
+    throw new Error(`No question can be asked and answered in a real terminal, so no test of this file is run: ${error instanceof Error ? error.message : String(error)}\n${terminal.saw()}`, { cause: error });
+  } finally {
+    limit.abort();
+    closeTerminals();
+  }
 }

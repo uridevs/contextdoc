@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, comes, env, held, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, comes, env, firstCheck, held, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
 
 // How the answer is read (ADR-0024, "How a person answers"), with the real program in a real terminal. The other two questions are in
 // start-terminal.test.ts, and everything else of the command is in confirm.test.ts.
@@ -29,6 +29,8 @@ beforeAll(async () => {
   if (noTerminal !== undefined) return;
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-confirm-terminal-')));
   program = await buildProgram(folder);
+  await makeWorkspace();
+  await firstCheck({ program, workspace, command: ['confirm', bulk], prompt });
 }, 120_000);
 
 afterAll(async () => {
@@ -37,6 +39,10 @@ afterAll(async () => {
 
 beforeEach(async (context) => {
   context.skip(noTerminal !== undefined, noTerminal);
+  await makeWorkspace();
+});
+
+async function makeWorkspace(): Promise<void> {
   count += 1;
   workspace = join(folder, `project-${String(count)}`);
   await mkdir(join(workspace, app), { recursive: true });
@@ -46,7 +52,7 @@ beforeEach(async (context) => {
   await writeFile(join(workspace, '.contextdoc', 'changes', `${people.name}.yaml`), people.text);
   execFileSync('git', ['init', '--quiet'], { cwd: workspace, env: env() });
   execFileSync('git', ['config', 'user.name', 'Pedro Example'], { cwd: workspace, env: env() });
-});
+}
 
 afterEach(closeTerminals);
 
