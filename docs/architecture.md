@@ -168,7 +168,7 @@ Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. Then it takes only somebody who is in one of the last records. There is no command yet to change the list in another way.
 - **Who somebody is** is the name in `git config user.name`, read at that moment and shown in the question. `CONTEXTDOC_ACTOR_NAME` says who writes a claim, and does not count here. Two names are the same when they are written the same, capital letters included, after Unicode NFC and with every run of spaces as one.
 - **An answer counts if a record of the list ever added who gave it,** also if they are not on the list now. If none did, the claim is in doubt, also when it was confirmed before there was a list.
-- **While a change record cannot be read, or the last one of the list is not what its change left,** no command stores a name, an owner or an answer: that record may be the one that says who is on the list. `check` and `lint` name the file and say what to do with git. They choose a version to put back only among what was added and what the history of `HEAD` has. What git has anywhere else is shown, and a person chooses.
+- **While a change record cannot be read, or the last one of the list is not what its change left,** no command stores a name, an owner or an answer: that record may be the one that says who is on the list. `check` and `lint` name the file and say what to do with git. They do not say which version is good: they give the commands that show all those that git has, wherever they are, and the one that puts back the version that a person chooses.
 
 ### How a person answers
 
