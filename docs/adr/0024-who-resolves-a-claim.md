@@ -28,7 +28,7 @@ Option 1.
 - **If the last ones do not say the same, `check` and `lint` fail** and name who is in one and not in another, until somebody on the list changes it again. So two branches that add different people need one more command after joining them: `people add` with both names. The question of each change shows the whole list as it will be, and who stays out.
 - **It always starts with an answer.** `init` asks the person at the terminal whether they are the first on it. If nobody can answer, `init` makes the store without a list and says so, and `people start` asks the same later. Until then nobody can resolve anything.
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. In the second case it takes only somebody who is in one of the last records, also if another branch removed them. The list is that person alone, until they add others. `init` follows the same rule.
-- **Anyone on it adds or removes others,** one or more at a time. The last one cannot be removed. While the last records do not say the same, somebody who is already on it can be added again, to leave it as it is.
+- **Anyone on it adds or removes others,** one or more at a time. The last one cannot be removed. While the last records do not say the same, or one of the records of the list is not there, somebody who is already on it can be added again, to leave it as it is.
 - **Anyone can read it,** with `people`, which also says what to do when somebody's name in git has changed.
 - Whoever leaves it keeps their name on what they answered.
 
