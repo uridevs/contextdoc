@@ -172,6 +172,15 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     expect(await stored()).toEqual(before);
   });
 
+  it('says that what was typed does not count when the process goes on after it was stopped and nothing counted yet', async () => {
+    const terminal = open({ load: comes, coming: { 4: 'y', 6: 'SIGCONT' } });
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    const { code, screen } = await terminal.ended;
+    expect(code).toBe(1);
+    expect(screen.split(prompt)[1]).toMatch(onlyAskedAgain);
+  });
+
   it.each([
     ['', undefined],
     [', and the process gets no turn', noTurn],

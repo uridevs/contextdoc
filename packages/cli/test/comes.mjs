@@ -16,6 +16,8 @@ timers.setTimeout = async (...given) => {
   await wait(...given);
   if (turn === undefined) return;
   turn += 1;
-  if (keys[turn] !== undefined) process.stdin.emit('data', Buffer.from(keys[turn]));
+  // As when the process goes on after it was stopped.
+  if (keys[turn] === 'SIGCONT') process.emit('SIGCONT');
+  else if (keys[turn] !== undefined) process.stdin.emit('data', Buffer.from(keys[turn]));
 };
 syncBuiltinESMExports();
