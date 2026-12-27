@@ -178,7 +178,7 @@ export async function afterItsRecord(write: Promise<void>, { claim, what, change
     throw new CommandError(`${error.message}. Claim ${claim} did not change, and only the record of the ${what} was saved, in ${changeFile}`, [
       ...error.problems,
       what === 'link'
-        ? 'then run this again: until then the claim is in doubt, because that record has a tie that the claim does not'
+        ? 'then run this again: until then the claim is not tied to what that record says, also when ctxdoc check names nothing'
         : 'then run this again: the answer is saved with a new record, and the one of now does no harm',
     ]);
   }

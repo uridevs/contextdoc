@@ -161,7 +161,7 @@ async function whyNotTaken(lock: string, error: unknown, waitLimit: number, bega
     'if that command is still running, wait until it ends and run this again',
     'if it was cut short, make sure that no other ctxdoc is running and delete that folder',
     'then run ctxdoc check, which names a claim that was saved by half, and see with ctxdoc show whether the change is there. ' +
-      'Of a link that was saved by half, check names each tie and the record that has it: run that link again',
+      'If it was a link and its ties are not there, run that link again, also when check names nothing',
   ]);
 }
 

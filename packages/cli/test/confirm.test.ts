@@ -488,7 +488,7 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
 
   it.each([
     ['confirm', bulk, 'answer', ['confirm', bulk], 'the answer is saved with a new record, and the one of now does no harm'],
-    ['link', rounding, 'link', link, 'until then the claim is in doubt, because that record has a tie that the claim does not'],
+    ['link', rounding, 'link', link, 'until then the claim is not tied to what that record says, also when ctxdoc check names nothing'],
   ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args, then) => {
     const before = await readFile(at(capability), 'utf8');
     const { code, stderr } = await closed('capabilities', args);
@@ -505,6 +505,21 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
     expect((await run(args)).code).toBe(0);
     expect(await readFile(at(capability), 'utf8')).not.toBe(before);
     expect((await run(['lint'])).stdout).toBe('');
+    expect((await run(['check'])).code).toBe(0);
+  });
+
+  it('says the same after a link of a tie that was let go of, which check does not name, and it ends well too', async () => {
+    const mail = `${app}/src/notification.ts#confirmationEmail`;
+    for (const args of [link, ['confirm', rounding], ['unlink', rounding, mail, '--reason', 'Not this.']]) expect((await run(args)).code).toBe(0);
+    const { code, stderr } = await closed('capabilities', link);
+    expect(code).toBe(2);
+    expect(joined(stderr)).toMatch(/\n {2}then run this again: until then the claim is not tied to what that record says, also when ctxdoc check names nothing\n$/);
+    expect((await run(['check'])).code).toBe(0);
+    expect((await run(['lint'])).stdout).toBe('');
+    expect(await shown(rounding)).toContain(`- ${rounding} [confirmed]`);
+    expect(await shown(rounding)).not.toContain(mail);
+    expect((await run(link)).code).toBe(0);
+    expect(await shown(rounding)).toContain(mail);
     expect((await run(['check'])).code).toBe(0);
   });
 });
