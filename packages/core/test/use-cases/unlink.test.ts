@@ -359,7 +359,7 @@ describe('a claim that was in doubt', () => {
     await letGo({ targets: claim.anchors.slice(0, 1).map(({ target }) => target), tests: claim.anchors.length > 0 ? [] : [bulkTest] });
     expect((await shown()).status).toBe('in-doubt');
     expect(await whyNow()).toContain(`changes/${record}.yaml`);
-    expect(await refused(() => askToConfirm(context, rule))).toContain('is in doubt, so it cannot be confirmed');
+    expect(await refused(() => askToConfirm(context, rule))).toContain(`${rule} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`);
   });
 
   it('is in doubt since the first tie let go in doubt, and not since one let go before, when it was good', async () => {
@@ -475,6 +475,20 @@ describe('who confirmed a claim, and which tests were accepted', () => {
   });
 });
 
+describe('a tie that was let go and made again with another value', () => {
+  it('is not good with the value that was confirmed, when the last answer left the claim good', async () => {
+    await confirm();
+    await letGo({ targets: [price] });
+    code.set(price, { value: 'x' });
+    await linkClaim(context, { claim: rule, targets: [price], actor: agent });
+    const last = await letGo({ targets: [notice] });
+    expect((await claimNow()).status).toBe('confirmed');
+    expect(await lintStore(store)).toEqual([]);
+    await edit('capability', pricing, 'fingerprint: v1:x', 'fingerprint: v1:sum');
+    expect((await lintStore(store)).map(({ problem }) => problem)).toEqual([`claim ${rule} is tied to ${price} with another fingerprint than changes/${last}.yaml: put back "v1:x"`]);
+  });
+});
+
 describe('a text that was changed by hand before a tie was let go', () => {
   const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => problem).join('\n');
 
@@ -539,6 +553,153 @@ describe('the messages about a claim that was left in doubt', () => {
     });
   });
 
+  // Somebody wrote another status over the doubt: the record that left it so still counts for what they say.
+  describe.each([['inferred', false], ['confirmed', true]])('and was %s before, with "inferred" written over the doubt', (_, wasConfirmed) => {
+    const leadsOut = /put back "(inferred|confirmed)"|take .* out|add it again|confirm it again|If nobody has/;
+    const lintNow = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    let left: string;
+
+    beforeEach(async () => {
+      if (wasConfirmed) await confirm();
+      code.set(price, { value: 'x' });
+      left = await letGo({ targets: [price] });
+      code.set(price, { value: 'sum' });
+    });
+    const writeOver = (status = 'inferred'): Promise<void> => edit('capability', pricing, 'status: in-doubt', `status: ${status}`);
+
+    it('say to put back "in-doubt" while nothing else is wrong', async () => {
+      await writeOver();
+      expect(await lintNow()).toEqual([`claim ${rule} has another status than changes/${left}.yaml, its last answer: put back "in-doubt"`]);
+    });
+
+    it('say to put the claim back when answeredIn is taken out too, and name no more claims than before', async () => {
+      await writeOver();
+      await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
+      const back = 'put the claim back from git as it was. Without that it stays in doubt';
+      // Nothing in the other one tells it from a side of a join that was kept whole.
+      expect(await lintNow()).toEqual(
+        wasConfirmed
+          ? [
+              `claim ${rule} says who confirmed it or when, and names no answer: ${back}`,
+              `claim ${rule} is tied to ${bulkTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
+              `claim ${rule} is tied to ${taxTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
+            ]
+          : [],
+      );
+      if (wasConfirmed) expect(await messages()).not.toMatch(leadsOut);
+    });
+
+    it('say the same of what else was changed by hand, and of a status "confirmed" that names no answer', async () => {
+      await writeOver('confirmed');
+      await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
+      await edit('capability', pricing, 'Five or more', 'Six or more');
+      const said = await messages();
+      expect(said).toContain(`has another text than changes/${added}.yaml, which brought it: put the claim back from git as it was. Without that it stays in doubt`);
+      expect(said).toContain(`has another status than changes/${added}.yaml, which brought it: put the claim back from git as it was. Without that it stays in doubt`);
+      expect(said).not.toMatch(leadsOut);
+    });
+
+    it('say to put the last record back when it is lost, and an earlier one that left it in doubt is there', async () => {
+      const last = await letGo({ targets: [notice] });
+      await writeOver();
+      deleted.add(`${last}.yaml`);
+      const said = await messages();
+      expect(said).toContain(`has its last answer in ${idOf(last)}, which has no change record: put it back, for example from git but not over another file. Without it the claim stays in doubt`);
+      expect(said).not.toMatch(leadsOut);
+    });
+
+    it('say to put back the record that brought it, and "in-doubt", when that record is lost or was discarded', async () => {
+      await writeOver();
+      await edit('change', added, 'status: applied', 'status: discarded');
+      let said = await messages();
+      expect(said).toContain(`changes/${added}.yaml was discarded: put that record back from git as it was. Without it the claim stays in doubt`);
+      expect(said).not.toMatch(leadsOut);
+      deleted.add(`${added}.yaml`);
+      said = await messages();
+      expect(said).toContain(`refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. Without it the claim stays in doubt`);
+      expect(said).toContain(`has another status than changes/${left}.yaml, its last answer: put back "in-doubt"`);
+      expect(said).not.toMatch(leadsOut);
+      // Of a file that cannot be read whole nobody knows more than that.
+      await edit('capability', pricing, 'audience: both', 'audience: nobody');
+      const its = (await lintNow()).filter((line) => line.startsWith(`claim ${rule} `));
+      expect(its).toEqual([`claim ${rule} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git`]);
+    });
+  });
+
+  it.each([['inferred', false], ['confirmed', true]])('do not say to put back the status of the answer before, when the claim names that one and "proposed" is written over the doubt: %s', async (_, wasConfirmed) => {
+    const before = wasConfirmed ? await confirm() : await letGo({ tests: [taxTest] });
+    code.set(price, { value: 'x' });
+    const record = await letGo({ targets: [price] });
+    code.set(price, { value: 'sum' });
+    await edit('capability', pricing, 'status: in-doubt', 'status: proposed');
+    await edit('capability', pricing, `answeredIn: ${idOf(record)}`, `answeredIn: ${idOf(before)}`);
+    const said = await messages();
+    expect(said).toContain(`has another status than changes/${before}.yaml, its last answer: put the claim back from git as it was. Without that it stays in doubt`);
+    expect(said).not.toMatch(/put back "(inferred|confirmed)"/);
+  });
+
+  it.each([['that somebody confirmed', true], ['that nobody answered', false]])('are none when the side of a join without that unlink is kept whole, with its record there: %s', async (_, isConfirmed) => {
+    if (isConfirmed) await confirm();
+    const side = await read('capability', pricing);
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    code.set(price, { value: 'sum' });
+    await store.write('capability', pricing, side);
+    expect(await lintStore(store)).toEqual([]);
+    expect((await shown()).status).toBe(isConfirmed ? 'confirmed' : 'inferred');
+    expect(await checkClaims({ store, anchoring })).toMatchObject({ problems: [], toReview: [] });
+    if (!isConfirmed) return;
+    // It is good without the record that brought it, so it is not said that it stays in doubt.
+    deleted.add(`${added}.yaml`);
+    expect((await shown()).status).toBe('confirmed');
+    expect((await lintStore(store)).map(({ problem }) => problem)).toEqual([`claim ${rule} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git`]);
+  });
+
+  it('say what to do with a record, and not with the claim, when that is what is wrong in the side that was kept whole', async () => {
+    code.set('src/new.ts', { value: 'new' });
+    const { changeFile } = await linkClaim(context, { claim: rule, targets: ['src/new.ts'], actor: agent });
+    const side = await read('capability', pricing);
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    code.set(price, { value: 'sum' });
+    await store.write('capability', pricing, side);
+    deleted.add(changeFile.slice('changes/'.length));
+    // The record of the unlink has that tie too, but the claim does not name that answer.
+    expect(await messages()).toContain('is tied to src/new.ts, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink');
+  });
+
+  it('do not say to take out what somebody wrote by hand in a claim that has the doubt stored', async () => {
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    const line = '      changeId: chg-00000001\n';
+    await edit('capability', pricing, line, `${line}      confirmedAt: 2026-12-20T09:00:00Z\n`);
+    await edit('capability', pricing, 'strength: asserts-real\n', 'strength: asserts-real\n        acceptedIn: chg-0000000z\n');
+    const said = await messages();
+    expect(said).toContain('says who confirmed it or when, and none of its answers confirmed it: put the claim back from git as it was. Without that it stays in doubt');
+    expect(said).toMatch(/with another acceptedIn than changes\/\S+: put the claim back from git as it was\. Without that it stays in doubt/);
+    expect(said).not.toMatch(/take .* out/);
+  });
+
+  it('say to add it again when an answer that confirms comes after the doubt, as of any claim', async () => {
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    const before = await letGo({ tests: [taxTest] });
+    const last = await letGo({ targets: [notice] });
+    // No command clears a doubt yet, so the answer that does is written here.
+    for (const [from, to] of [['op: unlink', 'op: confirm'], ['status: in-doubt', 'status: confirmed']] as const) await edit('change', last, from, to);
+    await edit('change', last, `    why: ${why}\n`, '');
+    const text = await read('change', last);
+    await store.write('change', last, text.replace(/ {4}from:\n(?: {6}.*\n)+/, ''));
+    expect(parseDocument('changeRecord', await read('change', last)).ok).toBe(true);
+    expect(await operationOf(last)).toMatchObject({ op: 'confirm', after: idOf(before) });
+    const line = '      changeId: chg-00000001\n';
+    await edit('capability', pricing, line, `${line}      confirmedBy:\n        type: human\n        name: ${pedro}\n      confirmedAt: 2026-12-27T08:00:00Z\n`);
+    await edit('capability', pricing, 'status: in-doubt', 'status: confirmed');
+    expect(await lintStore(store)).toEqual([]);
+    deleted.add(`${added}.yaml`);
+    expect((await lintStore(store)).map(({ problem }) => problem).join()).toContain('take the claim out and add it again');
+  });
+
   it('do not say to take it out when the record that brought it was discarded, nor to add it again when its file cannot be read whole', async () => {
     code.set(price, { value: 'x' });
     await letGo({ targets: [price] });
@@ -552,16 +713,38 @@ describe('the messages about a claim that was left in doubt', () => {
   });
 });
 
-describe('a claim that was left in doubt and is in two capabilities', () => {
-  it('is said to be left only as its last answer left it, and not as the record that brought it says', async () => {
+describe('a claim in doubt that is in two capabilities', () => {
+  const twice = `claim id ${rule} is also used in capabilities/billing.yaml: leave it only once, `;
+  const every = 'with every tie that any of them has';
+  const saidOf = async (id: string): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem).filter((problem) => problem.startsWith(`claim id ${id} `));
+  const copyTo = (text: string): Promise<void> => store.write('capability', 'billing', text.replace(`id: ${pricing}`, 'id: billing'));
+
+  it('is said to be left in doubt, as its last answer left it, whichever of the two has the doubt, and with every tie', async () => {
     const before = await read('capability', pricing);
     code.set(price, { value: 'x' });
     await letGo({ targets: [price] });
-    await store.write('capability', 'billing', before.replace(`id: ${pricing}`, 'id: billing'));
-    const said = (await lintStore(store)).map(({ problem }) => problem);
-    expect(said).toContain(`claim id ${rule} is also used in capabilities/billing.yaml: leave it only once, in doubt, as its last answer left it`);
-    // The other one is as it was.
-    expect(said).toContain(`claim id ${purpose} is also used in capabilities/billing.yaml: leave it only once, as its change record says, with every tie that any of them has`);
+    const after = await read('capability', pricing);
+    for (const [first, second] of [[before, after], [after, before], [after, after]] as const) {
+      await copyTo(first);
+      await store.write('capability', pricing, second);
+      expect(await saidOf(rule)).toEqual([`${twice}in doubt, as its last answer left it, ${every}`]);
+      // The other one is as it was.
+      expect(await saidOf(purpose)).toEqual([`claim id ${purpose} is also used in capabilities/billing.yaml: leave it only once, as its change record says, ${every}`]);
+    }
+  });
+
+  it('is said so also when "inferred" is written over the doubt in both', async () => {
+    code.set(price, { value: 'x' });
+    await letGo({ targets: [price] });
+    await edit('capability', pricing, 'status: in-doubt', 'status: inferred');
+    await copyTo(await read('capability', pricing));
+    expect(await saidOf(rule)).toEqual([`${twice}in doubt, as its last answer left it, ${every}`]);
+  });
+
+  it('is not said to be as an answer left it when nobody has answered', async () => {
+    await copyTo(await read('capability', pricing));
+    await edit('capability', pricing, 'status: inferred', 'status: in-doubt');
+    expect(await saidOf(rule)).toEqual([`${twice}in doubt, ${every}`]);
   });
 });
 

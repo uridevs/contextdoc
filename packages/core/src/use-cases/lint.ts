@@ -3,7 +3,7 @@ import { changeId, claimId, type Capability, type ChangeRecord, type Claim } fro
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, lastAnswersOf, lastByOrder, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
+import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saysInDoubt, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -63,6 +63,14 @@ export async function readWholeStore(store: Store): Promise<StoreReading> {
   return { ...again, problems: again.problems.filter(({ file, problem }) => seen.has(`${file}\0${problem}`)) };
 }
 
+/** How a claim that is in several capabilities has to be left. The record that brought it has no doubt. */
+function whichToLeave(copies: readonly CheckedClaim[], its: ClaimRecords | undefined): string {
+  const inDoubt = copies.some(({ status, whole }) => status === 'in-doubt' || (whole !== undefined && saysInDoubt(whole, its)));
+  if (!inDoubt && !isLeftInDoubt(its)) return 'as its change record says';
+  const isAnswered = (its?.answers ?? []).length > 0 || copies.some(({ whole }) => whole?.answeredIn !== undefined);
+  return [...(inDoubt ? ['in doubt'] : []), ...(isAnswered ? ['as its last answer left it'] : [])].join(', ');
+}
+
 type Report = (file: string, problem: string, names?: readonly string[]) => void;
 
 // A file that fails its schema still counts for the checks across files, with what can be read of it.
@@ -83,6 +91,7 @@ async function readOnce(store: Store): Promise<StoreReading> {
   for (const capability of capabilities) {
     const { file, claims } = capability;
     for (const { id, status, sources, provenance, whole } of claims) {
+      const its = byClaim.get(id);
       const first = claimFiles.get(id);
       if (first === undefined) claimFiles.set(id, capability);
       // Two files that would take one name are said to be so, and not claim by claim.
@@ -90,15 +99,13 @@ async function readOnce(store: Store): Promise<StoreReading> {
         // To leave it only in a file that is then put back or taken out would lose it.
         const notRead = [...new Set([first, capability])].filter((one) => one.capability === undefined).map((one) => one.file);
         const mend = notRead.length === 0 ? '' : `mend first ${notRead.join(' and ')}, which cannot be read whole, and then `;
-        // The record that brought it has no doubt.
-        const inDoubt = capabilities.some((one) => one.claims.some((claim) => claim.id === id && claim.status === 'in-doubt'));
-        const which = inDoubt ? 'in doubt, as its last answer left it' : 'as its change record says, with every tie that any of them has';
-        report(file, `claim id ${id} is also used in ${first.file}: ${mend}leave it only once, ${which}`);
+        const which = whichToLeave(capabilities.flatMap((one) => one.claims.filter((claim) => claim.id === id)), its);
+        report(file, `claim id ${id} is also used in ${first.file}: ${mend}leave it only once, ${which}, with every tie that any of them has`);
       }
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
-      const why = whole === undefined ? whyNoRecord({ status, provenance }, changeFiles, names) : [...whyNotWhatIsRecorded(whole, recorded), ...whatIsMissingOf(whole, recorded)];
+      const why = whole === undefined ? whyNoRecord({ provenance }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt' }) : [...whyNotWhatIsRecorded(whole, recorded), ...whatIsMissingOf(whole, recorded)];
       why.forEach((reason) => {
         report(file, `claim ${id} ${reason}`);
       });
@@ -183,11 +190,11 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
   return [
-    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
+    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
     ...whyNoAnswer(claim, recorded),
     ...whyNoAnswerBefore(claim, recorded),
     ...whyNotFromTheList(claim, recorded),
-    ...whyNotBroughtBy(claim, named, its?.added[0]?.claim.provenance.changeId),
+    ...whyNotBroughtBy(claim, named, its),
     ...whyNotAsRecorded(claim, its),
   ];
 }
@@ -202,13 +209,19 @@ function whatIsMissingOf(claim: Claim, recorded: Recorded): string[] {
   const { byClaim, changeFiles, names } = recorded;
   const { confirmed, stops } = answersBack(claim, byClaim.get(claim.id));
   return [
-    ...whyNoRecord(claim, changeFiles, names),
+    // One that is good is not in doubt without that record.
+    ...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: saysInDoubt(claim, byClaim.get(claim.id)) }),
     ...(confirmed && stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) ? [answerIsMissing(stops.change, names)] : []),
   ];
 }
 
 function answerIsMissing(change: string, names: Names): string {
   return `has an answer in ${change}, before its last one, which has no change record${howToPutBack({ changeId: change }, names)}`;
+}
+
+/** Whether a claim has a doubt that no answer has resolved, stored in it or only in its records. No message leads out of it. */
+function isKeptInDoubt({ id, status }: Claim, { byClaim }: Recorded): boolean {
+  return status === 'in-doubt' || isLeftInDoubt(byClaim.get(id));
 }
 
 /** Whether the last answer that it names is there. */
@@ -225,7 +238,7 @@ function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
     const lost = { changeId: answeredIn, recordedAt: whenItWasAnswered(claim) };
     const isMissing = `has its last answer in ${answeredIn}, which has no change record`;
     // To confirm it again would clear a doubt that nobody resolved.
-    if (claim.status === 'in-doubt') return [`${isMissing}${howToPutBack(lost, recorded.names)}. ${staysInDoubt}`];
+    if (isKeptInDoubt(claim, recorded)) return [`${isMissing}${howToPutBack(lost, recorded.names)}. ${staysInDoubt}`];
     return [`${isMissing}${howToPutBack(lost, recorded.names, answerAgain)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
@@ -268,11 +281,12 @@ function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
   return [...neverAdded].map((name) => `was answered by ${name}, whom no change record ever added to the list of who can answer. ${what}`);
 }
 
-function whyNoRecord({ status, provenance }: Pick<CheckedClaim, 'status' | 'provenance'>, changeFiles: Recorded['changeFiles'], names: Names): string[] {
+/** `isKept`: whether it has a doubt that no answer has resolved. `saysSo`: whether it is shown in doubt while that record is not there. */
+function whyNoRecord({ provenance }: Pick<CheckedClaim, 'provenance'>, changeFiles: Recorded['changeFiles'], names: Names, { isKept, saysSo }: { isKept: boolean; saysSo: boolean }): string[] {
   if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
   const isMissing = `refers to change ${provenance.changeId}, which has no change record`;
   // To add it again would clear a doubt that nobody resolved.
-  if (status === 'in-doubt') return [`${isMissing}${howToPutBack(provenance, names)}. ${staysInDoubt}`];
+  if (isKept) return [`${isMissing}${howToPutBack(provenance, names)}${saysSo ? `. ${staysInDoubt}` : ''}`];
   return [`${isMissing}${howToPutBack(provenance, names, addAgain)}`];
 }
 
@@ -491,18 +505,18 @@ function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recorded
 }
 
 /** Why the change that a claim names did not bring it. When the record of that change cannot be read, nobody knows. */
-function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], broughtBy: string | undefined): string[] {
+function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], its: ClaimRecords | undefined): string[] {
   const [first] = named;
   if (first === undefined) return [];
-  const its = named.filter(({ record }) => record.delta.some((operation) => operation.op === 'add' && operation.claim.id === claim.id));
-  const [one] = its;
+  const those = named.filter(({ record }) => record.delta.some((operation) => operation.op === 'add' && operation.claim.id === claim.id));
+  const [one] = those;
   if (one === undefined) {
-    return [`refers to change ${first.record.id}, and ${first.file} did not bring it: put back ${broughtBy ?? 'the id of the change that did'}`];
+    return [`refers to change ${first.record.id}, and ${first.file} did not bring it: put back ${its?.added[0]?.claim.provenance.changeId ?? 'the id of the change that did'}`];
   }
-  if (its.some(({ record }) => record.status !== 'discarded')) return [];
+  if (those.some(({ record }) => record.status !== 'discarded')) return [];
   const wasDiscarded = `refers to change ${one.record.id}, and ${one.file} was discarded`;
   const putBack = 'put that record back from git as it was';
-  return [claim.status === 'in-doubt' ? `${wasDiscarded}: ${putBack}. ${staysInDoubt}` : `${wasDiscarded}: take the claim out, or ${putBack}`];
+  return [claim.status === 'in-doubt' || isLeftInDoubt(its) ? `${wasDiscarded}: ${putBack}. ${staysInDoubt}` : `${wasDiscarded}: take the claim out, or ${putBack}`];
 }
 
 /** What the checks need of a claim. Only its id is sure to be there when its file fails the schema. */
