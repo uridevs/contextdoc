@@ -7,8 +7,8 @@ import type { Line } from './lines.js';
 // a folder between single quotes when it has more than letters. For any other, it is said in words.
 
 const heading = 'These files stop every command that stores a name, an owner or an answer. What to do with each one:';
-/** Also those that no branch has any more, where the good version can be too. */
-const everyCommit = '--all --reflog';
+/** What a person changes for the id of the version that they choose. A shell reads it as a word, and git as no id. */
+const chosen = 'PUT_THE_ID_HERE';
 const again = 'Then run ctxdoc lint again: it can name something that this was hiding.';
 
 /** The folder is the one of the store, as the person sees it from where they are. None when there is nothing to do. */
@@ -50,30 +50,52 @@ function linesOf(way: WayOut, folder: string): Line[] {
         ? [say('put back the good version, which git has in a commit'), { command: `${at.git} restore --source=${way.commit} --staged --worktree -- ${at.spec}` }]
         : [say('put back the good version, which is the one that was added with git add'), { command: `${at.git} restore --worktree -- ${at.spec}` }];
     }
-    case 'look': {
-      const what = way.inCommits
-        ? 'nobody can tell from here which version is the good one, and commits have some that can be. Look at them before you change or take out anything'
-        : 'nobody can tell from here whether what was added with git add is good. Look at it before you change or take out anything';
-      // By the change, in any folder and with any name, and with none, every record that was there. So the name of the file does not count.
-      const git = way.inCommits ? gitAt(way.file, folder) : at?.git;
-      if (git === undefined) return [say(`${what}${where}`)];
-      const command = way.inCommits ? `log ${everyCommit} --name-status -- ':(top,glob)**/*${way.change ?? 'chg-'}*'` : `show ':./${posix.basename(way.file)}'`;
-      return [say(what), { command: `${git} ${command}` }];
-    }
+    case 'look':
+      return [...(way.added === true ? linesToLookAtAdded(way, at, where) : []), ...(way.inCommits ? linesToChoose(way, at, folder) : [])];
     case 'take-out': {
-      const first = way.isOnlyCopy ? 'there is no other copy of it, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, ' : '';
+      const first = way.isOnlyCopy ? 'no other copy of it was found, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, ' : '';
       const from = way.added ? ' and of what was added with git add' : '';
       const look = way.inCommits ? '. Before, look at what the commits have of it' : '';
-      const log = at !== undefined && way.inCommits ? [{ command: `${at.git} log ${everyCommit} -- ${at.spec}` }] : [];
+      const log = at !== undefined && way.inCommits ? [{ command: `${at.git} log -- ${at.spec}` }] : [];
       const isPlaced = at === undefined ? where : '';
       // Any other record is what somebody wrote, and nothing can make it again. So no command is given that deletes it.
       if (way.holds === 'other') {
-        return [say(`${first}git never had it good: correct what is wrong in it, and take it out of the store${from} only if it never was a change record${isPlaced}${look}`), ...log];
+        return [say(`${first}no good version of it was found in git: correct what is wrong in it, and take it out of the store${from} only if it never was a change record${isPlaced}${look}`), ...log];
       }
-      const what = `${first}git never had it good, so take it out of the store${from}${isPlaced}${look}`;
+      const what = `${first}no good version of it was found in git, so take it out of the store${from}${isPlaced}${look}`;
       return at === undefined ? [say(what)] : [say(what), ...log, { command: way.added ? `${at.git} rm -f -- ${at.spec}` : `rm -- ${at.path}` }];
     }
   }
+}
+
+type Look = Extract<WayOut, { do: 'look' }>;
+type Place = NonNullable<ReturnType<typeof placeOf>>;
+
+function linesToLookAtAdded({ file }: Look, at: Place | undefined, where: string): Line[] {
+  const what = `  ${file}: nobody can tell from here whether what was added with git add is good. Look at it before you change or take out anything`;
+  if (at === undefined) return [`${what}, and if it is good, put it back as it was added${where}`];
+  return [`${what}:`, { command: `${at.git} show ':./${posix.basename(file)}'` }, '  If it is good, put it back:', { command: `${at.git} restore --worktree -- ${at.spec}` }];
+}
+
+/**
+ * The tool does not choose here: git shows all that it has, and the person writes the id of the good one in the command that puts it back.
+ * That is the id of what is in the file, because in that commit the file can have another name or be in another folder. As it is printed,
+ * with nothing chosen, or with the id of a commit, the command ends before it writes.
+ */
+function linesToChoose({ file, change }: Look, at: Place | undefined, folder: string): Line[] {
+  const what = `  ${file}: nobody can tell from here which version is the good one. Look at the ones that git has, also in other branches, tags and stashes and in what was undone, before you change or take out anything`;
+  const none = '  If none is good, correct the file by hand, or take it out of the store.';
+  const its = 'In what the other command shows, it is the one after the two dots, in the line that starts with index';
+  // Every change of a stash is in a merge, and git gives no id for a file that only has another name.
+  const log = 'log --all --reflog --full-history -m -p --no-renames';
+  const git = at?.git ?? gitAt(file, folder);
+  if (git === undefined) return [`${what}, with git ${log}, in ${folder}. git cat-file blob, with the id after the two dots in the line that starts with index, prints the good one, to copy it into the file`, none];
+  // By the change, in any folder and with any name, and with none, every record that was there. When the name of the file does not say it, all of its folder too.
+  const specs = `${change !== undefined && file.includes(change) ? '' : '. '}':(top,glob)**/*${change ?? 'chg-'}*'`;
+  const look = [`${what}:`, { command: `${git} ${log} -- ${specs}` }];
+  if (at === undefined) return [...look, `  To see the good one whole, write its id in place of ${chosen}. ${its}. Then copy what this prints into the file:`, { command: `${git} cat-file blob ${chosen}` }, none];
+  const put = `id=${chosen}; ${git} cat-file -e "$id^{blob}" && ${git} cat-file blob "$id" > ${at.path} && ${git} add -- ${at.spec}`;
+  return [...look, `  To put back the good one, write its id in place of ${chosen}. ${its}:`, { command: put }, none];
 }
 
 /**
