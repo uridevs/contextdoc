@@ -408,6 +408,22 @@ describe('the way out of a file that stops the commands', () => {
       expect(await ways()).toEqual([fromCommit('a2', 'c2')]);
     });
 
+    it('and goes before the newest version, when somebody put back the one before it as it was', async () => {
+      git.set(fileOf('a1'), committed(textOf(first), textOf({ id: 'a1', list: [marta] })));
+      git.set(fileOf('a2'), committed(textOf(second), textOf({ ...second, list: [marta, pedro] })));
+      await now('a1', textOf(first));
+      await now('a2', '');
+      expect(await ways()).toEqual([fromCommit('a2')]);
+    });
+
+    it('and the newest version goes first, when it agrees with the others as they are', async () => {
+      const mended = textOf(second).replace(/intent: .*/, 'intent: Mended.');
+      await made(first);
+      git.set(fileOf('a2'), committed(textOf(second), mended));
+      await now('a2', '');
+      expect(await ways()).toEqual([fromCommit('a2', 'c2')]);
+    });
+
     it('and in a ring, first the one that no commit has as it is', async () => {
       const current = await made({ id: 'a1', after: ['a2'], list: [ada], add: [] });
       git.set(fileOf('a1'), committed(textOf({ id: 'a1', list: [ada] }), current));
