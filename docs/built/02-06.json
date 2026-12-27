@@ -1,0 +1,42 @@
+{
+  "kind": "new",
+  "part": "Claims",
+  "summary": "Whoever is on the list of who can answer can add people to it and take people out.",
+  "can": [
+    "Add one or more people to the list of who can answer, when your own name is on it.",
+    "Take people out of the list, yourself too, while somebody is left on it.",
+    "See the whole list as it will be before you answer, with who comes in, who goes out, and who stays out without being named.",
+    "Settle the list with one change, after joining two branches that changed it in different ways.",
+    "Go on with another name in git: the list says which steps to follow."
+  ],
+  "rules": [
+    "Only y or yes changes the list. With any other answer, or none, nothing is saved.",
+    "Somebody whose name is not on the list cannot change it. They are refused before the question, and told who can answer.",
+    "The list is never left with nobody: to take out the last person, add somebody else first.",
+    "What somebody confirmed stays confirmed after they leave the list, with their name.",
+    "Each name of the command is one person, and the question says how many people. When one of the names is refused, nothing of the command is saved.",
+    "A name that differs from another only in capital letters, or in characters that are not seen, is not refused: the question warns and shows both.",
+    "A name that holds an e-mail is refused, and the message does not repeat it.",
+    "When the list or the name of the person changes while the question is open, a yes saves nothing, and the message says to start again.",
+    "After joining two branches that changed the list, only whoever is in the last change of both can answer. If the two do not say the same, the check does not end well until the list is changed again. Whoever is not in both and is not named in that change stays out.",
+    "A change of the list does not count on another computer until it gets there through git. Until then, somebody who was taken out can go on answering there.",
+    "The names stay in the history of git after somebody leaves the list."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. A person has to do these steps, in a terminal that no agent opened. Every step runs from the root of the clone. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is, and give git a name for you in this clone. It prints nothing. Run: cp -R fixtures/sample-store try-02-06 && git config user.name \"Ada Example\"",
+    "Start the list of who can answer. Write y and press Enter: it says that the list was started with Ada Example. Run: node packages/cli/dist/bin.js people start --store try-02-06",
+    "Add Marta Example. It shows the list with both, and that Marta comes in, and asks. Write y and press Enter: it says that the list was changed, and which file has to go in a commit. Run: node packages/cli/dist/bin.js people add \"Marta Example\" --store try-02-06",
+    "Write a name without quotes. The question says that it adds 2 people, Example and Luis. Press Enter: it says that nothing was saved. Run: node packages/cli/dist/bin.js people add Luis Example --store try-02-06",
+    "Add the same name in small letters. It warns that only capital letters, or characters that are not seen, tell it apart from Marta Example. Press Enter: nothing is saved. Run: node packages/cli/dist/bin.js people add \"marta example\" --store try-02-06",
+    "Take the name of Marta in git, and confirm a rule. Write y and press Enter: it says that the rule was confirmed. Run: git config user.name \"Marta Example\" && node packages/cli/dist/bin.js confirm clm-00000002 --store try-02-06",
+    "Go back to the first name, and take Marta out. It shows the list with only Ada Example, and asks. Write y and press Enter: it says that the list was changed. Run: git config user.name \"Ada Example\" && node packages/cli/dist/bin.js people remove \"Marta Example\" --store try-02-06",
+    "As Marta, add yourself again. It is refused with no question: it says that Marta Example is not on the list, and that Ada Example can answer. Run: git config user.name \"Marta Example\" && node packages/cli/dist/bin.js people add \"Marta Example\" --store try-02-06",
+    "See the capability. The rule that Marta confirmed is still confirmed, with her name. Run: node packages/cli/dist/bin.js show order-pricing --store try-02-06",
+    "Take a new name in git, and see the list. It says that you are not on it, and the three steps to go on with the new name. Run: git config user.name \"Ada Sample\" && node packages/cli/dist/bin.js people --store try-02-06",
+    "Follow the first two: put the old name back, and add the new one. Write y and press Enter: it says that the list was changed. Run: git config user.name \"Ada Example\" && node packages/cli/dist/bin.js people add \"Ada Sample\" --store try-02-06",
+    "Follow the third: set the new name again. The list has both names, and it says that you are on it as Ada Sample. Run: git config user.name \"Ada Sample\" && node packages/cli/dist/bin.js people --store try-02-06",
+    "Check. There is nothing to review. Run: node packages/cli/dist/bin.js check --store try-02-06",
+    "Leave the clone as it was. Run: rm -r try-02-06 && git config --unset user.name"
+  ]
+}
