@@ -202,6 +202,15 @@ describe('the question', () => {
     });
   });
 
+  it('names once what stays, also when the claim is tied twice to it', async () => {
+    expect((await run(['link', tax, pricing])).code).toBe(0);
+    const [tie = ''] = new RegExp(` +- target: ${pricing}\\n +mode: file\\n.*\\n`).exec(await readFile(at(capability), 'utf8')) ?? [];
+    await edit(capability, tie, tie + tie);
+    const said = whole(await unlink({ id: tax, code: [order] }, { answer: no })).split('\n');
+    expect(said.filter((line) => line.endsWith(`): ${pricing}`))).toHaveLength(2);
+    expect(said.filter((line) => line === `  But ${pricing} stays, so a change in it still counts.`)).toHaveLength(1);
+  });
+
   it('of only a test says nothing of changes in code', async () => {
     const result = await unlink({ tests: [takes, others] }, { answer: no });
     expect(whole(result)).not.toMatch(/counts any more|doubt|no code/);
