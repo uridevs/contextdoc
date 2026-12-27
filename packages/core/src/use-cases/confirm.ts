@@ -3,7 +3,7 @@ import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { readRecorded } from './lint.js';
+import { readWithRecords } from './lint.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -89,9 +89,7 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const { store, anchoring } = context;
   assertClaimId(id);
   const inGit = await context.nameInGit();
-  // The claim is read before the records: see readRecorded.
-  const { capability, claim } = await findClaim(context, id);
-  const recorded = await readRecorded(store);
+  const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   const [shown] = await shownClaims([claim], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');

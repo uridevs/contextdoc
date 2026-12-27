@@ -1,0 +1,422 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  addCapability,
+  addClaim,
+  askToConfirm,
+  askToUnlink,
+  checkClaims,
+  claimsOfFile,
+  confirmClaim,
+  createMemoryStore,
+  encodeId,
+  initStore,
+  linesOfWhy,
+  linkClaim,
+  lintStore,
+  listCapabilities,
+  parseDocument,
+  readCapability,
+  renderStoreViews,
+  serializeDocument,
+  showCapability,
+  unlinkClaim,
+  type Anchoring,
+  type Claim,
+  type CodeText,
+  type ConfirmContext,
+  type LinkClaimInput,
+  type ShownClaim,
+  type Store,
+  type TestResolution,
+  type UnlinkInput,
+  type Unresolved,
+} from '../../src/index.js';
+import { peopleRecord } from '../../src/testing/index.js';
+
+// ADR-0024, "Every answer has its record": a tie that the records of a claim have and the claim does not.
+
+const agent = { type: 'agent', name: 'Claude Code', model: 'a-model' } as const;
+const [ada, pedro] = ['Ada Example', 'Pedro Example'];
+const [price, notice, whole] = ['src/pricing.ts#priceOrder', 'src/notice.ts#sendNotice', 'src/limits.ts'];
+const [bulkTest, taxTest] = ['test/pricing.test.ts#takes 10 % off', 'test/pricing.test.ts#adds the tax'];
+const [pricing, rule] = ['order-pricing', 'clm-00000002'];
+
+let store: Store;
+let context: ConfirmContext;
+/** What each target has now. */
+let code: Map<string, string>;
+/** The files of changes/ that nobody finds, and those that are there with other text. */
+let deleted: Set<string>;
+let spoiled: Set<string>;
+
+function valueOf(target: string): Promise<Extract<TestResolution, { ok: true }> | Unresolved> {
+  const found = code.get(target);
+  return Promise.resolve(found === undefined ? { ok: false, reason: 'not-there', problem: 'write it well' } : { ok: true, fingerprint: `v1:${found}`, pieces: [] });
+}
+async function textOf(target: string): ReturnType<CodeText['textOf']> {
+  const found = await valueOf(target);
+  return found.ok ? { ok: true, passages: [{ line: 3, text: found.fingerprint }] } : found;
+}
+const anchoring: Anchoring & CodeText = {
+  resolve: ({ path, symbol }) => valueOf(`${path}#${symbol}`),
+  resolveSignature: async ({ path, symbol }) => {
+    const found = await valueOf(`${path}#${symbol}`);
+    return found.ok ? { ...found, fingerprint: `${found.fingerprint} from outside`, leavesOut: true, returnsNotWritten: [] } : found;
+  },
+  resolveFile: valueOf,
+  resolveTest: ({ path, title }) => valueOf(`${path}#${title}`),
+  textOf: (path, symbol) => textOf(symbol === undefined ? path : `${path}#${symbol}`),
+  textOfTest: (path, title) => textOf(`${path}#${title}`),
+};
+
+beforeEach(async () => {
+  let next = 0;
+  code = new Map([[price, 'sum'], [notice, 'twice'], [whole, '5'], [bulkTest, '9000'], [taxTest, '9360']]);
+  [deleted, spoiled] = [new Set(), new Set()];
+  const memory = createMemoryStore();
+  store = {
+    ...memory,
+    files: async (kind) =>
+      (await memory.files(kind))
+        .filter((file) => kind !== 'change' || !deleted.has(file.name))
+        .map((file) => (kind === 'change' && spoiled.has(file.name) ? { name: file.name, ok: true, text: 'nothing of a record' } : file)),
+  };
+  context = {
+    store,
+    anchoring,
+    clock: { now: () => new Date('2026-12-26T09:30:00Z') },
+    ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, (next += 1)]) },
+    nameInGit: () => Promise.resolve(ada),
+  };
+  await initStore(store, { project: 'sample-app' });
+  const people = peopleRecord({ id: 'a1', list: [ada, pedro] });
+  await store.write('change', people.name, people.text);
+  await addCapability(store, { id: pricing, title: 'Order price', summary: 'The price.', owners: [], paths: [] });
+  await addClaim(context, {
+    ...{ capability: pricing, kind: 'rule', audience: 'both', text: 'Five or more copies get 10% off.', alternatives: [], actor: agent },
+    ...{ sources: [{ type: 'ticket', ref: 'SHOP-12' }], atCommit: '0123456789abcdef0123456789abcdef01234567' },
+  });
+});
+
+/** Each of these gives the file of its record, as a message names it. */
+async function link(targets: readonly string[], more: Partial<LinkClaimInput> = {}, where = store): Promise<string> {
+  return (await linkClaim({ ...context, store: where }, { claim: rule, targets, actor: agent, ...more })).changeFile;
+}
+const linkTest = (target: string, strength: 'asserts-real' | 'runs-only' = 'asserts-real'): Promise<string> => link([], { tests: [{ target, strength }] });
+async function confirm(): Promise<string> {
+  return (await confirmClaim(context, await askToConfirm(context, rule))).changeFile;
+}
+const asked = (change: Partial<UnlinkInput>): UnlinkInput => ({ claim: rule, targets: [], tests: [], reason: 'It has nothing to do with it.', ...change });
+async function letGo(change: Partial<UnlinkInput>): Promise<string> {
+  return (await unlinkClaim(context, await askToUnlink(context, asked(change)))).changeFile;
+}
+const nameOf = (file: string): string => file.slice('changes/'.length);
+
+const claimNow = async (): Promise<Claim> => onlyOne((await readCapability(store, pricing)).claims);
+const shown = async (where = store): Promise<ShownClaim> => onlyOne((await showCapability({ store: where, anchoring }, pricing)).claims);
+function onlyOne<T>(all: readonly T[]): T {
+  const [one] = all;
+  if (one === undefined || all.length > 1) throw new Error('there is not one');
+  return one;
+}
+async function editClaim(change: (claim: Claim) => Claim): Promise<void> {
+  const capability = await readCapability(store, pricing);
+  await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims: capability.claims.map(change) }));
+}
+/** By hand. */
+const takeOut = (target: string): Promise<void> =>
+  editClaim(({ tests, ...claim }) => {
+    const left = tests?.filter((tie) => tie.target !== target) ?? [];
+    return { ...claim, anchors: claim.anchors.filter((tie) => tie.target !== target), ...(left.length > 0 && { tests: left }) };
+  });
+/** What was made on the other side is thrown away, but for its records: a conflict where one side was kept whole. */
+async function leftOut(other: () => Promise<unknown>): Promise<void> {
+  const side = (await store.read('capability', pricing)) ?? '';
+  await other();
+  await store.write('capability', pricing, side);
+}
+
+const problems = async (where = store): Promise<string[]> => (await lintStore(where)).map(({ file, problem }) => `${file}: ${problem}`);
+const isNot = (target: string, file: string, its = ''): string => `is not tied to ${target}, and ${file}${its} has that tie: put it back as it is there`;
+/** Lint and check name it, with the claim, the target and the file, and show and the views have the claim in doubt. */
+async function isNamed(...reasons: readonly string[]): Promise<void> {
+  const wrong = reasons.map((reason) => `capabilities/${pricing}.yaml: claim ${rule} ${reason}`);
+  expect(await problems()).toEqual(wrong);
+  const checked = await checkClaims({ store, anchoring });
+  expect(checked.problems.map(({ file, problem }) => `${file}: ${problem}`)).toEqual(wrong);
+  expect(checked.toReview).toMatchObject([{ claim: rule, status: 'in-doubt', records: reasons }]);
+  const claim = await shown();
+  expect(claim.status).toBe('in-doubt');
+  expect(linesOfWhy(claim).filter((line) => line.startsWith('In doubt: it'))).toEqual(reasons.map((reason) => `In doubt: it ${reason}`));
+  await renderStoreViews({ store, anchoring });
+  for (const view of ['product', 'technical']) expect(await store.read('view', `${pricing}.${view}`)).toMatch(new RegExp(`_\\(in-doubt, (not tied, )?${rule}\\)_`));
+}
+async function nothingIsNamed(status = 'inferred'): Promise<void> {
+  expect(await problems()).toEqual([]);
+  expect(await shown()).toMatchObject({ status });
+}
+
+describe('a tie that is not in the claim is named, and puts it in doubt', () => {
+  it('when only a record of link has it, also when its code had changed: taking it out ends no doubt', async () => {
+    const file = await link([price, notice]);
+    code.set(notice, 'once');
+    expect((await shown()).status).toBe('in-doubt');
+    await takeOut(notice);
+    await isNamed(isNot(notice, file));
+  });
+
+  it('when it is a test', async () => {
+    await link([price]);
+    const file = await linkTest(bulkTest);
+    await takeOut(bulkTest);
+    await isNamed(isNot(bulkTest, file));
+  });
+
+  it('when the last answer has it, as before', async () => {
+    await link([price]);
+    const file = await confirm();
+    await takeOut(price);
+    await isNamed(isNot(price, file, ', its last answer,'));
+  });
+
+  it('when an answer before the last one has it, and the last one neither has it nor let it go', async () => {
+    await link([price, notice, whole]);
+    const file = await confirm();
+    await takeOut(notice);
+    await letGo({ targets: [whole] });
+    const claim = await claimNow();
+    expect(claim).toMatchObject({ status: 'in-doubt' });
+    expect((await problems()).join()).toContain(isNot(notice, file));
+    expect((await shown()).status).toBe('in-doubt');
+  });
+
+  /** The record of an answer without a tie that it has. */
+  async function withoutIn(file: string, target: string): Promise<string> {
+    const read = parseDocument('changeRecord', (await store.read('change', nameOf(file).replace('.yaml', ''))) ?? '');
+    if (!read.ok) throw new Error(read.problems.join());
+    const delta = read.value.delta.map((one) => (one.op === 'confirm' ? { ...one, anchors: one.anchors.filter((tie) => tie.target !== target) } : one));
+    return serializeDocument('changeRecord', { ...read.value, delta });
+  }
+
+  it('when an answer has it from before the one that confirmed the claim, which does not', async () => {
+    await link([price, notice, whole]);
+    const file = await letGo({ targets: [whole] });
+    const last = await confirm();
+    await store.write('change', nameOf(last).replace('.yaml', ''), await withoutIn(last, notice));
+    await takeOut(notice);
+    await isNamed(isNot(notice, file));
+  });
+
+  it('with the record of link, when the last answer is in two files and only one of them has it', async () => {
+    const file = await link([price, notice]);
+    const last = await confirm();
+    const [text, other] = [(await store.read('change', nameOf(last).replace('.yaml', ''))) ?? '', await withoutIn(last, notice)];
+    deleted.add(nameOf(last));
+    await store.write('change', 'one', text);
+    await store.write('change', 'other', other);
+    await takeOut(notice);
+    expect((await problems()).join()).toContain(isNot(notice, file));
+  });
+
+  it('when it was made after the last answer', async () => {
+    await link([price]);
+    await confirm();
+    const file = await link([notice]);
+    await takeOut(notice);
+    await isNamed(isNot(notice, file));
+  });
+
+  it('when one side of two that only had link was kept whole', async () => {
+    await link([price]);
+    let file = '';
+    await leftOut(async () => { file = await link([notice]); });
+    await link([whole]);
+    await isNamed(isNot(notice, file));
+  });
+
+  it('when the side of an answer was kept whole, and the other one had a link', async () => {
+    await link([price]);
+    let file = '';
+    await leftOut(async () => { file = await link([notice]); });
+    // The answer was made where nobody had that link.
+    deleted.add(nameOf(file));
+    await confirm();
+    deleted.clear();
+    await isNamed(isNot(notice, file));
+  });
+
+  it('when the side of a link was kept whole, and an answer let nothing of it go', async () => {
+    await link([price, notice]);
+    await leftOut(confirm);
+    await nothingIsNamed();
+    await takeOut(notice);
+    expect((await problems()).join()).toContain(`is not tied to ${notice}`);
+  });
+
+  it('when it was let go, tied again, confirmed and then taken out', async () => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    await link([notice]);
+    const file = await confirm();
+    await takeOut(notice);
+    await isNamed(isNot(notice, file, ', its last answer,'));
+  });
+
+  it('with the last record of link that has it, and one line for each tie', async () => {
+    await link([price, notice]);
+    await takeOut(notice);
+    await takeOut(price);
+    const files: string[] = [];
+    await leftOut(async () => { files.push(await link([notice])); });
+    await leftOut(async () => { files.push(await link([price])); });
+    const [ofNotice = '', ofPrice = ''] = files;
+    await isNamed(isNot(price, ofPrice), isNot(notice, ofNotice));
+  });
+
+  it('and it is not any more once it is put back as it is in that file', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    code.set(bulkTest, '9001');
+    const file = await confirm();
+    const accepted = (await claimNow()).tests;
+    await letGo({ targets: [notice] });
+    // The last answer does not have it: nobody could tell that when it was given.
+    const last = (await store.list('change')).at(-1) ?? '';
+    const read = parseDocument('changeRecord', (await store.read('change', last)) ?? '');
+    if (!read.ok) throw new Error(read.problems.join());
+    const delta = read.value.delta.map((one) => { const its = { ...one }; if (its.op === 'unlink') delete its.tests; return its; });
+    await store.write('change', last, serializeDocument('changeRecord', { ...read.value, delta }));
+    await takeOut(bulkTest);
+    await isNamed(isNot(bulkTest, file));
+    await editClaim((claim) => ({ ...claim, tests: accepted ?? [] }));
+    expect(await problems()).toEqual([]);
+  });
+
+  it('and to put the claim back from git is what is said when only a record has the doubt', async () => {
+    await link([price, notice]);
+    const file = await linkTest(taxTest);
+    await leftOut(async () => { code.set(price, 'x'); await letGo({ targets: [price] }); code.set(price, 'sum'); });
+    await takeOut(taxTest);
+    await isNamed(`is not tied to ${taxTest}, and ${file} has that tie: put the claim back from git as it was. Without that it stays in doubt`);
+  });
+
+  it('so it cannot be confirmed, and what is let go of it leaves it in doubt', async () => {
+    const file = await link([price, notice]);
+    await takeOut(notice);
+    await expect(askToConfirm(context, rule)).rejects.toMatchObject({ message: `${rule} is in doubt, so it cannot be confirmed. Nothing was saved`, problems: [`In doubt: it ${isNot(notice, file)}`] });
+    expect(await askToUnlink(context, asked({ targets: [price] }))).toMatchObject({ status: 'in-doubt', why: [`In doubt: it ${isNot(notice, file)}`], leaves: { inDoubt: true } });
+  });
+});
+
+describe('a tie that is not in the claim is not named', () => {
+  it('when it was let go', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    await letGo({ targets: [notice], tests: [bulkTest] });
+    await nothingIsNamed();
+    await confirm();
+    await nothingIsNamed('confirmed');
+  });
+
+  it('when it was let go in the side that was left out', async () => {
+    await link([price, notice]);
+    await leftOut(() => letGo({ targets: [notice] }));
+    await takeOut(notice);
+    await nothingIsNamed();
+  });
+
+  it('when the claim is retired', async () => {
+    await link([price, notice]);
+    await editClaim((claim) => ({ ...claim, status: 'retired' }));
+    const before = await problems();
+    await takeOut(notice);
+    expect(await problems()).toEqual(before);
+  });
+
+  it('when the record of its link was discarded', async () => {
+    await link([price]);
+    const file = await link([notice]);
+    await takeOut(notice);
+    const id = nameOf(file).replace('.yaml', '');
+    await store.write('change', id, ((await store.read('change', id)) ?? '').replace('status: applied', 'status: discarded'));
+    await nothingIsNamed();
+  });
+
+  it('when the record that let it go is not there, and that record is what is named', async () => {
+    await link([price, notice]);
+    const file = await letGo({ targets: [notice] });
+    deleted.add(nameOf(file));
+    const said = await problems();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('has its last answer in');
+    expect(said[0]).not.toContain(notice);
+  });
+
+  it('when one before the last answer is not there, and may have let it go', async () => {
+    await link([price, notice, whole]);
+    const file = await letGo({ targets: [notice] });
+    await letGo({ targets: [whole] });
+    deleted.add(nameOf(file));
+    expect((await problems()).join()).not.toContain('is not tied to');
+  });
+
+  it('when any record cannot be read, unless an answer has it', async () => {
+    await link([price, notice]);
+    await takeOut(notice);
+    const other = await link([whole]);
+    spoiled.add(nameOf(other));
+    expect((await problems()).join()).not.toContain(`is not tied to ${notice}`);
+    spoiled.clear();
+    await link([notice]);
+    await confirm();
+    await takeOut(notice);
+    spoiled.add(nameOf(other));
+    expect((await problems()).join()).toContain(`is not tied to ${notice}`);
+  });
+});
+
+describe('a link between the reading of the claims and the one of the records', () => {
+  /** The same store, where each of those commands ends just before the records are read, one each time. */
+  function withInBetween(...commands: (() => Promise<unknown>)[]): Store {
+    return {
+      ...store,
+      files: async (kind) => {
+        if (kind === 'change') await commands.shift()?.();
+        return store.files(kind);
+      },
+    };
+  }
+  const files = { find: (path: string) => Promise.resolve({ ok: true as const, file: path }) };
+  const readers: [string, (where: Store) => Promise<string | undefined>][] = [
+    ['show', async (where) => (await shown(where)).status],
+    ['the list of show', async (where) => ((await listCapabilities({ store: where, anchoring }))[0]?.claims['in-doubt'] === 0 ? 'inferred' : 'in-doubt')],
+    ['show of a file', async (where) => (await claimsOfFile({ store: where, anchoring, files }, 'src/pricing.ts'))[0]?.claims[0]?.status],
+    ['render', async (where) => { await renderStoreViews({ store: { ...where, exclusively: (change) => change() }, anchoring }); return /_\(([\w-]+), clm/.exec((await store.read('view', `${pricing}.product`)) ?? '')?.[1]; }],
+    ['check', async (where) => (await checkClaims({ store: where, anchoring })).toReview[0]?.status ?? 'inferred'],
+    ['confirm', async (where) => (await askToConfirm({ ...context, store: where }, rule)).claim.status],
+    ['unlink', async (where) => (await askToUnlink({ ...context, store: where }, asked({ targets: [price] }))).status],
+  ];
+
+  it.each(readers)('gives no doubt in %s, also when there is another one at the second reading', async (_, statusIn) => {
+    await link([price]);
+    expect(await statusIn(withInBetween(() => link([notice])))).toBe('inferred');
+    expect(await statusIn(withInBetween(() => linkTest(bulkTest), () => link([whole])))).toBe('inferred');
+  });
+
+  it.each(readers.filter(([name]) => name !== 'confirm'))('hides none that is not there in both, in %s', async (_, statusIn) => {
+    const file = await link([price, notice]);
+    await takeOut(notice);
+    expect(await statusIn(withInBetween(() => link([whole])))).toBe('in-doubt');
+    await isNamed(isNot(notice, file));
+  });
+
+  it('gives no doubt in check when something else is wrong in both', async () => {
+    await link([price]);
+    // Its list comes after one that nobody has.
+    const people = peopleRecord({ id: 'a2', list: [ada, pedro], add: [], after: ['a0', 'a1'] });
+    await store.write('change', people.name, people.text);
+    const { toReview, problems: said } = await checkClaims({ store: withInBetween(() => link([notice]), () => link([whole])), anchoring });
+    expect(toReview).toEqual([]);
+    expect(said.map(({ file }) => file)).toEqual([`changes/${people.name}.yaml`]);
+  });
+});

@@ -3,7 +3,7 @@ import { changeId, claimId, type Capability, type ChangeRecord, type Claim } fro
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saysInDoubt, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
+import { answersBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saysInDoubt, tiesNotThere, whyNotAsRecorded, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -38,6 +38,8 @@ export interface Recorded {
   names: Names;
   /** Who can answer. */
   people: People;
+  /** Only in a second reading: the ties that the first one did not find in their claims either, as `keyOfTie` gives them. */
+  notThereBefore?: ReadonlySet<string>;
 }
 
 export interface NotRead extends LintProblem {
@@ -60,7 +62,35 @@ export async function readWholeStore(store: Store): Promise<StoreReading> {
   // record is there and its claim is not yet. Only what a second look finds too is wrong.
   const again = await readOnce(store);
   const seen = new Set(first.problems.map(({ file, problem }) => `${file}\0${problem}`));
-  return { ...again, problems: again.problems.filter(({ file, problem }) => seen.has(`${file}\0${problem}`)) };
+  const notThereBefore = keysOfNotThere(first.capabilities, first.recorded);
+  return { ...again, recorded: { ...again.recorded, notThereBefore }, problems: again.problems.filter(({ file, problem }) => seen.has(`${file}\0${problem}`)) };
+}
+
+/**
+ * Reads claims, and then what the records say of them, for whoever does not read the whole store. As there, the claims go
+ * first (see readRecorded), and a tie is said not to be in its claim only if a second reading of both finds it too.
+ */
+export async function readWithRecords<T>(store: Store, read: () => Promise<T>, claimsIn: (found: T) => readonly Pick<Capability, 'claims'>[]): Promise<{ found: T; recorded: Recorded }> {
+  const once = async (): Promise<{ found: T; recorded: Recorded }> => {
+    const found = await read();
+    return { found, recorded: await readRecorded(store) };
+  };
+  const first = await once();
+  const notThereBefore = keysOfNotThere(claimsIn(first.found), first.recorded);
+  if (notThereBefore.size === 0) return first;
+  const again = await once();
+  return { ...again, recorded: { ...again.recorded, notThereBefore } };
+}
+
+const keyOfTie = (claim: string, target: string): string => `${claim} ${target}`;
+
+function keysOfNotThere(capabilities: readonly Pick<Capability, 'claims'>[], recorded: Recorded): Set<string> {
+  return new Set(capabilities.flatMap(({ claims }) => claims.flatMap((claim) => tiesNotThereOf(claim, recorded).map(({ target }) => keyOfTie(claim.id, target)))));
+}
+
+/** The ties that a claim has to have and does not, as far as these readings can tell. */
+export function tiesNotThereOf(claim: Claim, { byClaim, notRead, notThereBefore }: Recorded): TieNotThere[] {
+  return tiesNotThere(claim, byClaim.get(claim.id), notRead.length === 0).filter(({ target }) => notThereBefore?.has(keyOfTie(claim.id, target)) !== false);
 }
 
 /** How a claim that is in several capabilities has to be left. The record that brought it has no doubt. */
@@ -195,7 +225,7 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded): string[]
     ...whyNoAnswerBefore(claim, recorded),
     ...whyNotFromTheList(claim, recorded),
     ...whyNotBroughtBy(claim, named, its),
-    ...whyNotAsRecorded(claim, its),
+    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded)),
   ];
 }
 

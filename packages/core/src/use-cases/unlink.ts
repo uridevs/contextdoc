@@ -5,7 +5,7 @@ import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim } from './link.js';
-import { readRecorded } from './lint.js';
+import { readWithRecords } from './lint.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { linesOfWhy, shownWithItsTies, type ShownStatus, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -110,9 +110,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   const { store, anchoring } = context;
   assertClaimId(id);
   const inGit = await context.nameInGit();
-  // The claim is read before the records: see readRecorded.
-  const { capability, claim } = await findClaim(context, id);
-  const recorded = await readRecorded(store);
+  const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   if (claim.status === 'retired') throw new CommandError(`${id} is retired, so nothing that it is tied to counts any more. Nothing was saved`);
   assertCanLetGo(capability, claim, { targets, tests: testTargets, reason });

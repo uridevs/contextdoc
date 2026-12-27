@@ -487,9 +487,9 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
   });
 
   it.each([
-    ['confirm', bulk, 'answer', ['confirm', bulk]],
-    ['link', rounding, 'link', link],
-  ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args) => {
+    ['confirm', bulk, 'answer', ['confirm', bulk], 'the answer is saved with a new record, and the one of now does no harm'],
+    ['link', rounding, 'link', link, 'until then the claim is in doubt, because that record has a tie that the claim does not'],
+  ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args, then) => {
     const before = await readFile(at(capability), 'utf8');
     const { code, stderr } = await closed('capabilities', args);
     expect(code).toBe(2);
@@ -497,10 +497,11 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
       new RegExp(
         `^ctxdoc: the store cannot be written: there is no permission to write in capabilities/\\. Claim ${id} did not change, and only the record of the ${what} was saved, in changes/\\S+\\.yaml\\n` +
           '  capabilities: give that permission back\\n' +
-          `  then run this again: the ${what} is saved with a new record, and the one of now does no harm\\n$`,
+          `  then run this again: ${then}\\n$`,
       ),
     );
     expect(await readFile(at(capability), 'utf8')).toBe(before);
+    expect((await run(['check'])).code).toBe(what === 'link' ? 1 : 0);
     expect((await run(args)).code).toBe(0);
     expect(await readFile(at(capability), 'utf8')).not.toBe(before);
     expect((await run(['lint'])).stdout).toBe('');

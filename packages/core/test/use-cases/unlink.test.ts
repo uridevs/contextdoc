@@ -684,12 +684,12 @@ describe('the messages about a claim that was left in doubt', () => {
     code.set(price, { value: 'x' });
     await letGo({ targets: [price] });
     const before = await letGo({ tests: [taxTest] });
-    const last = await letGo({ targets: [notice] });
-    // No command clears a doubt yet, so the answer that does is written here.
-    for (const [from, to] of [['op: unlink', 'op: confirm'], ['status: in-doubt', 'status: confirmed']] as const) await edit('change', last, from, to);
-    await edit('change', last, `    why: ${why}\n`, '');
-    const text = await read('change', last);
-    await store.write('change', last, text.replace(/ {4}from:\n(?: {6}.*\n)+/, ''));
+    // No command clears a doubt yet, so the answer that does is written here, with the ties that the one before it left.
+    const last = '2026-12-27-chg-0000000y';
+    const text = (await read('change', before)).replace(/ {4}from:\n(?: {6}.*\n)+/, '').replace(/after: chg-\w+/, `after: ${idOf(before)}`);
+    await store.write('change', last, text.replace(`id: ${idOf(before)}`, `id: ${idOf(last)}`));
+    for (const [from, to] of [['op: unlink', 'op: confirm'], ['status: in-doubt', 'status: confirmed'], [`    why: ${why}\n`, '']] as const) await edit('change', last, from, to);
+    await edit('capability', pricing, `answeredIn: ${idOf(before)}`, `answeredIn: ${idOf(last)}`);
     expect(parseDocument('changeRecord', await read('change', last)).ok).toBe(true);
     expect(await operationOf(last)).toMatchObject({ op: 'confirm', after: idOf(before) });
     const line = '      changeId: chg-00000001\n';
