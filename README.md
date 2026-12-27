@@ -95,14 +95,14 @@ When none of the five is so and some of its code cannot be read or compared, the
 
 ### A tie that is not there
 
-A claim can lose a tie with nobody letting go of it. It happens when somebody takes its lines out of the file by hand, when two branches are joined and only one side is kept, or when a `link` is cut short. The claim is then in doubt. `check` names the claim, the tie and the change record that has it, and says what to do. Most times there are two ways to go on:
+A claim can lose a tie with nobody letting go of it. It happens when somebody takes its lines out of the file by hand, when two branches are joined and only one side is kept, or when a `link` is cut short. The claim is then in doubt. `check` names the claim, the tie and the change record that has it, and says how to go on. Unless it asks to put the claim back from git, there are two ways:
 
-- **Put it back as that record has it,** with `link`. If the code or the test has changed since then, `link` refuses, because a new tie would hide that change: copy the lines of the tie by hand, from the record to the claim. `link` also refuses, and says why, when you ask for another part of the code to count or give the test another strength.
-- **Let go of it,** with [`unlink`](#let-go-of-a-tie), when the claim should not be tied to it. The claim stays in doubt.
+- **Put it back as that record has it,** with `link`. If the code or the test has changed since then, `link` refuses, because a new tie would hide that change: copy the lines of the tie by hand, from the record to the claim. `link` also refuses, and says why, when you ask for another part of the code to count or give the test another strength. If, with the tie back, `check` asks for the status of the claim too, put it back by hand. If `link` finds nothing there, the code or the test was removed, renamed or moved: let go of the old tie and, unless it was removed, `link` the claim to the new one.
+- **Let go of it,** with [`unlink`](#let-go-of-a-tie), when the claim should not be tied to it.
 
 **An `unlink` that was left out in a conflict does not count.** Say that you let go of a tie in one branch, somebody changes the same claim in another, and when they are joined only the other side is kept. If the claim still has the tie, nothing is wrong: to let go of it, run `unlink` again. If the claim does not have it, `check` names it, and says which record let go of it and does not count.
 
-**When nobody can tell.** While the record of an answer about the claim is missing, or any change record cannot be read, `check` names that record, and may not name the tie. While the one of an answer is missing, `link` also refuses to tie the claim again to code or a test that has changed since another of its records had it. And one case is not seen: a tie that was let go of, made again with `link`, and lost before the next answer about the claim, also when that `link` was cut short. If `show` does not have the tie, run that `link` again.
+**When `check` may not name the tie.** While any change record cannot be read, `check` names that record, and until you mend it a claim that has lost a tie may not be named, nor shown in doubt. While the record of an answer about the claim is missing, `check` names that record and may not name the tie, and `link` refuses to tie the claim again to code or a test that has changed since another of its records had it. And one case is not seen: a tie that was let go of, made again with `link`, and lost before the next answer about the claim, also when that `link` was cut short. If `show` does not have the tie, run that `link` again.
 
 ### Let go of a tie
 
@@ -114,7 +114,7 @@ ctxdoc unlink <claim id> src/notification.ts#notifyCustomer --reason "The discou
 
 - **It confirms nothing.** A claim that was confirmed stays so, with the name and the date of who confirmed it, and one that nobody has confirmed stays unconfirmed.
 - **It clears no doubt.** If the discount was in doubt because that function changed, it stays in doubt after letting go of it, also if the function goes back to what it was. So does a claim that lets go of [a tie that is not there](#a-tie-that-is-not-there). No command takes it out of that doubt yet.
-- **It takes the rest of the claim as it is,** also a text or a tie that somebody had changed by hand. `check` does not ask to put the old one back any more. You can still put it back by hand, and the claim stays in doubt all the same.
+- **It takes the rest of the claim as it is,** also a text, or the value or the strength of a tie, that somebody had changed by hand. `check` does not ask to put the old one back any more. You can still put it back by hand, and the claim stays in doubt all the same. If what the tie leads to was changed, the old one is [a tie that is not there](#a-tie-that-is-not-there), and `check` names it.
 - **What is let go of does not count any more,** nor does a change already made in another branch. If the claim stays tied to something that has that code inside, such as its whole file, a change there still counts, and the question says so.
 - **While some code of the claim cannot be read or compared,** only that code can be let go of, and the claim is left in doubt, because nobody can tell whether it had changed. `check` says which code it is and why. To let go of anything else, first mend its file or, if `check` says so, update ContextDoc.
 - **With no code left,** no change in the code puts the claim in doubt any more. The question says that too.

@@ -6,7 +6,7 @@
     "Let go of one or more pieces of code or tests of a claim, with a reason, so that it does not depend on something that has nothing to do with it.",
     "See, before you answer, what is let go of, what the claim is still tied to, whether each of them has changed, and how the claim is left.",
     "See which claims are tied to no code: they are shown as not tied.",
-    "Know that a claim has lost a tie, for example because somebody took it out of the file by hand, and which file has it."
+    "Know that a claim has lost a tie, for example because somebody took it out of the file of the claim by hand, and which change record still has it."
   ],
   "rules": [
     "Only y or yes lets go. With any other answer, or none, nothing is saved. When one of the things that the command names is refused, nothing of the command is saved.",
@@ -15,8 +15,8 @@
     "It confirms nothing. A confirmed claim stays confirmed, with who confirmed it and when. The reason, the name and the date are kept in a change record.",
     "It clears no doubt. A claim that was in doubt stays in doubt, also if its code goes back to what it was.",
     "While some code of a claim cannot be read, only that code can be let go of, and the claim is left in doubt.",
-    "The claim that says what a capability is for is never shown as not tied. That mark only informs: the check does not name it.",
-    "When a claim loses a tie and nobody let go of it, the check names the claim, the tie and the file that has it, does not end well, and the claim is in doubt. The tie can be put back as that file has it. It can also be let go of, and then the claim stays in doubt until somebody reviews it.",
+    "The claim that says what a capability is for is never shown as \"not tied\". Those words only inform: the check names no claim because of them.",
+    "When a claim loses a tie and nobody let go of it, the check names the claim, the tie and the change record that has it, does not end well, and the claim is in doubt. The tie can be put back as that record has it. It can also be let go of, and then the claim stays in doubt until somebody reviews it. While a change record cannot be read, the check names that record, and until it is mended the claim may not be named nor shown in doubt.",
     "A tie that is lost is not linked again if its code or its test has changed since, because that would hide the change.",
     "When two branches are joined and only one side is kept, what was let go of in the other side does not count.",
     "The command to review a claim that is in doubt is not there yet."
