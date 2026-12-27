@@ -163,7 +163,7 @@ A claim with no code is also shown as `not tied`, next to its status, unless it 
 
 **Letting go of a tie** is an answer of a person, with `unlink`. It confirms nothing and clears no doubt. Who confirmed the claim and when do not change, and its record has the ties let go of, with their values, and why. When the claim is in doubt, or some of the code let go of cannot be read or compared, `in-doubt` is stored, and the claim stays so also when its code is again as it was.
 
-**Who confirmed a claim, and which tests were accepted,** is shown only while the claim is what its records say and is as the person confirmed it, but for the ties let go of or made with `link` since. If not, that name would stand next to something that this person never saw.
+**Who confirmed a claim, and which tests were accepted,** is shown only while the claim is what its records say and is as the person confirmed it, but for the ties let go of or made with `link` since. When the code changes or cannot be read, both are still shown, with the claim in doubt or not checked. In any other case, that name would stand next to something that this person never saw.
 
 Only a person confirms a claim, with a name that is on the list. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
 

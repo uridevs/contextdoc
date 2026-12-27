@@ -142,7 +142,7 @@
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "A claim whose code cannot be read or compared is shown as not checked, with which code and why, and never as confirmed. The claims whose code could be read are shown as always. Without a git repository, `ctxdoc show` and `ctxdoc render` go on, and every claim tied to code is not checked. Nothing is stored: with the code mended, the claim is shown as it was, or in doubt if its code is another or somebody let go of it meanwhile.",
+          "text": "A claim whose code cannot be read or compared is shown as not checked, with which code and why, and never as confirmed. The claims whose code could be read are shown as always. Without a git repository, `ctxdoc show` and `ctxdoc render` go on, and every claim tied to code is not checked. Nothing is stored: with the code mended, the claim is shown as it was, or in doubt if that code is another. The exception is when somebody lets go of that code while it cannot be read or compared: that stores a doubt, and the claim stays in doubt.",
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
@@ -542,7 +542,7 @@
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "Una afirmación cuyo código no se puede leer o comparar se muestra sin comprobar, con qué código y por qué, y nunca como confirmada. Las afirmaciones cuyo código sí se ha podido leer se muestran como siempre. Sin repositorio de git, `ctxdoc show` y `ctxdoc render` siguen adelante, y toda afirmación atada a código queda sin comprobar. No se guarda nada: con el código arreglado, la afirmación se muestra como estaba, o en duda si el código es otro o si alguien lo soltó mientras tanto.",
+          "text": "Una afirmación cuyo código no se puede leer o comparar se muestra sin comprobar, con qué código y por qué, y nunca como confirmada. Las afirmaciones cuyo código sí se ha podido leer se muestran como siempre. Sin repositorio de git, `ctxdoc show` y `ctxdoc render` siguen adelante, y toda afirmación atada a código queda sin comprobar. No se guarda nada: con el código arreglado, la afirmación se muestra como estaba, o en duda si ese código es otro. La excepción es que alguien suelte ese código mientras no se puede leer o comparar: entonces se guarda una duda, y la afirmación se queda en duda.",
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
