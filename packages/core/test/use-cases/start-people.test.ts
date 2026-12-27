@@ -149,9 +149,9 @@ describe('starting the list with nobody on it', () => {
 
   it('is refused when somebody is on it, with who can change it', async () => {
     await save({ id: 'a1', list: [ada, marta] });
-    expect(await refused(start)).toBe(`the list of who can answer already has somebody, so it cannot be started. Nothing was saved\nwho can change the list:\n  ${ada}\n  ${marta}`);
+    expect(await refused(start)).toBe(`the list of who can answer already has somebody, so it cannot be started. Nothing was saved\nwho can answer:\n  ${ada}\n  ${marta}`);
     name = ada;
-    expect(await refused(start)).toBe(`${ada} is already on the list of who can answer, so there is nothing to start. Nothing was saved\nwho can change the list:\n  ${ada}\n  ${marta}`);
+    expect(await refused(start)).toBe(`${ada} is already on the list of who can answer, so there is nothing to start. Nothing was saved\nwho can answer:\n  ${ada}\n  ${marta}`);
   });
 
   it('is refused before anybody is asked when the store has no folder to write in', async () => {

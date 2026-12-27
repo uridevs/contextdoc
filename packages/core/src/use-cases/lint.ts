@@ -5,7 +5,7 @@ import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { lastAnswersOf, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
-import { peopleOf, wasEverAdded, whoCanChange, type People } from './people.js';
+import { peopleOf, wasEverAdded, whoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
 export interface LintProblem {
@@ -145,7 +145,7 @@ export async function readRecorded(store: Store, report: Report = () => undefine
   people.wrong.forEach(({ file, problem }) => { report(file, problem); });
   for (const { file, change } of people.missing) {
     // Of one that is there and cannot be read, its own file says what is wrong.
-    if (!others.changeFiles.has(change)) report(file, `comes after change ${change}, which has no change record${howToPutBack({ changeId: change }, others.names)}`);
+    if (!others.changeFiles.has(change)) report(file, `comes after change ${change}, which has no change record${howToPutBack({ changeId: change }, others.names, 'leave this file as it is: who can answer does not change without it')}`);
   }
   const recorded: Recorded = { records, byClaim: recordsByClaim(records), ...others, people };
   // While something else is wrong nobody can answer, whatever the last ones say.
@@ -205,7 +205,7 @@ function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
   if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
   const file = recorded.changeFiles.get(answeredIn);
   if (file === undefined) {
-    return [`has its last answer in ${answeredIn}, which has no change record${howToPutBack({ changeId: answeredIn, recordedAt: confirmedAt }, recorded.names)}`];
+    return [`has its last answer in ${answeredIn}, which has no change record${howToPutBack({ changeId: answeredIn, recordedAt: confirmedAt }, recorded.names, answerAgain)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
     ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
@@ -218,17 +218,17 @@ function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
   const [last, ...others] = lastAnswersOf(claim, byClaim.get(claim.id));
   if (last === undefined || [last, ...others].some(({ actor }) => wasEverAdded(people, actor.name))) return [];
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
-  const change = whoCanChange(people);
+  const who = whoAnswers(people);
   const what =
     files.length > 0
       ? `Nobody can tell until this is mended: ${files.join(' and ')}`
-      : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${change.charAt(0).toUpperCase()}${change.slice(1)}`;
+      : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${who.charAt(0).toUpperCase()}${who.slice(1)}`;
   return [`was answered by ${last.actor.name}, whom no change record ever added to the list of who can answer. ${what}`];
 }
 
 function whyNoRecord(provenance: CheckedClaim['provenance'], changeFiles: Recorded['changeFiles'], names: Names): string[] {
   if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
-  return [`refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance, names)}`];
+  return [`refers to change ${provenance.changeId}, which has no change record${howToPutBack(provenance, names, addAgain)}`];
 }
 
 /** The same when it is there and cannot be read. Its file is named apart, with what is wrong in it. */
@@ -432,11 +432,16 @@ function isListed(name: string): boolean {
   }
 }
 
-/** To be read after the id of a change that has no record. */
-function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names): string {
-  if (recordedAt === undefined) return ': put it back, for example from git but not over another file';
+// What is left to do about a claim when nobody has a record of it any more.
+const addAgain = 'take the claim out and add it again, and delete the records that ctxdoc lint then names for it';
+const answerAgain = 'take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again';
+
+/** To be read after the id of a change that has no record, with what to do when it cannot be put back. */
+function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names, ifNobodyHasIt: string): string {
+  const end = `. If nobody has that record, ${ifNobodyHasIt}`;
+  if (recordedAt === undefined) return `: put it back, for example from git but not over another file${end}`;
   const name = `${recordedAt.slice(0, 10)}-${id}`;
-  return `: put back ${documentPath('change', name)}, for example from git${names.ifTaken(`${name}${storeLayout.change.extension}`)}`;
+  return `: put back ${documentPath('change', name)}, for example from git${names.ifTaken(`${name}${storeLayout.change.extension}`)}${end}`;
 }
 
 /** Why the change that a claim names did not bring it. When the record of that change cannot be read, nobody knows. */

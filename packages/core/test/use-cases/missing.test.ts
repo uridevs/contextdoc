@@ -169,7 +169,7 @@ describe('a change record that is not there or cannot be read', () => {
   it('is named by the claim that it brought, with the name of its file', async () => {
     instead.set(`change/${added}.yaml`, undefined);
     expect(await problems()).toEqual([
-      { file: pricing, problem: `claim ${bulk} refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git` },
+      { file: pricing, problem: `claim ${bulk} refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it` },
     ]);
   });
 
@@ -474,7 +474,7 @@ describe('a name that a file with another thing has', () => {
       { file: `changes/${three}.yaml`, problem: `must be called ${one}.yaml` },
       {
         file: pricing,
-        problem: `claim ${tax} refers to change chg-00000003, which has no change record: put back changes/${three}.yaml, for example from git. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}`,
+        problem: `claim ${tax} refers to change chg-00000003, which has no change record: put back changes/${three}.yaml, for example from git. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`,
       },
     ]);
   });

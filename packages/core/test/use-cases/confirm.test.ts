@@ -650,7 +650,7 @@ describe('what somebody writes by hand', () => {
   it('is an error: the record of the answer, deleted, and it says its name', async () => {
     await confirm();
     instead.set(`change/${answered}.yaml`, undefined);
-    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git`);
+    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. If nobody has that record, take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again`);
   });
 
   const than = `than ${answerFile}, its last answer`;
@@ -794,7 +794,7 @@ describe('a record that is not there', () => {
     await confirm();
     instead.set(`change/${added}.yaml`, undefined);
     expect((await shown()).status).toBe('confirmed');
-    const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git`;
+    const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`;
     expect(await lintStore(store)).toEqual([{ file: capabilityFile, problem }]);
     expect((await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem }]);
   });

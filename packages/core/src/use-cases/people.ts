@@ -84,18 +84,18 @@ export function wasEverAdded({ everAdded }: People, name: string): boolean {
 }
 
 /** What to do when somebody is not on the list, to be read alone. No name in it is the one of whoever asks. */
-export function whoCanChange({ list, inSome }: People): string {
-  if (list.length > 0) return `who can change the list: ${together(list)}`;
+export function whoAnswers({ list, inSome }: People): string {
+  if (list.length > 0) return `who can answer: ${together(list)}`;
   if (inSome.length > 0) return `nobody is in all its last records, so nobody can answer: ${together(inSome, 'or')} can start it again with ctxdoc people start`;
   return 'nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
 }
 
 /** The same for a refusal, in lines: each name has its own, so that one with a comma is not read as two people. */
-export function linesOfWhoCanChange(people: People): string[] {
+export function linesOfWhoAnswers(people: People): string[] {
   const { list, inSome } = people;
-  if (list.length > 0) return ['who can change the list:', ...oneInEachLine(list)];
+  if (list.length > 0) return ['who can answer:', ...oneInEachLine(list)];
   if (inSome.length > 0) return ['nobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:', ...oneInEachLine(inSome)];
-  return [whoCanChange(people)];
+  return [whoAnswers(people)];
 }
 
 /** Names as they are read in a list. */
@@ -125,7 +125,7 @@ function whyTheyDiffer(last: readonly OfPeople[], list: readonly string[], inSom
   const who =
     list.length === 0
       ? 'Nobody can answer until one of them starts the list again with ctxdoc people start'
-      : `Only ${together(list)} can answer, and has to change the list again`;
+      : `Until a change of the list comes after all of them, only ${together(list)} can answer`;
   return {
     file: first.file,
     problem: `and ${together(others.map(({ file }) => file))} are the last records ${ofTheList}, and they do not say the same: ${together(notInAll)} ${notInAll.length === 1 ? 'is' : 'are'} not in all of them. ${who}`,

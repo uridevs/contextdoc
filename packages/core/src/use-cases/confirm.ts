@@ -7,7 +7,7 @@ import { nameToAnswer } from './author.js';
 import { CommandError } from './command-error.js';
 import { afterItsRecord, assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
 import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
-import { linesOfWhoCanChange, oneInEachLine } from './people.js';
+import { linesOfWhoAnswers } from './people.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 import { questionOf, saveAsShown, type AnswerContext } from './two-steps.js';
 
@@ -92,7 +92,7 @@ function whoCanAnswer(inGit: string | undefined, recorded: Recorded): string {
   assertNamesCanBeStored(recorded);
   const { people } = recorded;
   if (people.list.includes(name)) return name;
-  throw new CommandError(`${name}, the name in git config user.name, is not on the list of who can answer. Nothing was saved`, people.list.length > 0 ? ['who can answer:', ...oneInEachLine(people.list)] : linesOfWhoCanChange(people));
+  throw new CommandError(`${name}, the name in git config user.name, is not on the list of who can answer. Nothing was saved`, linesOfWhoAnswers(people));
 }
 
 function assertInferred(shown: ShownClaim): void {

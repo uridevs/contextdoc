@@ -8,7 +8,7 @@ import { nameToAnswer } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
 import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
-import { linesOfWhoCanChange, type People } from './people.js';
+import { linesOfWhoAnswers, type People } from './people.js';
 import { questionOf, saveAsShown, type AnswerContext } from './two-steps.js';
 
 // Starting the list of who can answer, while nobody is on it (ADR-0024, "The list"): in a store that has none, and when
@@ -68,7 +68,7 @@ async function prepare({ store, nameInGit }: AnswerContext): Promise<{ question:
 function assertCanStart(name: string, people: People): void {
   const { list, inSome } = people;
   const refuse = (why: string): never => {
-    throw new CommandError(`${why}. Nothing was saved`, linesOfWhoCanChange(people));
+    throw new CommandError(`${why}. Nothing was saved`, linesOfWhoAnswers(people));
   };
   if (list.includes(name)) refuse(`${name} is already on the list of who can answer, so there is nothing to start`);
   if (list.length > 0) refuse('the list of who can answer already has somebody, so it cannot be started');

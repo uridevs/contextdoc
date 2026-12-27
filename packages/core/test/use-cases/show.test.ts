@@ -204,7 +204,7 @@ describe('what is shown of a claim', () => {
   it('is in doubt when the record that brought it is not there, or the one of a tie', async () => {
     expect(await shown(bulk, withoutRecord(addedFile))).toEqual({
       status: 'in-doubt',
-      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git`], code: [], tests: [] },
+      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`], code: [], tests: [] },
     });
     const { status, why } = await shown(bulk, withoutRecord(linkedFile));
     expect(status).toBe('in-doubt');

@@ -306,7 +306,7 @@ describe('what changes while it asks', () => {
     ['init', ['init']],
   ])('is not saved, and it says to start again: %s', async (what, args) => {
     const changes: [() => Promise<unknown>, string][] = [
-      [() => record({ id: 'a1', list: [marta] }), `who can change the list:\n    ${marta}`],
+      [() => record({ id: 'a1', list: [marta] }), `who can answer:\n    ${marta}`],
       [() => Promise.resolve(git('config', 'user.name', marta)), 'start again'],
     ];
     for (const [change, why] of changes) {

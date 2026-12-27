@@ -188,7 +188,7 @@ describe('who is on the list', () => {
     const [one, ...others] = await problems();
     expect(others).toEqual([]);
     expect(one?.problem).toMatch(
-      new RegExp(`are the last records .* do not say the same: ${ada} and ${marta} are not in all of them\\. Only ${pedro} can answer, and has to change the list again$`),
+      new RegExp(`are the last records .* do not say the same: ${ada} and ${marta} are not in all of them\\. Until a change of the list comes after all of them, only ${pedro} can answer$`),
     );
     expect(`${one?.file ?? ''} ${one?.problem ?? ''}`).toContain(change('a2'));
     expect(`${one?.file ?? ''} ${one?.problem ?? ''}`).toContain(change('a3'));
@@ -284,7 +284,7 @@ describe('a last record that is not what its change left', () => {
   it('is not looked at when the one before it is not there, which is named and stops nobody', async () => {
     await save({ id: 'a2', after: ['a1'], list: [ada, pedro], add: [ada] });
     expect(await problems()).toEqual([
-      { file: fileOf('a2'), problem: `comes after change ${change('a1')}, which has no change record: put it back, for example from git but not over another file` },
+      { file: fileOf('a2'), problem: `comes after change ${change('a1')}, which has no change record: put it back, for example from git but not over another file. If nobody has that record, leave this file as it is: who can answer does not change without it` },
     ]);
     expect(await listNow()).toEqual([ada, pedro]);
     await confirm();
@@ -360,12 +360,12 @@ describe('an answer', () => {
     expect(await problems()).toEqual([]);
   });
 
-  it('puts its claim in doubt when nobody ever added its author, with the name and who can change the list', async () => {
+  it('puts its claim in doubt when nobody ever added its author, with the name and who can answer', async () => {
     await save({ id: 'a1', list: [pedro] });
     await confirm();
     instead.set(`${peopleRecord({ id: 'a1', list: [pedro] }).name}.yaml`, undefined);
     await save({ id: 'a2', list: [ada, marta] });
-    expect(await inDoubt()).toEqual([`${neverAdded}. If one did, put it back from git. Who can change the list: ${ada} and ${marta}`]);
+    expect(await inDoubt()).toEqual([`${neverAdded}. If one did, put it back from git. Who can answer: ${ada} and ${marta}`]);
     // To be in the list is not to have been added: somebody wrote it by hand.
     await save({ id: 'a3', after: ['a2'], list: [ada, marta], add: [marta] });
     await edit('a3', /list:\n/, `list:\n      - Aaron\n`);
