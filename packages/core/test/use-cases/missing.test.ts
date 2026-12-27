@@ -210,7 +210,7 @@ describe('a change record that is not there or cannot be read', () => {
     expect(await problems()).toEqual([
       {
         file: pricing,
-        problem: `claim ${bulk} is tied to ${code}; ${test}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or take those ties out and make them again with ctxdoc link`,
+        problem: `claim ${bulk} is tied to ${code}; ${test}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink`,
       },
     ]);
   });

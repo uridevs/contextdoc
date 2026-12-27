@@ -258,7 +258,7 @@ function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): s
   if (inNone.length > 0) {
     reasons.push(
       `is tied to ${inNone.join('; ')}, and no change record that can be read says so: ` +
-        'put back the one that is missing, for example from git but not over another file, or take those ties out and make them again with ctxdoc link',
+        'put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink',
     );
   }
   return reasons;

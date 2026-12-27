@@ -219,7 +219,11 @@ function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
   if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
   const file = recorded.changeFiles.get(answeredIn);
   if (file === undefined) {
-    return [`has its last answer in ${answeredIn}, which has no change record${howToPutBack({ changeId: answeredIn, recordedAt: whenItWasAnswered(claim, recorded) }, recorded.names, answerAgain)}`];
+    const lost = { changeId: answeredIn, recordedAt: whenItWasAnswered(claim, recorded) };
+    const isMissing = `has its last answer in ${answeredIn}, which has no change record`;
+    // To confirm it again would clear a doubt that nobody resolved.
+    if (claim.status === 'in-doubt') return [`${isMissing}${howToPutBack(lost, recorded.names)}. ${staysInDoubt}`];
+    return [`${isMissing}${howToPutBack(lost, recorded.names, answerAgain)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
     ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
@@ -239,7 +243,7 @@ function whyNoAnswerBefore(claim: Claim, { byClaim, records, changeFiles, names 
   const { change, file: from, inRing } = stops;
   if (inRing) return ['has answers that come one after another in a ring: put their records back from git as they were'];
   const file = changeFiles.get(change);
-  if (file === undefined) return [`${answerIsMissing(change, names)}. Without it the claim stays in doubt`];
+  if (file === undefined) return [`${answerIsMissing(change, names)}. ${staysInDoubt}`];
   if (!records.some(({ record }) => record.id === change)) return [`has an answer in ${file}, before its last one, which cannot be read: mend that file first`];
   const which = last.some((one) => one.file === from) ? 'its last answer' : 'an answer';
   return [`has ${which} in ${from}, which comes after ${change}, and ${file} is not an answer about it: put that record back from git as it was`];
@@ -470,6 +474,7 @@ function isListed(name: string): boolean {
 
 // What is left to do about a claim when nobody has a record of it any more.
 const addAgain = 'take the claim out and add it again, and delete the records that ctxdoc lint then names for it';
+const staysInDoubt = 'Without it the claim stays in doubt';
 const answerAgain = 'take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again';
 
 /** To be read after the id of a change that has no record, with what to do when it cannot be put back. */

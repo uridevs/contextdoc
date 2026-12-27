@@ -373,6 +373,21 @@ describe('a claim that was in doubt', () => {
     expect(await claimNow()).toMatchObject({ status: 'inferred' });
     expect(await shown()).not.toHaveProperty('why');
   });
+
+  it('is what the message for a tie that no record has leads to, and the doubt does not go away', async () => {
+    await confirm();
+    code.set('src/new.ts#isNew', { value: 'new' });
+    await linkClaim(context, { claim: rule, targets: ['src/new.ts#isNew'], actor: agent });
+    const [last = ''] = (await store.list('change')).filter((id) => id.startsWith('2026-12-26')).slice(-1);
+    deleted.add(`${last}.yaml`);
+    code.set('src/new.ts#isNew', { value: 'newer' });
+    const said = (await lintStore(store)).map(({ problem }) => problem).join('\n');
+    expect(said).toContain('is tied to src/new.ts#isNew, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink');
+    expect(said).not.toContain('ctxdoc link');
+    await letGo({ targets: ['src/new.ts#isNew'] });
+    expect((await shown()).status).toBe('in-doubt');
+    expect(await whyNow()).toMatch(stays);
+  });
 });
 
 // Check 7.
@@ -546,6 +561,18 @@ describe('an answer that confirms nothing, among the records', () => {
 
   it('is not before the first one that confirms a claim', async () => {
     expect(await operationOf(await confirm())).not.toHaveProperty('after');
+  });
+
+  it('when it is the last one and is lost, the message does not say how to be good again if the claim was left in doubt', async () => {
+    await confirm();
+    code.set(price, { value: 'x' });
+    const record = await letGo({ targets: [price] });
+    deleted.add(`${record}.yaml`);
+    code.set(price, { value: 'sum' });
+    expect((await shown()).status).toBe('in-doubt');
+    const said = await problems();
+    expect(said).toContain(`has its last answer in ${idOf(record)}, which has no change record: put it back, for example from git but not over another file. Without it the claim stays in doubt`);
+    expect(said).not.toMatch(/inferred|If nobody has/);
   });
 
   it('is the one that a claim in no capability is put back as, by what comes after what and not by the names of the files', async () => {
