@@ -146,7 +146,7 @@ describe('init', () => {
     expect(result.asked[0]).toMatch(new RegExp(`^Created a ContextDoc store in \\.contextdoc\n\n${forAgents.replaceAll('.', '\\.')}\n`));
     expect(result.stdout.slice(result.stdout.indexOf('Started'))).toBe(
       `Started the list of who can answer, with ${pedro}, through changes/${name}\n` +
-        `Add these files to a commit: .contextdoc/contextdoc.yaml and .contextdoc/changes/${name}. Until they are in it, the list does not count on the other computers.\n`,
+        `Add these files to a commit: .contextdoc/contextdoc.yaml and .contextdoc/changes/${name}. Until they are there, the list does not count on the other computers.\n`,
     );
     expect(await listNow()).toEqual([pedro]);
     await endsWell();
@@ -219,7 +219,7 @@ describe('people start', () => {
     expect(result).toMatchObject({ code: 0, stderr: '' });
     expect(result.stdout.slice(result.stdout.indexOf('Started'))).toBe(
       `Started the list of who can answer, with ${pedro}, through changes/${name}\n` +
-        `Add this file to a commit: ../.contextdoc/changes/${name}. Until it is in it, the list does not count on the other computers.\n`,
+        `Add this file to a commit: ../.contextdoc/changes/${name}. Until it is there, the list does not count on the other computers.\n`,
     );
     expect(await listNow()).toEqual([pedro]);
     await endsWell();

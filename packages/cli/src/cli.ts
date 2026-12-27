@@ -571,7 +571,7 @@ function personAt({ env, terminal }: CliEnvironment, command: string): { termina
 /** Said after starting the list. Files are given as the person sees them from where they are. */
 function whatToCommit(files: readonly string[]): string {
   const [these, they] = files.length === 1 ? ['this file', 'it is'] : ['these files', 'they are'];
-  return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} in it, the list does not count on the other computers.`;
+  return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} there, the list does not count on the other computers.`;
 }
 
 /** What was refused has been said, so when what to do cannot be found out, lint is what says why. */
