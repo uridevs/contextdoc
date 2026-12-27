@@ -57,7 +57,7 @@ export function countOfTies({ code, tests }: TiesInQuestion): string {
 const countOfPeople = (names: readonly string[]): string => `${String(names.length)} ${names.length === 1 ? 'person' : 'people'}`;
 
 const whatTheListIs =
-  'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
+  'Whoever is on it can confirm claims and let go of what they are tied to. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
 const wholeList = 'The whole list of who can answer for the claims, as a yes leaves it:';
 
 const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
