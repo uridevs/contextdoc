@@ -25,7 +25,8 @@ fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, int(columns), 0, 
 
 def settings():
     """How the terminal is, without the mark that some systems leave while there is something to read again."""
-    now = termios.tcgetattr(slave)
+    # By this side, because macOS closes the other one when the command ends.
+    now = termios.tcgetattr(master)
     now[3] &= ~getattr(termios, "PENDIN", 0)
     return now
 
@@ -61,12 +62,18 @@ for forwarded in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
     signal.signal(forwarded, lambda number, _: os.kill(child, number))
 
 typed = [0]
+screen = [master]
 first = False
 status = None
 while True:
-    ready, room, _ = select.select([master, *typed], [master] if to_type else [], [], 0.02)
+    ready, room, _ = select.select([*screen, *typed], screen if to_type else [], [], 0.02)
     if master in ready:
-        os.write(1, os.read(master, 65536))
+        data = os.read(master, 65536)
+        if data:
+            os.write(1, data)
+        else:
+            # macOS closes the terminal when the command ends. From then on there is always something to read, and it is nothing.
+            screen = []
     if 0 in ready:
         data = os.read(0, 65536)
         if data:
@@ -74,7 +81,7 @@ while True:
             first = True
         else:
             typed = []
-    if master in room:
+    if master in room and screen:
         to_type = type_what_fits(to_type)
     if first and not to_type and "TYPED" in os.environ:
         open(os.environ.pop("TYPED"), "w").close()
@@ -85,5 +92,5 @@ while True:
         if ended == child:
             status = code
 
-# The terminal is still open here, so it can be compared with how it was.
+# This side of the terminal is still open here, so it can be compared with how it was.
 print(json.dumps({"code": os.waitstatus_to_exitcode(status), "asItWas": settings() == before}), file=sys.stderr)
