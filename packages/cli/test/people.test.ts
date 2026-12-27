@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
+import { runCli, systemEnvironment, type Answer, type CliEnvironment, type Terminal } from '../src/index.js';
 
 // The list of who can answer (ADR-0024, "The list"): init, people start and people, with the real git. The terminal is a false one here:
 // start-terminal.test.ts has a real one.
@@ -57,13 +57,14 @@ interface Options {
   terminal?: Partial<Terminal> | 'none';
   extra?: Record<string, string | undefined>;
   cwd?: string;
+  onStop?: CliEnvironment['onStop'];
 }
 
 const yes: Answer = { is: 'typed', text: 'y' };
 const columns = (width: number | undefined): Partial<Terminal> => ({ columns: (its) => (its === 'stdout' ? width : 80) });
 const pipe: Options = { terminal: 'none' };
 
-async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cwd = workspace }: Options = {}): Promise<Run> {
+async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cwd = workspace, onStop }: Options = {}): Promise<Run> {
   let [stdout, stderr] = ['', ''];
   const asked: string[] = [];
   const system = systemEnvironment(cwd, { ...env(), ...extra });
@@ -79,6 +80,7 @@ async function run(args: string[], { answer = yes, terminal = {}, extra = {}, cw
   };
   const code = await runCli(args, {
     ...system,
+    ...(onStop !== undefined && { onStop }),
     stdout: (text) => { stdout += text; },
     stderr: (text) => { stderr += text; },
     ...(terminal !== 'none' && { terminal: given }),
@@ -175,6 +177,13 @@ describe('init', () => {
     expect((await stored()).map(([file]) => file)).toEqual([at('.contextdoc/contextdoc.yaml')]);
     git('config', 'user.name', pedro);
     await endsWell();
+  });
+
+  it('makes the store and asks nothing when it is stopped meanwhile', async () => {
+    // Told when the store is made, and before the command goes on.
+    const result = await run(['init'], { onStop: (told) => () => { told(143); } });
+    expect(result).toEqual({ code: 143, stdout: 'Created a ContextDoc store in .contextdoc\n', stderr: '', asked: [] });
+    expect((await stored()).map(([file]) => file)).toEqual([at('.contextdoc/contextdoc.yaml')]);
   });
 
   it('asks nothing, and says who is on it, when the folder already has a list', async () => {
