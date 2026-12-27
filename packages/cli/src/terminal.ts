@@ -1,12 +1,16 @@
 import { createInterface } from 'node:readline';
+import { PassThrough } from 'node:stream';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import { isatty } from 'node:tty';
 import type { Answer, Terminal } from './environment.js';
 
-/** How many turns in a row have to bring nothing before the question, and the time of each, in milliseconds. */
+/** How many turns in a row have to bring nothing before an answer is taken, and the time of each, in milliseconds. */
 const quietTurns = 10;
 const turn = 10;
-const ctrlC = 3;
+const [ctrlC, ctrlZ] = ['\u0003', '\u001a'];
+
+/** What ends a question, or makes it start again: the person left with Ctrl-Z, or the process went on after it was stopped. */
+type Outcome = Answer | { is: 'suspended' } | { is: 'continued' };
 
 /** The terminal of this process. */
 export const ownTerminal: Terminal = {
@@ -19,17 +23,14 @@ export const ownTerminal: Terminal = {
 };
 
 /**
- * What was typed before the question was on the screen must not answer it, and neither must an Enter that sends it. So, in this
- * order: all is written; the terminal stops keeping lines; what had come is thrown away; and only then the
- * question is written and read, without going back to lines in between. That starts after the text and not before
- * it, because from then on Ctrl-C is one more key, and a long text could not be stopped.
+ * What was typed before the question must not answer it, and neither must an Enter that sends it. So, in this order: all is
+ * written; the terminal stops keeping lines; the question is written; what comes is thrown away until nothing comes; and only
+ * then it is read, without going back to lines in between. What the program waits for comes after the question can be seen, so a
+ * key that arrives as it is written does not count either. All that starts after the text and not before it, because from then on
+ * Ctrl-C is one more key, and a long text could not be stopped.
  */
 async function ask(question: string): Promise<Answer> {
-  await new Promise<void>((resolve) => {
-    process.stdout.write('', () => {
-      resolve();
-    });
-  });
+  await allIsWritten();
   const input = process.stdin;
   // A terminal that is closed, or that gives an error, is somebody who left.
   const gone = new Promise<Answer>((resolve) => {
@@ -40,14 +41,32 @@ async function ask(question: string): Promise<Answer> {
     }
   });
   const forget = giveBackOnEnd(input);
-  input.setRawMode(true);
   try {
-    return await Promise.race([gone, askFromNowOn(input, question)]);
+    for (;;) {
+      const outcome = await askOnce(input, question, gone);
+      if (outcome.is === 'suspended') {
+        input.setRawMode(false);
+        // The process stops here, and goes on from here with fg.
+        process.kill(process.pid, 'SIGTSTP');
+      } else if (outcome.is !== 'continued') {
+        // Nobody pressed Enter, so the next line would go on after the question.
+        if (outcome.is !== 'typed') process.stdout.write('\n');
+        return outcome;
+      }
+    }
   } finally {
     input.setRawMode(false);
     input.pause();
     forget();
   }
+}
+
+function allIsWritten(): Promise<void> {
+  return new Promise((resolve) => {
+    process.stdout.write('', () => {
+      resolve();
+    });
+  });
 }
 
 /** Node gives the terminal back when Ctrl-C or SIGTERM end the process, and not with these two. Windows has none to send. */
@@ -67,54 +86,71 @@ function giveBackOnEnd(input: NodeJS.ReadStream): () => void {
   return forget;
 }
 
-async function askFromNowOn(input: NodeJS.ReadStream, question: string): Promise<Answer> {
-  if (await stoppedWhileThrowingAway(input)) return { is: 'stopped' };
-  if (input.destroyed) return { is: 'ended' };
-  // Not readline/promises: it throws on Ctrl-C and at the end of the input, which here are answers.
-  const lines = createInterface({ input, output: process.stdout, terminal: true, historySize: 0 });
-  const answer = await new Promise<Answer>((resolve) => {
-    lines.on('SIGINT', () => {
-      resolve({ is: 'stopped' });
-    });
-    lines.on('close', () => {
-      resolve({ is: 'ended' });
-    });
-    // After Ctrl-Z and fg, readline writes the question again and leaves the input paused, so the process would end.
-    lines.on('SIGCONT', () => {
-      lines.resume();
-    });
-    lines.question(question, (text) => {
-      resolve({ is: 'typed', text });
-    });
-  });
-  lines.close();
-  // Nobody pressed Enter, so the next line would go on after the question.
-  if (answer.is !== 'typed') process.stdout.write('\n');
-  return answer;
-}
-
 /**
- * Reads what had come and forgets it, but for a Ctrl-C, which is somebody who leaves. It ends when nothing more comes.
- *
- * One read is not all that waits: it gives about 4 KB, and the terminal hands over the rest of a long paste only after it. So
- * each thing that comes starts the count again. And turns are counted, not time: when the process, or the whole computer, was
- * stopped, the time has passed and nothing had a chance to come, and that is one turn and no more.
+ * Writes the question, throws away what comes until nothing more does, and then reads the answer. When the process goes on after it
+ * was stopped, at any moment and in any way, it has to be asked again from the start: what was typed meanwhile was not for it.
  */
-async function stoppedWhileThrowingAway(input: NodeJS.ReadStream): Promise<boolean> {
-  const seen = { times: 0, ctrlC: false };
+async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise<Answer>): Promise<Outcome> {
+  let give: (outcome: Outcome) => void = () => undefined;
+  const given = new Promise<Outcome>((resolve) => {
+    give = resolve;
+  });
+  const goOn = (): void => {
+    give({ is: 'continued' });
+  };
+  process.on('SIGCONT', goOn);
+  // A shell that brings the process back leaves the terminal in lines, where what has no Enter yet can be neither read nor thrown
+  // away. Node believes that it is still raw, and does nothing unless it is told that it is not first.
+  input.setRawMode(false);
+  input.setRawMode(true);
+  // readline gets only what counts, and not all that is typed. So it can write the question before anything counts. Not
+  // readline/promises: it throws on Ctrl-C and at the end of the input, which here are answers.
+  const counted = new PassThrough();
+  const lines = createInterface({ input: counted, output: process.stdout, terminal: true, historySize: 0 });
+  lines.on('SIGINT', () => {
+    give({ is: 'stopped' });
+  });
+  lines.on('SIGTSTP', () => {
+    give({ is: 'suspended' });
+  });
+  lines.on('close', () => {
+    give({ is: 'ended' });
+  });
+  lines.question(question, (text) => {
+    give({ is: 'typed', text });
+  });
+  let seen = 0;
+  let counts = false;
   const read = (data: Buffer): void => {
-    seen.times += 1;
-    if (data.includes(ctrlC)) seen.ctrlC = true;
+    seen += 1;
+    if (counts) counted.write(data);
+    // Ctrl-C and Ctrl-Z do not answer: they are somebody who leaves, also in the middle of what is thrown away.
+    else [ctrlC, ctrlZ].filter((key) => data.includes(key)).forEach((key) => counted.write(key));
   };
   input.on('data', read);
-  let quiet = 0;
-  while (quiet < quietTurns && !seen.ctrlC && !input.destroyed) {
-    const before = seen.times;
-    await setTimeout(turn);
-    // Between a timer and its immediate, Node reads what is there.
-    await setImmediate();
-    quiet = seen.times === before ? quiet + 1 : 0;
+  try {
+    await allIsWritten();
+    // One read is not all that waits: it gives about 4 KB, and the terminal hands over the rest of a long paste only after it. So
+    // each thing that comes starts the count again. And turns are counted, not time: when the process, or the whole computer,
+    // was stopped, the time has passed and nothing had a chance to come, and that is one turn and no more.
+    let quiet = 0;
+    while (quiet < quietTurns) {
+      const before = seen;
+      const outcome = await Promise.race([given, gone, aTurn()]);
+      if (outcome !== undefined) return outcome;
+      quiet = seen === before ? quiet + 1 : 0;
+    }
+    counts = true;
+    return await Promise.race([given, gone]);
+  } finally {
+    input.off('data', read);
+    process.off('SIGCONT', goOn);
+    lines.close();
   }
-  input.off('data', read);
-  return seen.ctrlC;
+}
+
+async function aTurn(): Promise<undefined> {
+  await setTimeout(turn);
+  // Between a timer and its immediate, Node reads what is there.
+  await setImmediate();
 }

@@ -8,7 +8,7 @@
   ],
   "rules": [
     "Only y or yes confirms a claim. With any other answer, or none, nothing is saved.",
-    "What was typed before the question was on the screen does not count.",
+    "What was typed before the question, or just as it appears, does not answer it. On a very slow connection to another computer, a key pressed before the question was seen can still get through.",
     "The answer is kept with the name that git has for the person, and the date. Without a name, or with an e-mail in its place, the claim cannot be confirmed.",
     "A yes accepts the tests of the claim as they were shown. One that is not there, cannot be read or is written not to run is not accepted, and the question says so.",
     "When the claim, its code, its tests or the name of the person is not as it was shown, a yes saves nothing, and the message says to start again.",

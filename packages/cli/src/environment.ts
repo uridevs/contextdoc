@@ -23,7 +23,10 @@ export interface Terminal {
   readonly input: boolean;
   /** How wide it is: 0 when it does not say, and undefined when that output is a file or a pipe. */
   columns(output: 'stdout' | 'stderr'): number | undefined;
-  /** Asks at the end of what is printed, and gives the answer. What was typed before it was asked does not count. */
+  /**
+   * Asks at the end of what is printed, and gives the answer. What was typed before it was asked does not count, as far as the
+   * terminal can tell (ADR-0024, "How a person answers", 3).
+   */
   ask(question: string): Promise<Answer>;
 }
 
