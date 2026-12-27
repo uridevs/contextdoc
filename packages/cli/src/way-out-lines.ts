@@ -26,6 +26,7 @@ function linesOf(way: WayOut, folder: string): Line[] {
       return [say(`nobody can tell what git has of it until git can be read, so leave it as it is: ${way.why.join('. ')}`)];
     case 'get-history':
     case 'restore':
+    case 'look':
     case 'take-out':
       break;
   }
@@ -43,6 +44,16 @@ function linesOf(way: WayOut, folder: string): Line[] {
       return isInCommit
         ? [say('put back the good version, which git has in a commit'), { command: `${at.git} restore --source=${way.commit} --staged --worktree -- ${at.spec}` }]
         : [say('put back the good version, which is the one that was added with git add'), { command: `${at.git} restore --worktree -- ${at.spec}` }];
+    }
+    case 'look': {
+      const what = way.inCommits
+        ? 'nobody can tell from here which version is the good one, and commits have some that can be. Look at them before you change or take out anything'
+        : 'nobody can tell from here whether what was added with git add is good. Look at it before you change or take out anything';
+      // By the change, in any folder and with any name, and with none, every record that was there. So the name of the file does not count.
+      const git = way.inCommits ? gitAt(way.file, folder) : at?.git;
+      if (git === undefined) return [say(`${what}${where}`)];
+      const command = way.inCommits ? `log --all --name-status -- ':(top,glob)**/*${way.change ?? 'chg-'}*'` : `show ':./${posix.basename(way.file)}'`;
+      return [say(what), { command: `${git} ${command}` }];
     }
     case 'take-out': {
       const look = way.inCommits ? '. Before, look at what the commits have of it' : '';
@@ -62,10 +73,14 @@ function linesOf(way: WayOut, folder: string): Line[] {
  * history was read: the person can be in another repository, or in none.
  */
 function placeOf(file: string, folder: string): { git: string; spec: string; path: string } | undefined {
+  const git = gitAt(file, folder);
+  if (changeInName(file) === undefined || git === undefined) return undefined;
+  return { git, spec: `':(literal)${posix.basename(file)}'`, path: quoted(posix.join(folder, file)) };
+}
+
+function gitAt(file: string, folder: string): string | undefined {
   const its = posix.join(folder, posix.dirname(file));
-  if (changeInName(file) === undefined || /[\p{Quotation_Mark}`]/u.test(its) || visible(its) !== its) return undefined;
-  const name = posix.basename(file);
-  return { git: `git -C ${quoted(its)}`, spec: `':(literal)${name}'`, path: quoted(posix.join(its, name)) };
+  return /[\p{Quotation_Mark}`]/u.test(its) || visible(its) !== its ? undefined : `git -C ${quoted(its)}`;
 }
 
 function quoted(path: string): string {

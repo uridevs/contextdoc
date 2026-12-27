@@ -4,7 +4,7 @@ import type { FileHistory, History } from '../ports/history.js';
 import { sortIds, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
 import { isOfNewerVersion, readRecorded } from './lint.js';
-import { comesAfterItself, notWhatItLeft, peopleByChange, whatItSaysOfPeople, type OfPeople } from './people.js';
+import { comesAfterItself, inAllOf, notWhatItLeft, peopleByChange, peopleOf, whatItSaysOfPeople, type OfPeople } from './people.js';
 
 /**
  * What to do with a file that stops every command that stores a name, an owner or an answer (ADR-0024, "What is missing, and
@@ -22,179 +22,387 @@ export type WayOut = { file: string } & (
   | { do: 'restore'; from: 'commit'; commit: string }
   /** From what was added with git add. */
   | { do: 'restore'; from: 'added' }
+  /**
+   * Git has versions of that change, or records that can be this one, and nobody can tell from here whether they are good. The change is
+   * the one to look for. Not in commits when only what was added with git add has it.
+   */
+  | { do: 'look'; change?: string; inCommits: boolean }
   /** Git never had it good. If it is added it has to leave there too, and what commits have of it can be looked at. */
   | { do: 'take-out'; added: boolean; inCommits: boolean }
 );
 
 type Source = { from: 'now' } | { from: 'commit'; commit: string } | { from: 'added' };
 /** What a file has now, or had. With no people when it is a record of another kind. */
-type Version = Source & { people?: OfPeople; said: string };
+type Version = Source & { file: string; record: ChangeRecord; people?: OfPeople; said: string };
 interface InGit {
   why?: readonly string[];
   whole: boolean;
   /** The ones that can be read as this change, the first one that git had first. */
   versions: Version[];
+  /** Whether the first thing that git had of it is one of those. When it is not, the good one may never have been in git. */
+  startsRight: boolean;
   hasNewer: boolean;
   added: boolean;
   inCommits: boolean;
 }
+type Verdict = 'can be good' | 'nobody can tell' | 'never good';
 
-/** One thing to do for each file that stops the commands, in the order of the files. Git is asked only for what may be wrong. */
+// A file that goes back and forth between two versions, each one good for another record, is left for a person to look at.
+const enoughTimes = 4;
+
+/**
+ * One thing to do for each file that stops the commands, in the order of the files. Git is asked only for what may be wrong.
+ *
+ * It works out how the store will be left: from how it is now, what is wrong is changed for a version that git has, until nothing stops
+ * the commands. So each version is judged by what the others will have, and never by what one that is being mended has now.
+ */
 export async function waysOut({ store, history }: { store: Store; history: History }): Promise<WayOut[]> {
-  const { records, notRead, changeFiles, people } = await readRecorded(store);
-  const byChange = peopleByChange(records);
-  const now = new Map(records.map((one) => [one.file, versionOf(one.file, one.record, { from: 'now' })]));
+  const { records, notRead, changeFiles } = await readRecorded(store);
+  const now = new Map(records.map(({ file, record }) => [file, versionOf(file, record, { from: 'now' })]));
   const because = new Map(notRead.map((one) => [one.file, one.because]));
-  const changeOf = new Map([...[...changeFiles].map(([change, file]) => [file, change] as const), ...records.map(({ file, record }) => [file, record.id] as const)]);
-  const ways = new Map<string, WayOut>();
+  /** How the store will be left. A file that nobody can use yet, or that is to be taken out, is not in it. */
+  const left = new Map(now);
+  /** What was given to each file, which is nothing when git has no version to put back. */
+  const given = new Map<string, Version | undefined>();
+  const filesOf = new Map<string, Set<string>>();
+  for (const [change, file] of changeFiles) isFileOf(change, file);
+  for (const { file, record } of now.values()) isFileOf(record.id, file);
 
-  const inGit = new Map<string, InGit>();
-  async function gitOf(file: string): Promise<InGit> {
-    const known = inGit.get(file) ?? (await whatGitHas(history, file));
-    inGit.set(file, known);
-    return known;
+  function isFileOf(change: string, file: string): void {
+    filesOf.set(change, (filesOf.get(change) ?? new Set()).add(file));
   }
 
-  async function* versionsOf(file: string, gitFirst: boolean): AsyncGenerator<Version> {
-    const asItIs = now.get(file);
-    if (asItIs !== undefined && !gitFirst) yield asItIs;
-    for (const version of (await gitOf(file)).versions) {
-      if (version.said !== asItIs?.said) yield version;
-      else if (gitFirst) yield asItIs;
+  function give(file: string, version: Version | undefined): void {
+    given.set(file, version);
+    left.delete(file);
+    if (version === undefined) return;
+    left.set(file, version);
+    isFileOf(version.record.id, file);
+  }
+
+  const inGit = new Map<string, Promise<InGit>>();
+  function gitOf(file: string): Promise<InGit> {
+    // What needs no git is said without asking it.
+    const its = inGit.get(file) ?? (because.get(file) === undefined ? whatGitHas(history, file) : Promise.resolve(nothing));
+    inGit.set(file, its);
+    return its;
+  }
+
+  /** What a file will have, what it has, and then what git has, the first one that git had first. */
+  async function versionsOf(file: string): Promise<Version[]> {
+    const all = [left.get(file), now.get(file), ...(await gitOf(file)).versions].filter((one) => one !== undefined);
+    return all.filter(({ said }, index) => all.findIndex((other) => other.said === said) === index);
+  }
+
+  async function thatCanBeGood(file: string): Promise<Version[]> {
+    const versions: Version[] = [];
+    for (const version of await versionsOf(file)) if ((await verdictOf(version)) !== 'never good') versions.push(version);
+    return versions;
+  }
+
+  const beforeOf = ({ people }: Version): string[] => [...new Set(people?.after.flatMap((change) => [...(filesOf.get(change) ?? [])]))];
+  const asLeft = (file: string): Version[] => [left.get(file)].filter((one) => one !== undefined);
+
+  const verdicts = new Map<Version, Verdict>();
+  /** Whether a version can be what its change left, by any of the versions of those before it. */
+  async function verdictOf(version: Version): Promise<Verdict> {
+    const known = verdicts.get(version);
+    if (known !== undefined) return known;
+    // While it is being looked for nobody can tell, so what goes round in a ring ends.
+    verdicts.set(version, 'nobody can tell');
+    const verdict = await workOut(version);
+    verdicts.set(version, verdict);
+    return verdict;
+  }
+
+  async function workOut(version: Version): Promise<Verdict> {
+    if (version.people?.after.includes(version.record.id) === true) return 'never good';
+    const before = beforeOf(version);
+    // First with no git.
+    const asTheyAre = before.map((file) => [now.get(file)].filter((one) => one !== undefined));
+    if (asTheyAre.every((its) => its.length > 0) && agreeing(version, asTheyAre) !== undefined) return 'can be good';
+    if (agreeing(version, await inTurn(before, thatCanBeGood)) !== undefined) return 'can be good';
+    let verdict: Verdict = 'never good';
+    const isKept = await isInCommit(version);
+    for (const file of before) {
+      // What was changed by hand says nothing against what is in a commit.
+      const its = await verdictOfFile(file, isKept);
+      // That one will be taken out, and then nothing says that this one is wrong.
+      if (its === 'never good') return 'can be good';
+      const { versions, startsRight } = await gitOf(file);
+      const [first] = versions;
+      const isFirstGood = first === undefined || (startsRight && (await verdictOf(first)) === 'can be good');
+      if (its === 'nobody can tell' || !isFirstGood || (await isElsewhere(file)) !== false) verdict = 'nobody can tell';
     }
-    if (asItIs !== undefined && gitFirst) yield asItIs;
+    return verdict;
   }
 
-  /** The files of a change: those that can be read or, when there are none, the one that cannot. */
-  function filesOf(change: string): string[] {
-    const files = (byChange.get(change) ?? []).map(({ file }) => file);
-    const notThere = changeFiles.get(change);
-    return files.length > 0 || notThere === undefined ? files : [notThere];
+  async function isInCommit({ file, said }: Version): Promise<boolean> {
+    return (await gitOf(file)).versions.some((one) => one.from === 'commit' && one.said === said);
   }
 
-  /** Whether a version is what its change left, by the good version of those before it, and not by what they have now. */
-  async function isGood({ people: its }: Version, gitFirst = false): Promise<boolean> {
-    if (its === undefined) return true;
-    const before: OfPeople[] = [];
-    let isKnown = true;
-    for (const file of its.after.flatMap((change) => (filesOf(change).length > 0 ? filesOf(change) : [undefined]))) {
-      const version = file === undefined ? undefined : await goodOf(file, gitFirst);
-      if (version === undefined) isKnown = false;
-      else if (version.people === undefined) return false;
-      else before.push(version.people);
+  async function verdictOfFile(file: string, onlyInCommits = false): Promise<Verdict> {
+    const its = new Set<Verdict>();
+    for (const version of await versionsOf(file)) if (!onlyInCommits || (await isInCommit(version))) its.add(await verdictOf(version));
+    return its.has('can be good') ? 'can be good' : its.has('nobody can tell') ? 'nobody can tell' : 'never good';
+  }
+
+  /**
+   * Whether commits have the change of a file in another one or, when nothing says its change, a record that is no longer here. When git
+   * cannot say, why.
+   */
+  async function isElsewhere(file: string): Promise<boolean | { why: readonly string[] }> {
+    const change = changeOf(file);
+    let paths: readonly string[];
+    try {
+      paths = await history.elsewhere(file);
+    } catch (error) {
+      return { why: whyNotRead(error) };
     }
-    // Without one of them nobody knows what the list was.
-    if (!isKnown) return true;
-    const { tooMany, lacks } = notWhatItLeft(its, before);
-    return tooMany.length + lacks.length === 0;
+    const others = paths.map(changeAnywhereIn);
+    return others.some((one) => one !== undefined && (change === undefined ? !filesOf.has(one) : one === change));
   }
 
-  // While it is being looked for it is not known, so what goes round in a ring ends.
-  const good = new Map<string, Version | undefined>();
-  async function goodOf(file: string, gitFirst = false): Promise<Version | undefined> {
-    if (!gitFirst && good.has(file)) return good.get(file);
-    if (!gitFirst) good.set(file, undefined);
-    for await (const version of versionsOf(file, gitFirst)) {
-      if (!(await isGood(version))) continue;
-      if (!gitFirst) good.set(file, version);
-      return version;
+  function changeOf(file: string): string | undefined {
+    return now.get(file)?.record.id ?? changeAnywhereIn(file);
+  }
+
+  /** The first one that agrees with the records after it and with those before it, as they will be. */
+  function best(versions: readonly Version[]): Version | undefined {
+    if (versions.length < 2) return versions[0];
+    const agreeAfter = versions.filter((version) =>
+      [...left.values()].every((next) => next.people?.after.includes(version.record.id) !== true || agreeing(next, beforeOf(next).map((file) => (file === version.file ? [version] : asLeft(file)))) !== undefined),
+    );
+    const those = agreeAfter.length > 0 ? agreeAfter : versions;
+    return those.find((version) => agreeing(version, beforeOf(version).map(asLeft)) !== undefined) ?? those[0];
+  }
+
+  /** Changed by hand and in no commit: what is most likely wrong. */
+  async function isLoose(file: string): Promise<boolean> {
+    const its = left.get(file);
+    return its !== undefined && !(await isInCommit(its));
+  }
+
+  /** Those that cannot be read, each one after those that come after it, which say which version they need. */
+  async function putBackWhatCannotBeRead(): Promise<void> {
+    for (const [file, why] of because) if (why !== undefined) give(file, undefined);
+    const rest = new Map<string, Version[]>();
+    for (const [file, why] of because) if (why === undefined) rest.set(file, await thatCanBeGood(file));
+    const waitFor = new Map<string, number>();
+    const count = (versions: readonly Version[], by: number): void => {
+      for (const file of new Set(versions.flatMap(beforeOf))) waitFor.set(file, (waitFor.get(file) ?? 0) + by);
+    };
+    for (const versions of rest.values()) count(versions, 1);
+    while (rest.size > 0) {
+      const [file, versions] = [...rest].find(([one]) => (waitFor.get(one) ?? 0) === 0) ?? [...rest][0] ?? ['', []];
+      rest.delete(file);
+      count(versions, -1);
+      give(file, best(versions));
     }
-    return undefined;
   }
 
-  async function setWay(file: string, version: Version | undefined): Promise<void> {
-    if (version?.from === 'now' || ways.has(file)) return;
-    ways.set(file, { file, ...(await wayTo(version, because.get(file), () => gitOf(file))) });
+  const times = new Map<string, number>();
+  function changeAgain(file: string): void {
+    times.set(file, (times.get(file) ?? 0) + 1);
   }
+  const isEnough = (file: string): boolean => (times.get(file) ?? 0) >= enoughTimes;
 
-  /** A last record, and those right before it: what one of them has is good or not by the others. */
+  /** A last record and those right before it: the fewest of them are changed, and before any other those that no commit has as they are. */
   async function mendLast(file: string): Promise<void> {
-    // Second, with those before it as git had them first: all that is compared in one of them may have been changed.
-    for (const gitFirst of [false, true]) {
-      for await (const version of versionsOf(file, false)) {
-        if (!(await isGood(version, gitFirst))) continue;
-        await setWay(file, version);
-        await mendBefore(version, gitFirst);
+    const last = left.get(file);
+    if (last === undefined || isEnough(file)) {
+      give(file, undefined);
+      return;
+    }
+    changeAgain(file);
+    const all = [last];
+    for (const one of await versionsOf(file)) if (one !== last && (await verdictOf(one)) !== 'never good') all.push(one);
+    const canChange: ((one: string) => boolean | Promise<boolean>)[] = [
+      (one) => one === file && isLoose(one),
+      isLoose,
+      (one) => one === file || !given.has(one),
+      () => true,
+    ];
+    for (const [index, can] of canChange.entries()) {
+      const isLastResort = index === canChange.length - 1;
+      // When one before it has to be taken out nothing can be compared, and then a version that git has goes first.
+      const first = isLastResort && (await isLoose(file)) ? all.filter((one) => one !== last) : [];
+      for (const version of (await can(file)) ? new Set([...first, ...all]) : [last]) {
+        const before = beforeOf(version);
+        const its = await inTurn(before, async (one) => ((await can(one)) ? thatCanBeGood(one) : asLeft(one)));
+        // One that git has and that is not used here is no reason to take this version as good.
+        const isMissing = its.some((versions, at) => versions.length === 0 && left.has(before[at] ?? ''));
+        const chosen = isMissing && !isLastResort ? undefined : agreeing(version, its);
+        if (chosen === undefined) continue;
+        if (version !== last) give(file, version);
+        chosen.forEach((one) => {
+          if (one !== left.get(one.file)) give(one.file, one);
+        });
+        before.forEach((one, at) => {
+          if (its[at]?.length === 0 && left.has(one)) give(one, undefined);
+        });
         return;
       }
     }
-    await setWay(file, undefined);
-    const asItIs = now.get(file);
-    if (asItIs !== undefined) await mendBefore(asItIs, false);
-  }
-
-  async function mendBefore({ people: its }: Version, gitFirst: boolean): Promise<void> {
-    for (const file of (its?.after ?? []).flatMap(filesOf)) await setWay(file, await goodOf(file, gitFirst));
-  }
-
-  /** The ones of a ring that git has out of it. Only when it has none, all of them. */
-  async function mendRing(files: readonly string[]): Promise<void> {
-    const out: [string, Version][] = [];
-    for (const file of files) {
-      for (const version of (await gitOf(file)).versions) {
-        if (comesAfterItself(changeOf.get(file) ?? '', version.people?.after ?? [], byChange) || !(await isGood(version))) continue;
-        out.push([file, version]);
-        break;
-      }
+    // One before it that was changed by hand, and that git never had good, says nothing against one that is in a commit.
+    for (const version of all) {
+      if (!(await isInCommit(version))) continue;
+      const wrong: string[] = [];
+      for (const one of beforeOf(version)) if ((await verdictOfFile(one, true)) === 'never good') wrong.push(one);
+      const lacksSomebody = (one: string): boolean => version.people?.list.some((name) => version.people?.add.includes(name) !== true && left.get(one)?.people?.list.includes(name) !== true) === true;
+      const worst = wrong.find(lacksSomebody) ?? wrong[0];
+      if (worst === undefined) continue;
+      await reject(worst);
+      if (version !== last) give(file, version);
+      return;
     }
-    for (const [file, version] of out) await setWay(file, version);
-    if (out.length === 0) for (const file of files) await setWay(file, undefined);
+    give(file, undefined);
   }
 
-  const cannotBeRead = [...because.keys()];
-  for (const file of cannotBeRead) {
-    // What needs no git is said without asking it.
-    if (because.get(file) !== undefined) await setWay(file, undefined);
+  /** What was changed by hand is wrong. That it was also added is no reason to look at it. */
+  async function reject(file: string): Promise<void> {
+    const its = left.get(file);
+    for (const one of [its, ...(await gitOf(file)).versions]) if (one !== undefined && one.said === its?.said) verdicts.set(one, 'never good');
+    give(file, undefined);
   }
-  const stops = new Set(people.wrong.map(({ file }) => file));
-  const inRing = [...byChange].filter(([change, its]) => its.some(({ file, after }) => stops.has(file) && comesAfterItself(change, after, byChange)));
-  await mendRing(inRing.flatMap(([, its]) => its.map(({ file }) => file)));
-  for (const file of people.last.flatMap(filesOf)) {
-    const before = (now.get(file)?.people?.after ?? []).flatMap(filesOf);
-    if ([file, ...before].some((one) => stops.has(one) || because.has(one))) await mendLast(file);
-  }
-  const comesBefore = new Set([...byChange.values()].flat().flatMap(({ after }) => after));
-  for (const file of cannotBeRead) {
-    if (ways.has(file)) continue;
-    if (comesBefore.has(changeOf.get(file) ?? '')) await setWay(file, await goodOf(file));
-    else await mendLast(file);
-  }
-  return sortIds(ways.keys()).flatMap((file) => ways.get(file) ?? []);
-}
 
-async function wayTo(version: Version | undefined, because: 'newer' | 'not-opened' | undefined, gitOf: () => Promise<InGit>): Promise<DistributedOmit<WayOut, 'file'>> {
-  if (because === 'newer') return { do: 'update' };
-  if (because === 'not-opened') return { do: 'let-open' };
-  const { why, whole, hasNewer, added, inCommits } = await gitOf();
-  if (why !== undefined) return { do: 'mend-git', why };
-  if (!whole) return { do: 'get-history' };
-  if (version?.from === 'commit') return { do: 'restore', from: 'commit', commit: version.commit };
-  if (version?.from === 'added') return { do: 'restore', from: 'added' };
-  // That one may be good, and this version cannot tell.
-  return hasNewer ? { do: 'update' } : { do: 'take-out', added, inCommits };
+  /** Puts back one that git has out of the ring: the others of it can be good. */
+  async function mendRing(files: readonly string[]): Promise<void> {
+    const byChange = peopleByChange([...left.values()]);
+    const loose: string[] = [];
+    for (const file of files) if (await isLoose(file)) loose.push(file);
+    const others = new Map<string, Version[]>();
+    for (const file of new Set([...loose, ...files])) {
+      if (isEnough(file)) continue;
+      const its = (await thatCanBeGood(file)).filter((one) => one !== left.get(file));
+      const out = its.filter(({ record, people }) => !comesAfterItself(record.id, people?.after ?? [], byChange));
+      if (out.length > 0) {
+        changeAgain(file);
+        give(file, best(out));
+        return;
+      }
+      if (its.length > 0 && !given.has(file)) others.set(file, its);
+    }
+    // Several were changed, and none gets out alone.
+    for (const [file, its] of others) give(file, best(its));
+    if (others.size > 0) return;
+    const neverGood: string[] = [];
+    for (const file of files) if ((await verdictOfFile(file, true)) === 'never good') neverGood.push(file);
+    for (const file of neverGood) await reject(file);
+    if (neverGood.length === 0) for (const file of files) give(file, undefined);
+  }
+
+  await putBackWhatCannotBeRead();
+  for (;;) {
+    const { wrong, last } = peopleOf([...left.values()]);
+    if (wrong.length === 0) break;
+    const byChange = peopleByChange([...left.values()]);
+    const stops = new Set(wrong.map(({ file }) => file));
+    const inRing = [...stops].filter((file) => {
+      const its = left.get(file);
+      return its?.people !== undefined && comesAfterItself(its.record.id, its.people.after, byChange);
+    });
+    if (inRing.length > 0) {
+      await mendRing(inRing);
+      continue;
+    }
+    for (const file of last.flatMap((change) => [...(filesOf.get(change) ?? [])])) {
+      const its = left.get(file);
+      if (its !== undefined && [file, ...beforeOf(its)].some((one) => stops.has(one))) await mendLast(file);
+    }
+  }
+
+  const ways: WayOut[] = [];
+  for (const file of sortIds(given.keys())) {
+    const version = given.get(file);
+    if (version === undefined || version.said !== now.get(file)?.said) ways.push({ file, ...(await wayTo(file, version)) });
+  }
+  return ways;
+
+  async function wayTo(file: string, version: Version | undefined): Promise<DistributedOmit<WayOut, 'file'>> {
+    if (because.get(file) === 'newer') return { do: 'update' };
+    if (because.get(file) === 'not-opened') return { do: 'let-open' };
+    const { why, whole, versions, hasNewer, added, inCommits } = await gitOf(file);
+    if (why !== undefined) return { do: 'mend-git', why };
+    if (!whole) return { do: 'get-history' };
+    if (version?.from === 'commit') return { do: 'restore', from: 'commit', commit: version.commit };
+    if (version?.from === 'added') return { do: 'restore', from: 'added' };
+    // That one may be good, and this version cannot tell.
+    if (hasNewer) return { do: 'update' };
+    const canBeGood = new Set<Source['from']>();
+    for (const one of versions) if ((await verdictOf(one)) !== 'never good') canBeGood.add(one.from);
+    const elsewhere = await isElsewhere(file);
+    if (typeof elsewhere === 'object') return { do: 'mend-git', why: elsewhere.why };
+    if (elsewhere) canBeGood.add('commit');
+    if (canBeGood.size === 0) return { do: 'take-out', added, inCommits };
+    const change = changeOf(file);
+    return { do: 'look', ...(change !== undefined && { change }), inCommits: canBeGood.has('commit') };
+  }
 }
 
 type DistributedOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+const nothing: InGit = { whole: true, versions: [], startsRight: false, hasNewer: false, added: false, inCommits: false };
+
+/**
+ * One version of each record before this one with which its list is what its change left, or undefined when there is none: the first ones
+ * that do. When one of those has no version nobody knows what the list was, and any do.
+ */
+function agreeing({ people: its }: Version, before: readonly (readonly Version[])[]): Version[] | undefined {
+  // A record of another kind says nothing of the list, so none comes after it.
+  if (its !== undefined && before.some((versions) => versions.length > 0 && versions.every(({ people }) => people === undefined))) return undefined;
+  if (its === undefined || before.some((versions) => versions.length === 0)) return before.flatMap((versions) => versions.slice(0, 1));
+  // By who is in all of those chosen so far, which is all that counts of them: many branches have few lists.
+  let soFar: { list: readonly string[] | undefined; chosen: Version[] }[] = [{ list: undefined, chosen: [] }];
+  for (const versions of before) {
+    const next = new Map<string, (typeof soFar)[number]>();
+    for (const { list, chosen } of soFar) {
+      for (const version of versions) {
+        if (version.people === undefined) continue;
+        const both = inAllOf([...(list === undefined ? [] : [{ list }]), version.people]);
+        const key = JSON.stringify(both);
+        if (!next.has(key)) next.set(key, { list: both, chosen: [...chosen, version] });
+      }
+    }
+    soFar = [...next.values()];
+  }
+  return soFar.find(({ list }) => {
+    const { tooMany, lacks } = notWhatItLeft(its, list === undefined ? [] : [{ list }]);
+    return tooMany.length + lacks.length === 0;
+  })?.chosen;
+}
+
+async function inTurn<T>(files: readonly string[], ask: (file: string) => Promise<T>): Promise<T[]> {
+  const all: T[] = [];
+  for (const file of files) all.push(await ask(file));
+  return all;
+}
+
+function whyNotRead(error: unknown): string[] {
+  if (!(error instanceof CommandError)) throw error;
+  return [error.message, ...error.problems];
+}
 
 async function whatGitHas(history: History, file: string): Promise<InGit> {
   let its: FileHistory;
   try {
     its = (await history.of(file)) ?? { whole: true, versions: [] };
   } catch (error) {
-    if (!(error instanceof CommandError)) throw error;
-    return { why: [error.message, ...error.problems], whole: true, versions: [], hasNewer: false, added: false, inCommits: false };
+    return { ...nothing, why: whyNotRead(error) };
   }
   const { whole, versions, added } = its;
   const all = [
     ...versions.map(({ commit, text }) => ({ text, source: { from: 'commit', commit } as const })),
     ...(added === undefined ? [] : [{ text: added.text, source: { from: 'added' } as const }]),
   ];
+  const read = all.map(({ text, source }) => {
+    const its = text === undefined ? undefined : parseDocument('changeRecord', text);
+    return its?.ok === true && isOfThisFile(file, its.value) ? versionOf(file, its.value, source) : undefined;
+  });
   return {
     whole,
-    versions: all.flatMap(({ text, source }) => {
-      const read = text === undefined ? undefined : parseDocument('changeRecord', text);
-      return read?.ok === true && isOfThisFile(file, read.value) ? [versionOf(file, read.value, source)] : [];
-    }),
+    versions: read.filter((one) => one !== undefined),
+    startsRight: read[0] !== undefined,
     hasNewer: all.some(({ text }) => text !== undefined && isOfNewerVersion(text)),
     added: added !== undefined,
     inCommits: versions.length > 0,
@@ -203,7 +411,7 @@ async function whatGitHas(history: History, file: string): Promise<InGit> {
 
 function versionOf(file: string, record: ChangeRecord, source: Source): Version {
   const people = whatItSaysOfPeople({ file, record });
-  return { ...source, ...(people !== undefined && { people }), said: JSON.stringify(record) };
+  return { ...source, file, record, ...(people !== undefined && { people }), said: JSON.stringify(record) };
 }
 
 /**
@@ -218,4 +426,9 @@ function isOfThisFile(file: string, record: ChangeRecord): boolean {
 /** The change that the name of a record says, when it is written as the tool writes it: <date>-<id>, the layout of docs/architecture.md. */
 export function changeInName(file: string): string | undefined {
   return /^changes\/\d{4}-\d\d-\d\d-(chg-[0-9a-z]{8})\.yaml$/.exec(file)?.[1];
+}
+
+/** The change that a path has in the name of its file, however the rest of it is written. */
+function changeAnywhereIn(path: string): string | undefined {
+  return /chg-[0-9a-z]{8}(?=[^/]*$)/.exec(path)?.[0];
 }

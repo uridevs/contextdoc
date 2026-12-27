@@ -94,7 +94,7 @@ export function together(names: readonly string[], word: 'and' | 'or' = 'and'): 
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1) ?? ''}`;
 }
 
-function inAllOf([first, ...others]: readonly OfPeople[]): string[] {
+export function inAllOf([first, ...others]: readonly Pick<OfPeople, 'list'>[]): string[] {
   return (first?.list ?? []).filter((name) => others.every(({ list }) => list.includes(name)));
 }
 
@@ -149,7 +149,7 @@ function whyWrong({ file, after, list, add, remove }: OfPeople, byChange: ByChan
 }
 
 /** Who is on a list and should not be, and who should be and is not, by what its change did to the records before it. */
-export function notWhatItLeft({ list, add, remove }: Pick<OfPeople, 'list' | 'add' | 'remove'>, before: readonly OfPeople[]): { tooMany: string[]; lacks: string[] } {
+export function notWhatItLeft({ list, add, remove }: Pick<OfPeople, 'list' | 'add' | 'remove'>, before: readonly Pick<OfPeople, 'list'>[]): { tooMany: string[]; lacks: string[] } {
   const left = new Set([...inAllOf(before), ...add].filter((name) => !remove.includes(name)));
   return { tooMany: list.filter((name) => !left.has(name)), lacks: sortIds(left).filter((name) => !list.includes(name)) };
 }

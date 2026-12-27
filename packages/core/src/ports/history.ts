@@ -5,6 +5,11 @@ export interface History {
    * CommandError when git cannot be read: then nobody knows what it has.
    */
   of(file: string): Promise<FileHistory | undefined>;
+  /**
+   * The path, from the root of the repository, of every other file that can hold a change record and that a commit has or had, in any
+   * folder. A record is there when the store was moved, or the file was given another name. Rejects as of() does.
+   */
+  elsewhere(file: string): Promise<readonly string[]>;
 }
 
 export interface FileHistory {

@@ -211,6 +211,48 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     expect((await run(['lint'])).code).toBe(0);
   });
 
+  it.each(places)('the commits that can have it good are shown, and nothing is changed, when the store was moved: from %s', async (_, from) => {
+    await mkdir(join(root, 'old', 'changes'), { recursive: true });
+    await writeFile(join(root, 'old', file), good.text);
+    const old = commit();
+    git('mv', `old/${file}`, `${inRoot}/${file}`);
+    await writeFile(path(), '');
+    commit();
+    const { stdout } = await run(['lint'], { cwd: from() });
+    expect(stdout).toContain(`\n  ${file}: nobody can tell from here which version is the good one, and commits have some that can be. Look at them before you change or take out anything\n`);
+    const [command = '', ...others] = commandsIn(stdout);
+    expect(others).toEqual([]);
+    const shown = execFileSync('bash', ['-c', command], { cwd: from(), env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8' });
+    expect(shown).toContain(`commit ${old}`);
+    expect(shown).toContain(`old/${file}`);
+    expect(await readFile(path(), 'utf8')).toBe('');
+  });
+
+  it.each(['copy.yaml', "it's.yaml", file.slice('changes/'.length).replace('.yaml', '.yml')])('the commits are shown also for a file with another name: %s', async (name) => {
+    await writeFile(path(), good.text);
+    const old = commit();
+    await rm(path());
+    await writeFile(join(dirname(path()), name), '');
+    const commands = commandsIn((await run(['lint'])).stdout);
+    expect(commands).toHaveLength(1);
+    expect(execFileSync('bash', ['-c', commands[0] ?? ''], { cwd: root, env: { ...env(), GIT_PAGER: 'cat' }, encoding: 'utf8' })).toContain(`commit ${old}`);
+  });
+
+  it('what was added is shown, when only that can be good', async () => {
+    const second = peopleRecord({ id: 'a2', list: [ada, pedro], add: [ada], after: ['a1'] });
+    await writeFile(path(), 'nothing');
+    await writeFile(join(storeIn(), 'changes', `${second.name}.yaml`), second.text);
+    commit();
+    await writeFile(path(), good.text);
+    git('add', '--all');
+    await writeFile(path(), peopleRecord({ id: 'a1', list: [ada, 'Eve Example'], add: [ada] }).text);
+    const { stdout } = await run(['lint']);
+    const [command = '', ...others] = commandsIn(stdout);
+    expect(others).toEqual([]);
+    expect(stdout).toContain('nobody can tell from here whether what was added with git add is good');
+    expect(execFileSync('bash', ['-c', command], { cwd: root, env: env(), encoding: 'utf8' })).toBe(good.text);
+  });
+
   it('each one of several is done, from another repository', async () => {
     const second = peopleRecord({ id: 'a2', list: [ada, pedro], add: [pedro], after: ['a1'] });
     await writeFile(path(), good.text);

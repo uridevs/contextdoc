@@ -14,12 +14,15 @@ let store: Store;
 let instead: Map<string, StoreFile>;
 let git: Map<string, FileHistory>;
 let asked: string[];
+/** The other files of the repository that commits have, now or before. */
+let elsewhere: string[];
 
 beforeEach(async () => {
   const memory = createMemoryStore();
   instead = new Map();
   git = new Map();
   asked = [];
+  elsewhere = [];
   store = {
     ...memory,
     files: async (kind) => (await memory.files(kind)).map((file) => (kind === 'change' ? instead.get(file.name) : undefined) ?? file),
@@ -37,6 +40,7 @@ const ways = (): Promise<WayOut[]> =>
         asked.push(file);
         return Promise.resolve(git.get(file) ?? none);
       },
+      elsewhere: () => Promise.resolve(elsewhere),
     },
   });
 const now = (id: string, text: string): Promise<void> => store.write('change', keyOf(id), text);
@@ -188,7 +192,7 @@ describe('the way out of a file that stops the commands', () => {
 
   it('is to mend git when it cannot be read, and never to take the file out', async () => {
     await now('a1', '');
-    const history = { of: () => Promise.reject(new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH')) };
+    const history = { of: () => Promise.reject(new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH')), elsewhere: () => Promise.resolve([]) };
     expect(await waysOut({ store, history })).toEqual([
       { file: fileOf('a1'), do: 'mend-git', why: ['cannot read git: the git command was not found. Install git, or add it to PATH'] },
     ]);
@@ -196,7 +200,7 @@ describe('the way out of a file that stops the commands', () => {
 
   it('is to take it out when the store is in no repository', async () => {
     await now('a1', '');
-    expect(await waysOut({ store, history: { of: () => Promise.resolve(undefined) } })).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
+    expect(await waysOut({ store, history: { of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) } })).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
   });
 
   it('ends in a history with many branches that were joined', async () => {
@@ -211,5 +215,302 @@ describe('the way out of a file that stops the commands', () => {
     await now('200', without(await made(last), ada));
     expect(await ways()).toEqual([fromCommit('200')]);
     expect(asked).toEqual([fileOf('200')]);
+  });
+
+  describe('is never to take out one that git has good', () => {
+    const [dan, eve] = ['Dan Example', 'Eve Example'];
+    const one = { id: 'a1', list: [dan] };
+    const two = { id: 'a2', after: ['a1'], list: [bob, dan], add: [bob] };
+    const three = { id: 'a3', after: ['a2'], list: [dan], add: [], remove: [bob] };
+    const withEve = textOf({ ...one, list: [dan, eve] });
+    const spoiledTwo = textOf({ ...two, list: [bob, dan, eve] });
+
+    beforeEach(async () => {
+      for (const its of [one, two, three]) await made(its);
+    });
+
+    it.each<[string, () => Promise<void>, WayOut[]]>([
+      ['the first one has one more and the last one is empty', async () => { await now('a1', withEve); await now('a3', ''); }, [fromCommit('a3')]],
+      ['the first one has one more and the next one is empty', async () => { await now('a1', withEve); await now('a2', ''); }, [fromCommit('a2')]],
+      ['the first one has one more and the next one another list', async () => { await now('a1', withEve); await now('a2', spoiledTwo); }, [fromCommit('a2')]],
+      ['the first two are changed to agree, and the last one is as it was', async () => { await now('a1', withEve); await now('a2', textOf({ ...two, list: [bob, dan, eve], add: [bob, eve] })); }, [fromCommit('a2')]],
+      ['the first one has one more in a ring', async () => { await now('a1', withEve); await now('a2', textOf({ ...two, after: ['a1', 'a2'] })); }, [fromCommit('a2')]],
+    ])('%s', async (_what, spoil, expected) => {
+      await spoil();
+      expect(await ways()).toEqual(expected);
+    });
+
+    it('when the one before it is the one that was changed, and it is the last one', async () => {
+      await store.write('change', keyOf('a3'), textOf({ id: 'a3', list: [dan] }));
+      git.delete(fileOf('a3'));
+      await now('a1', withEve);
+      await now('a2', '');
+      expect(await ways()).toEqual([fromCommit('a1'), fromCommit('a2')]);
+    });
+
+    it('when the one before it was given another name, and then changed', async () => {
+      const renamed = `changes/${keyOf('a1').replace('-17-', '-18-')}.yaml`;
+      instead.set(`${keyOf('a1')}.yaml`, { name: `${keyOf('a1').replace('-17-', '-18-')}.yaml`, ok: true, text: withEve });
+      await now('a3', '');
+      git.set(fileOf('a3'), none);
+      elsewhere = [`.contextdoc/${fileOf('a1')}`];
+      const given = await ways();
+      expect(given.find(({ file }) => file === fileOf('a2'))?.do).not.toBe('take-out');
+      expect(given.find(({ file }) => file === renamed)?.do).not.toBe('take-out');
+    });
+  });
+
+  describe('when one was never good in a commit, and was then changed by hand to be good alone', () => {
+    const alone = textOf({ id: 'a1', list: [bob] });
+    const taken = [{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: true }];
+    beforeEach(async () => {
+      git.set(fileOf('a1'), committed('nothing'));
+      await now('a1', alone);
+      await made(second);
+    });
+
+    it('is to take out that one, and not the one after it that is in a commit', async () => {
+      expect(await ways()).toEqual(taken);
+      git.set(fileOf('a1'), { ...committed('nothing'), added: { text: alone } });
+      expect(await ways()).toEqual([{ ...taken[0], added: true }]);
+    });
+
+    it('is also to put back the one after it, when that one was changed too', async () => {
+      await now('a2', without(textOf(second), ada));
+      expect(await ways()).toEqual([...taken, fromCommit('a2')]);
+    });
+
+    it('is also to put back the one after it, when that one was changed to come after itself', async () => {
+      await now('a1', textOf({ id: 'a1', list: [ada, bob] }));
+      await now('a2', textOf({ ...second, after: ['a1', 'a2'] }));
+      expect(await ways()).toEqual([...taken, fromCommit('a2')]);
+    });
+
+    it('is to take out only the one that lacks somebody, when there are two', async () => {
+      await now('a0', textOf(first).replace('000000a1', '000000a0'));
+      await made({ ...second, after: ['a0', 'a1'] });
+      expect(await ways()).toEqual(taken);
+    });
+
+    it('is to take out the one that closed a ring', async () => {
+      await now('a1', textOf({ ...first, after: ['a2'] }));
+      git.set(fileOf('a1'), { ...committed('nothing'), added: { text: textOf({ ...first, after: ['a2'] }) } });
+      expect(await ways()).toEqual([{ ...taken[0], added: true }]);
+    });
+
+    it('is to look at the commits of the one after it, when the changed one is in a commit too', async () => {
+      git.set(fileOf('a1'), committed('nothing', alone));
+      expect(await ways()).toEqual([{ file: fileOf('a2'), do: 'look', change: 'chg-000000a2', inCommits: true }]);
+    });
+  });
+
+  it('is to look at what was added, when only that can be good', async () => {
+    const alone = textOf({ id: 'a1', list: [bob] });
+    git.set(fileOf('a1'), { ...committed('nothing'), added: { text: alone } });
+    await now('a1', alone.replace('list:\n', `list:\n      - ${ada}\n`).replace(/ {4}add:[^]*status/, 'status'));
+    await made({ ...second, list: [bob, marta, pedro], add: [pedro] });
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: false }]);
+  });
+
+  it('is of each one, when there are more rings than times that one can be changed', async () => {
+    const ids = ['1', '2', '3', '4', '5', '6', '7'];
+    for (const id of ids) {
+      await made({ id: `b${id}`, list: [ada] });
+      await made({ id: `c${id}`, after: [`b${id}`], list: [ada], add: [] });
+      await now(`b${id}`, textOf({ id: `b${id}`, after: [`c${id}`], list: [ada] }));
+    }
+    expect(await ways()).toEqual(ids.map((id) => fromCommit(`b${id}`)));
+  });
+
+  it('is to take out one that agrees only with a version that was never good either', async () => {
+    await made(first);
+    const spoiled = textOf({ ...second, list: [bob], add: [bob] });
+    git.set(fileOf('a2'), committed(textOf(second), spoiled));
+    await now('a2', '');
+    git.set(fileOf('a3'), committed('nothing'));
+    await now('a3', textOf({ ...third, list: [bob], add: [bob] }));
+    expect(await ways()).toEqual([fromCommit('a2'), { file: fileOf('a3'), do: 'take-out', added: false, inCommits: true }]);
+  });
+
+  it('is of the one that comes after a record of another kind, also when one of those before it is not there', async () => {
+    await now('b1', textOf({ id: 'b1', list: [ada] }).replace(/delta:[^]*status/, 'delta: []\nstatus'));
+    await made(first);
+    await made(second);
+    await now('a2', textOf({ ...second, after: ['b1', 'b2'] }));
+    expect(await ways()).toEqual([fromCommit('a2')]);
+  });
+
+  it('ends when two files have the same change and one of them is empty', async () => {
+    await made(first);
+    const good = await made(second);
+    const other = keyOf('a2').replace('-17-', '-18-');
+    await store.write('change', other, good);
+    await now('a2', '');
+    await made(third);
+    await now('a3', textOf({ ...third, list: [ada, bob, marta, pedro] }));
+    expect(await ways()).toEqual([fromCommit('a2'), fromCommit('a3')]);
+  });
+
+  it('is to take out the one that comes after itself in every commit', async () => {
+    await made({ id: 'a1', after: ['a1'], list: [ada] });
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: true }]);
+  });
+
+  describe('changes the fewest', () => {
+    it('and leaves one that agrees with the last one, when two last ones come after the same', async () => {
+      const spoiled = { ...second, list: [ada, marta, pedro], add: [marta, pedro] };
+      await made(first);
+      await made({ id: 'a4', after: ['a2'], list: [ada, bob, pedro], add: [bob] });
+      git.set(fileOf('a2'), committed(textOf(second), textOf(spoiled)));
+      await now('a2', textOf(spoiled));
+      const other = textOf({ id: 'a3', after: ['a2'], list: [ada, marta, pedro], add: [] });
+      git.set(fileOf('a3'), committed(textOf(third), other));
+      await now('a3', other);
+      expect(await ways()).toEqual([fromCommit('a2'), fromCommit('a3')]);
+    });
+
+    it('and changes again one that was put back for the one before it that is then put back too', async () => {
+      const spoiled = textOf({ id: 'a1', list: [bob] });
+      git.set(fileOf('a1'), committed(textOf(first), spoiled));
+      await now('a1', spoiled);
+      git.set(fileOf('a2'), committed(textOf(second), textOf({ ...second, list: [bob, pedro] })));
+      await now('a2', '');
+      await made({ id: 'a3', after: ['a1'], list: [ada, marta], add: [marta] });
+      expect(await ways()).toEqual([fromCommit('a1'), fromCommit('a2')]);
+    });
+
+    it('and first those that no commit has as they are', async () => {
+      await made({ id: 'a1', list: [ada] });
+      await now('a1', textOf({ id: 'a1', list: [ada, bob] }));
+      const current = await made({ id: 'a2', list: [ada, bob] });
+      git.set(fileOf('a2'), committed(textOf({ id: 'a2', list: [ada] }), current));
+      await made({ id: 'a3', after: ['a1', 'a2'], list: [ada], add: [] });
+      expect(await ways()).toEqual([fromCommit('a1')]);
+    });
+
+    it('and not one that has the same people', async () => {
+      await now('a1', (await made({ id: 'a1', list: [ada] })).replace(/intent: .*/, 'intent: Another.'));
+      await made({ id: 'a2', list: [ada, bob] });
+      await now('a2', textOf({ id: 'a2', list: [bob] }));
+      await made({ id: 'a3', after: ['a1', 'a2'], list: [ada], add: [] });
+      expect(await ways()).toEqual([fromCommit('a2')]);
+    });
+
+    it('and takes the version that agrees with the one before as it is, when a commit has them so', async () => {
+      const [other, afterIt] = [textOf({ id: 'a1', list: [ada, marta] }), textOf({ ...second, list: [ada, marta, pedro] })];
+      git.set(fileOf('a1'), committed(textOf(first), other));
+      git.set(fileOf('a2'), committed(textOf(second), afterIt));
+      await now('a1', other);
+      await now('a2', '');
+      expect(await ways()).toEqual([fromCommit('a2', 'c2')]);
+    });
+
+    it('and in a ring, first the one that no commit has as it is', async () => {
+      const current = await made({ id: 'a1', after: ['a2'], list: [ada], add: [] });
+      git.set(fileOf('a1'), committed(textOf({ id: 'a1', list: [ada] }), current));
+      await made({ id: 'a2', list: [ada] });
+      await now('a2', textOf({ id: 'a2', after: ['a1'], list: [ada] }));
+      expect(await ways()).toEqual([fromCommit('a2')]);
+    });
+  });
+
+  it('is of two that cannot be read, each one as the one after it needs it', async () => {
+    await made(first);
+    git.set(fileOf('a2'), committed(textOf(second), textOf({ ...second, list: [ada, marta, pedro], add: [marta, pedro] })));
+    await made({ id: 'a3', after: ['a2'], list: [ada, bob, marta, pedro], add: [bob] });
+    await made({ id: 'a4', after: ['a3'], list: [ada, bob, marta], add: [], remove: [pedro] });
+    await now('a2', '');
+    await now('a3', '');
+    expect(await ways()).toEqual([fromCommit('a2', 'c2'), fromCommit('a3')]);
+  });
+
+  it('is to put back one of a ring and to take out the other, when git never had that one good', async () => {
+    git.set(fileOf('a1'), committed('nothing'));
+    await now('a1', textOf({ ...first, after: ['a3'] }));
+    for (const one of [second, third]) await made(one);
+    await now('a2', textOf({ ...second, after: ['a1', 'a3'] }));
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: true }, fromCommit('a2')]);
+  });
+
+  it('is to look at the commits of one that is as git has it, when the one before it was changed after it was given another name', async () => {
+    const name = `${keyOf('a1').replace('-17-', '-18-')}.yaml`;
+    const changed = textOf({ id: 'a1', list: [bob] });
+    await now('a1', changed);
+    instead.set(`${keyOf('a1')}.yaml`, { name, ok: true, text: changed });
+    git.set(`changes/${name}`, committed(changed));
+    await made(second);
+    elsewhere = [`.contextdoc/${fileOf('a1')}`];
+    expect(await ways()).toEqual([{ file: fileOf('a2'), do: 'look', change: 'chg-000000a2', inCommits: true }]);
+  });
+
+  it('is of the two that closed a ring together', async () => {
+    for (const one of [first, second, third]) await made(one);
+    await now('a1', textOf({ ...first, after: ['a3'] }));
+    await now('a2', textOf({ ...second, after: ['a1', 'a3'] }));
+    expect(await ways()).toEqual([fromCommit('a1'), fromCommit('a2')]);
+  });
+
+  it('is of a version that git has, and not of the changed one, when one before it has to be taken out', async () => {
+    await made(first);
+    const wrong = without(textOf(second), ada);
+    await now('a2', wrong);
+    git.set(fileOf('a2'), committed(wrong));
+    await made(third);
+    await now('a3', textOf({ ...third, list: [ada, bob, marta, pedro] }));
+    expect(await ways()).toEqual([{ file: fileOf('a2'), do: 'take-out', added: false, inCommits: true }, fromCommit('a3')]);
+  });
+
+  it('is what is wrong with git, when it cannot say what else it has', async () => {
+    await now('a1', '');
+    const history = { of: () => Promise.resolve(none), elsewhere: () => Promise.reject(new CommandError('cannot read it')) };
+    expect(await waysOut({ store, history })).toEqual([{ file: fileOf('a1'), do: 'mend-git', why: ['cannot read it'] }]);
+  });
+
+  it('is to look at the commits when each of a ring can be good by the other, and nobody can tell which one', async () => {
+    await made({ id: 'a1', after: ['a2'], list: [ada], add: [] });
+    await made({ id: 'a2', after: ['a1'], list: [ada], add: [] });
+    expect(await ways()).toEqual(['a1', 'a2'].map((id) => ({ file: fileOf(id), do: 'look', change: `chg-000000${id}`, inCommits: true })));
+  });
+
+  it.each<[string, string, string]>([
+    ['in another folder', `${keyOf('a1')}.yaml`, `old/changes/${keyOf('a1')}.yaml`],
+    ['with another name', `${keyOf('a1')}.yml`, `.contextdoc/changes/${keyOf('a1')}.yaml`],
+  ])('is to look at the commits when git has that change %s', async (_what, name, other) => {
+    instead.set(`${keyOf('a1')}.yaml`, { name, ok: true, text: '' });
+    await now('a1', '');
+    elsewhere = [other];
+    expect(await ways()).toEqual([{ file: `changes/${name}`, do: 'look', change: 'chg-000000a1', inCommits: true }]);
+    elsewhere = [other.replace('000000a1', '000000a9')];
+    expect(await ways()).toEqual([{ file: `changes/${name}`, do: 'take-out', added: false, inCommits: false }]);
+  });
+
+  it('is to look at the commits when the name says no change and git has a record that is no longer here', async () => {
+    await made(first);
+    instead.set(`${keyOf('a2')}.yaml`, { name: 'copy.yaml', ok: true, text: '' });
+    await now('a2', '');
+    elsewhere = [`.contextdoc/${fileOf('a1')}`, `.contextdoc/${fileOf('a2')}`];
+    expect(await ways()).toEqual([{ file: 'changes/copy.yaml', do: 'look', inCommits: true }]);
+    elsewhere = [`.contextdoc/${fileOf('a1')}`];
+    expect(await ways()).toEqual([{ file: 'changes/copy.yaml', do: 'take-out', added: false, inCommits: false }]);
+  });
+
+  it('is the version that agrees with the one after it, and not only with the one before', async () => {
+    await made(first);
+    const mended = textOf({ ...second, list: [ada, marta, pedro], add: [marta, pedro] });
+    await made({ id: 'a3', after: ['a2'], list: [ada, bob, marta, pedro], add: [bob] });
+    git.set(fileOf('a2'), committed(textOf(second), mended));
+    await now('a2', '');
+    expect(await ways()).toEqual([fromCommit('a2', 'c2')]);
+    // Nor when a good one that comes after both hides it.
+    await made({ id: 'a4', after: ['a3'], list: [ada, bob, marta], add: [], remove: [pedro] });
+    expect(await ways()).toEqual([fromCommit('a2', 'c2')]);
+  });
+
+  it('is not a version that is of another kind, for one that a record of the list comes after', async () => {
+    const link = textOf(first).replace(/delta:[^]*status/, 'delta: []\nstatus');
+    await made(second);
+    git.set(fileOf('a1'), committed(link, textOf(first)));
+    await now('a1', '');
+    expect(await ways()).toEqual([fromCommit('a1', 'c2')]);
   });
 });

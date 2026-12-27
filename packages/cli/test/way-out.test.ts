@@ -214,14 +214,25 @@ describe('the way out in git', () => {
     }
   });
 
-  it('is to take it out, when it was given another name and git never had it good under that one', async () => {
+  it('is to look at the commits, when it was given another name and git has it good only under the old one', async () => {
     await made(first);
     commit();
     await rename(pathOf('a1'), atOtherDay());
     await writeFile(atOtherDay(), '');
-    expect(await ways()).toEqual([{ file: otherDay, do: 'take-out', added: false, inCommits: false }]);
+    const look = [{ file: otherDay, do: 'look', change: 'chg-000000a1', inCommits: true }];
+    expect(await ways()).toEqual(look);
     commit();
-    expect(await ways()).toEqual([{ file: otherDay, do: 'take-out', added: true, inCommits: true }]);
+    expect(await ways()).toEqual(look);
+  });
+
+  it('is to look at the commits, when the folder of the store was moved', async () => {
+    await mkdir(join(root, 'docs', 'old', 'changes'), { recursive: true });
+    await writeFile(join(root, 'docs', 'old', fileOf('a1')), peopleRecord(first).text);
+    commit();
+    git('mv', `docs/old/${fileOf('a1')}`, `.contextdoc/${fileOf('a1')}`);
+    await write('a1', '');
+    commit();
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: true }]);
   });
 
   it('is what was added, when only that is good', async () => {
@@ -305,7 +316,76 @@ describe('when git cannot say', () => {
   });
 });
 
+describe('a repository that git cannot use is not a folder with none', () => {
+  const inGit = (...path: string[]): string => join(root, '.git', ...path);
+  it.each<[string, () => Promise<void>]>([
+    ['HEAD is empty', () => writeFile(inGit('HEAD'), '')],
+    ['HEAD is wrong', () => writeFile(inGit('HEAD'), 'nothing\n')],
+    ['HEAD is not there', () => rm(inGit('HEAD'))],
+    ['the objects are not there', () => rm(inGit('objects'), { recursive: true })],
+    ['the references are not there', () => rm(inGit('refs'), { recursive: true })],
+    ['the settings are wrong', () => writeFile(inGit('config'), '[core\n')],
+    ['.git is an empty folder', async () => { await rm(inGit(), { recursive: true }); await mkdir(inGit()); }],
+    ['.git is an empty file', async () => { await rm(inGit(), { recursive: true }); await writeFile(inGit(), ''); }],
+  ])('%s', async (_what, spoil) => {
+    await made(first);
+    commit();
+    await write('a1', '');
+    await spoil();
+    expect(await ways()).toMatchObject([{ file: fileOf('a1'), do: 'mend-git' }]);
+  });
+
+  it('git is told not to look for it that far', async () => {
+    await write('a1', '');
+    expect(await waysAt(root, root, { GIT_CEILING_DIRECTORIES: join(root, '.contextdoc') })).toMatchObject([
+      { file: fileOf('a1'), do: 'mend-git', why: [expect.stringContaining(`git does not use ${join(root, '.git')}`) as string] },
+    ]);
+  });
+
+  it('also when there is a good one above it, which git would take in its place', async () => {
+    await write('a1', '');
+    await mkdir(join(root, '.contextdoc', '.git'));
+    expect(await ways()).toMatchObject([{ file: fileOf('a1'), do: 'mend-git' }]);
+  });
+});
+
 describe('git is asked in the repository of the store', () => {
+  it('and not in the one that the environment says, when the store is in another', async () => {
+    await made(first);
+    const good = commit();
+    await write('a1', '');
+    const other = join(folder, 'other');
+    await mkdir(other);
+    gitAt(other, 'init', '--quiet');
+    const dir = join(other, '.git');
+    for (const extra of [{ GIT_DIR: dir }, { GIT_DIR: dir, GIT_WORK_TREE: other, GIT_INDEX_FILE: join(dir, 'index') }, { GIT_DIR: dir, GIT_COMMON_DIR: dir, GIT_OBJECT_DIRECTORY: join(dir, 'objects') }]) {
+      expect(await waysAt(root, root, extra)).toEqual([restore('a1', good)]);
+      expect(await waysAt(root, other, extra)).toEqual([restore('a1', good)]);
+    }
+    expect(await waysAt(root, other, { GIT_INDEX_FILE: '.git/index' })).toEqual([restore('a1', good)]);
+  });
+
+  it('and in the one that the environment says, only when it holds a store that is in no other', async () => {
+    await made(first);
+    const good = commit();
+    await write('a1', '');
+    const apart = join(folder, 'apart.git');
+    await rename(join(root, '.git'), apart);
+    expect(await waysAt(root, folder, { GIT_DIR: apart, GIT_WORK_TREE: root })).toEqual([restore('a1', good)]);
+    const other = join(folder, 'other');
+    await mkdir(other);
+    expect(await waysAt(root, other, { GIT_DIR: apart })).toEqual([{ file: fileOf('a1'), do: 'take-out', added: false, inCommits: false }]);
+  });
+
+  it('and with the index that a hook is given, when it is of the same repository', async () => {
+    const text = await made(first);
+    const index = join(folder, 'index of the hook');
+    execFileSync('git', ['add', '--all'], { cwd: root, env: env({ GIT_INDEX_FILE: index }) });
+    await write('a1', without(text, ada));
+    expect(await waysAt(root, root, { GIT_DIR: '.git', GIT_INDEX_FILE: index })).toEqual([{ file: fileOf('a1'), do: 'restore', from: 'added' }]);
+    expect(await waysAt(root, root, { GIT_INDEX_FILE: index })).toEqual([{ file: fileOf('a1'), do: 'restore', from: 'added' }]);
+  });
+
   it('from any folder, in a hook, and whatever the person has set in git', async () => {
     await made(first);
     const good = commit();
