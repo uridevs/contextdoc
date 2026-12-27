@@ -1,4 +1,5 @@
-import { oneInEachLine, type LintProblem, type ShownPeople } from '@contextdoc/core';
+import { oneInEachLine, visible, type LintProblem, type ShownPeople } from '@contextdoc/core';
+import type { Line } from './lines.js';
 
 /** Something that is wrong in the store, with each name that it is about in a line of its own. */
 export function linesOfProblem({ file, problem, names = [] }: LintProblem): string[] {
@@ -6,7 +7,7 @@ export function linesOfProblem({ file, problem, names = [] }: LintProblem): stri
 }
 
 /** The list of who can answer, as people prints it. */
-export function linesOfPeople({ list, last, lastDiffer, toMend, inGit }: ShownPeople): string[] {
+export function linesOfPeople({ list, last, lastDiffer, toMend, inGit }: ShownPeople): Line[] {
   const title = toMend.length === 0 ? 'Who can answer for the claims' : 'Who is on the list of who can answer for the claims, by the change records that can be taken as good';
   return [
     ...(list.length > 0 ? [`${title}:`, ...oneInEachLine(list)] : []),
@@ -19,13 +20,32 @@ export function linesOfPeople({ list, last, lastDiffer, toMend, inGit }: ShownPe
     ...(toMend.length === 0
       ? []
       : ['Nobody can answer until this is mended, and then the list can be another one. ctxdoc lint says what to do:', ...toMend.map(({ file, problem }) => `  ${file}: ${problem}`)]),
-    lineOfWho(inGit, list),
+    ...linesOfWho(inGit, list, toMend.length > 0),
   ];
 }
 
-function lineOfWho(inGit: ShownPeople['inGit'], list: readonly string[]): string {
-  if ('problem' in inGit) return `Nobody can tell whether you are on it: ${inGit.problem}`;
-  if (inGit.onTheList) return `You are on it as ${inGit.name}, the name in git config user.name.`;
-  if (list.length === 0) return `The name in git config user.name is ${inGit.name}.`;
-  return `You are not on it: git config user.name is ${inGit.name}. If you are on it with a name that you had before in git, put that one back. If not, ask one of them to answer.`;
+function linesOfWho(inGit: ShownPeople['inGit'], list: readonly string[], isToMend: boolean): Line[] {
+  if ('problem' in inGit) return [`Nobody can tell whether you are on it: ${inGit.problem}`];
+  const { name, onTheList } = inGit;
+  if (onTheList) return [`You are on it as ${name}, the name in git config user.name.`];
+  if (list.length === 0) return [`The name in git config user.name is ${name}.`];
+  return [`You are not on it: git config user.name is ${name}.`, ...(isToMend ? [] : linesToGoOnAs(name))];
+}
+
+/**
+ * For whoever changed their name in git. Nobody can tell whether they did, so it is said as a condition, and whoever never was on the list is
+ * not told to take a name of it. A command has the name only when a shell and whoever copies it read the same.
+ */
+function linesToGoOnAs(name: string): Line[] {
+  const quoted = name.startsWith('-') || name.includes('\\') || visible(name) !== name ? undefined : `'${name.replaceAll("'", "'\\''")}'`;
+  const step = (what: string, command: string, andThen = ''): Line[] =>
+    quoted === undefined ? [`${what}, with ${command} and the name between quotes${andThen}.`] : [`${what}${andThen}:`, { command: `${command} ${quoted}` }];
+  return [
+    'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:',
+    '  1. Put back the one that you had, with git config user.name and that name between quotes.',
+    ...step('  2. Add the new one', 'ctxdoc people add', ', and answer y'),
+    ...step('  3. Set the new one again', 'git config user.name'),
+    '  The one that you had stays on the list until somebody on it takes it out with ctxdoc people remove.',
+    'If you never were on it, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add.',
+  ];
 }

@@ -7,10 +7,12 @@ import {
   StoreToMendError,
   addCapability,
   addClaim,
+  askToChangePeople,
   askToConfirm,
   askToStartPeople,
   assertCapabilityId,
   assertClaimId,
+  changePeople,
   checkClaims,
   claimsOfFile,
   codeNotLookedAt,
@@ -56,7 +58,7 @@ import { linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
-import { confirmPrompt, modeNames, printQuestion, printStartQuestion, startPrompt } from './question.js';
+import { changePrompt, confirmPrompt, modeNames, printChangeQuestion, printQuestion, printStartQuestion, startPrompt } from './question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { linesOfWaysOut } from './way-out-lines.js';
 
@@ -247,6 +249,38 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const changeFile = await saveStart(context, question);
       out(whatToCommit([shownPath(environment.cwd, join(store.folder, changeFile))]));
     });
+
+  const isANameInGit = 'Being on the list is a name in git: whoever has that name in git config user.name can answer';
+  const howItAsks = 'Shows the whole list as it will be and asks. A person who is on the list has to answer, in a terminal';
+  for (const { change, description } of [
+    {
+      change: 'add',
+      description: `add one or more people to the list of who can answer for the claims. ${howItAsks}. Only y or yes adds them; exit 1 with any other answer, which saves nothing. ${isANameInGit}`,
+    },
+    {
+      change: 'remove',
+      description: `take one or more people out of the list of who can answer for the claims, but not the last one. ${howItAsks}. Only y or yes takes them out; exit 1 with any other answer, which saves nothing. What they confirmed stays confirmed. ${isANameInGit}`,
+    },
+  ] as const) {
+    people
+      .command(change)
+      .description(description)
+      .argument('<name...>', 'the name and surname of each person, as they have it in git config user.name, never an e-mail: between quotes when it has spaces, because each argument is one person')
+      .action(async (names: string[]) => {
+        const terminal = whereAPersonIs(environment, `people ${change}`);
+        const store = await openStore();
+        const context = answerContext(store);
+        const question = await askToChangePeople(context, { change, names });
+        printChangeQuestion(question, out);
+        if (!(await saidYes(terminal, changePrompt(question)))) {
+          out('Nothing was saved: the list of who can answer did not change.');
+          return;
+        }
+        const { changeFile } = await changePeople(context, question);
+        out(`Changed the list of who can answer, as ${question.name}, through ${changeFile}`);
+        out(whatToCommit([shownPath(environment.cwd, join(store.folder, changeFile))], 'the change'));
+      });
+  }
 
   const capability = program.command('capability').description('work with capabilities');
   capability
@@ -575,10 +609,10 @@ function personAt({ env, terminal }: CliEnvironment, command: string): { termina
   return { terminal };
 }
 
-/** Said after starting the list. Files are given as the person sees them from where they are. */
-function whatToCommit(files: readonly string[]): string {
+/** Said after starting the list or changing it. Files are given as the person sees them from where they are. */
+function whatToCommit(files: readonly string[], what = 'the list'): string {
   const [these, they] = files.length === 1 ? ['this file', 'it is'] : ['these files', 'they are'];
-  return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} there, the list does not count on the other computers.`;
+  return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} there, ${what} does not count on the other computers.`;
 }
 
 /** What was refused has been said, so when what to do cannot be found out, lint is what says why. */

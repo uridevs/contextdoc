@@ -300,6 +300,206 @@ describe('people start', () => {
   });
 });
 
+describe.each([
+  { what: 'add', who: marta, prompt: 'Add 1 person to the list of who can answer? Only y or yes adds them: ', left: [ada, marta, pedro] },
+  { what: 'remove', who: ada, prompt: 'Remove 1 person from the list of who can answer? Only y or yes removes them: ', left: [pedro] },
+])('people $what', ({ what, who, prompt: asks, left }) => {
+  let first: string;
+  beforeEach(async () => {
+    expect((await run(['init'], pipe)).code).toBe(0);
+    first = await record({ id: 'a1', list: [ada, pedro] });
+  });
+  const change = (options: Options = {}): Promise<Run> => run(['people', what, who], options);
+
+  it('ends with the file for the commit, seen from where the person is, and keeps who changed the list', async () => {
+    const sub = at('src');
+    await mkdir(sub);
+    const result = await change({ cwd: sub, extra: { CONTEXTDOC_ACTOR_NAME: marta } });
+    const [name = '', ...others] = (await records()).filter((one) => !first.endsWith(one));
+    expect(others).toEqual([]);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.asked).toHaveLength(1);
+    expect(result.asked[0]?.split('\n').at(-1)).toBe(asks);
+    expect(result.stdout.slice(result.stdout.indexOf('Changed'))).toBe(
+      `Changed the list of who can answer, as ${pedro}, through changes/${name}\n` +
+        `Add this file to a commit: ../.contextdoc/changes/${name}. Until it is there, the change does not count on the other computers.\n`,
+    );
+    const text = await readFile(at(`.contextdoc/changes/${name}`), 'utf8');
+    expect(text).toContain(`actor:\n  type: human\n  name: ${pedro}\n`);
+    expect(text).toContain(`    ${what}:\n      - ${who}\n`);
+    expect(await listNow()).toEqual(left);
+    await endsWell();
+  });
+
+  it.each(otherAnswers)('saves nothing with any other answer: %s', async (_, answer, code) => {
+    const before = await stored();
+    const result = await change({ answer });
+    expect(result).toMatchObject({ code: code === 130 ? 130 : 1, stderr: '' });
+    expect(result.stdout).toMatch(/\nNothing was saved: the list of who can answer did not change\.\n$/);
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each(refused)('is refused before the question when nobody can answer: %s', async (_, options, why) => {
+    const before = await stored();
+    const result = await change(options());
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain(why);
+    expect(result.stderr).not.toContain('@');
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each([{}, { CONTEXTDOC_ACTOR_NAME: pedro }])('is refused before the question to whoever is not on the list: %j', async (extra) => {
+    git('config', 'user.name', marta);
+    const before = await stored();
+    expect(await change({ extra })).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: `ctxdoc: ${marta}, the name in git config user.name, is not on the list of who can answer. Nothing was saved\n  who can answer:\n    ${ada}\n    ${pedro}\n`,
+      asked: [],
+    });
+    expect(await stored()).toEqual(before);
+  });
+
+  it('is refused while nobody is on the list, and says how to start it', async () => {
+    await rm(at(`.contextdoc/${first}`));
+    const result = await change();
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain('start it with ctxdoc people start');
+  });
+
+  it('is refused while a record of the list is wrong, and says what to do with it', async () => {
+    await writeFile(at(`.contextdoc/${first}`), '');
+    const before = await stored();
+    const result = await change();
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain('These files stop every command that stores a name, an owner or an answer. What to do with each one:');
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each([[[]], [['--json']]])('is refused with an e-mail, which it does not repeat: %j', async (json) => {
+    const before = await stored();
+    const result = await run(['people', what, who, 'luis@example.com', ...json]);
+    expect(result).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'ctxdoc: one of the names cannot be on the list of who can answer. Nothing was saved\n  name 2 holds an e-mail, and only names are stored\n',
+      asked: [],
+    });
+    expect(await stored()).toEqual(before);
+  });
+
+  it('needs a name, and an empty one is none', async () => {
+    const [none, empty] = [await run(['people', what]), await run(['people', what, ''])];
+    expect(none).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(empty).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(empty.stderr).toContain('name 1 must be a name');
+  });
+
+  it('says in its help that being on the list is a name in git', async () => {
+    const { code, stdout } = await run(['people', what, '--help'], pipe);
+    expect(code).toBe(0);
+    expect(stdout).toMatch(new RegExp(`^Usage: ctxdoc people ${what} \\[options\\] <name\\.\\.\\.>\n`));
+    expect(stdout.replace(/\s+/g, ' ')).toContain('Being on the list is a name in git: whoever has that name in git config user.name can answer');
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['another record of the list arrives', () => record({ id: 'b1', list: [ada, pedro] })],
+    ['the name in git changes to another of the list', () => Promise.resolve(git('config', 'user.name', ada))],
+  ])('saves nothing with a yes when %s while it asks, and says to start again', async (_, happens) => {
+    let before: [string, string][] = [];
+    const result = await change({
+      answer: async () => {
+        await happens();
+        before = await stored();
+        return yes;
+      },
+    });
+    expect(result.asked).toHaveLength(1);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/^ctxdoc: Nothing was saved, because something is not as it was shown: start again\n/);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('goes on while the record before the last one is missing, and check still names it', async () => {
+    const second = await record({ id: 'a2', list: [ada, pedro], after: ['a1'], add: [pedro] });
+    await rm(at(`.contextdoc/${first}`));
+    expect((await change()).code).toBe(0);
+    expect(await listNow()).toEqual(left);
+    const checked = await run(['check'], pipe);
+    expect(checked.code).toBe(1);
+    expect(checked.stdout).toContain(`${second}: comes after change chg-000000a1, which has no change record`);
+  });
+});
+
+describe('the question of a change of the list', () => {
+  beforeEach(async () => {
+    expect((await run(['init'], pipe)).code).toBe(0);
+  });
+  /** What is asked, with no answer. */
+  const asks = async (...args: string[]): Promise<string> => (await run(['people', ...args], { answer: { is: 'ended' } })).asked[0] ?? '';
+  const inHistory = 'The names go into git with the files of the store, and stay in its history, also after somebody leaves the list.';
+  const as = (name: string): string => `You answer as ${name}, the name in git config user.name.`;
+  const whatItIs = 'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
+  const joined = async (): Promise<void> => {
+    await record({ id: 'a1', list: [pedro] });
+    await record({ id: 'a2', after: ['a1'], list: [marta, pedro], add: [marta] });
+    await record({ id: 'a3', after: ['a1'], list: [ada, pedro], add: [ada] });
+  };
+
+  it('of adding has the whole list, who comes in, what it means and as whom one answers', async () => {
+    await record({ id: 'a1', list: [pedro] });
+    expect(await asks('add', marta, 'Example, Ana')).toBe(
+      [
+        ...[forAgents, '', 'The whole list of who can answer for the claims, as a yes leaves it:', '  Example, Ana', `  ${marta}`, `  ${pedro}`],
+        ...['Who comes in:', '  Example, Ana', `  ${marta}`, '', whatItIs, inHistory, as(pedro)],
+        'Add 2 people to the list of who can answer? Only y or yes adds them: ',
+      ].join('\n'),
+    );
+  });
+
+  it('of removing says who goes out, that what they confirmed stays and, to whoever goes out, that they will not be able to answer', async () => {
+    await record({ id: 'a1', list: [ada, marta, pedro] });
+    const stays = 'What was confirmed stays confirmed, with the name of whoever did it.';
+    const question = [forAgents, '', 'The whole list of who can answer for the claims, as a yes leaves it:', `  ${ada}`, 'Who is taken out:', `  ${marta}`, `  ${pedro}`, '', stays, inHistory];
+    expect(await asks('remove', pedro, marta)).toBe(
+      [...question, 'You are one of those who go out: after a yes you will not be able to answer any more.', as(pedro), 'Remove 2 people from the list of who can answer? Only y or yes removes them: '].join('\n'),
+    );
+    expect(await asks('remove', marta)).not.toContain('any more');
+  });
+
+  it('asks for as many people as arguments, so a name without quotes is seen in the last line', async () => {
+    await record({ id: 'a1', list: [pedro] });
+    expect(await asks('add', 'Marta', 'Example')).toMatch(/Who comes in:\n {2}Example\n {2}Marta\n[^]*\nAdd 2 people to the list of who can answer\? Only y or yes adds them: $/);
+  });
+
+  const others = 'Who stays out because they are not in all its last records, and this command does not name them:';
+  it.each<[string, string[], string[], string]>([
+    ['removing one of them', ['remove', marta], ['Who is taken out:', `  ${marta}`, others, `  ${ada}`, ''], 'Remove 1 person from the list of who can answer? Only y or yes removes them: '],
+    ['adding one of them', ['add', marta], ['Who comes in:', `  ${marta}`, others, `  ${ada}`, ''], 'Add 1 person to the list of who can answer? Only y or yes adds them: '],
+    ['adding both', ['add', marta, ada], ['Who comes in:', `  ${ada}`, `  ${marta}`, ''], 'Add 2 people to the list of who can answer? Only y or yes adds them: '],
+    ['adding only themselves', ['add', pedro], ['Named, and already in all its last records:', `  ${pedro}`, others, `  ${ada}`, `  ${marta}`, ''], 'Settle the list of who can answer as it is shown? Only y or yes settles it: '],
+    ['adding themselves and another', ['add', pedro, marta], ['Who comes in:', `  ${marta}`, 'Named, and already in all its last records:', `  ${pedro}`, others, `  ${ada}`, ''], 'Add 1 person to the list of who can answer? Only y or yes adds them: '],
+  ])('names, after a join, who stays out without being named: %s', async (_, args, lines, last) => {
+    await joined();
+    const question = await asks(...args);
+    expect(question).toContain(`\n${lines.join('\n')}\n`);
+    expect(question.split('\n').at(-1)).toBe(last);
+    expect((await run(['people', ...args])).code).toBe(0);
+    await endsWell();
+  });
+
+  it('warns of names that look the same, shows both, and marks what is not seen', async () => {
+    await record({ id: 'a1', list: [marta, pedro] });
+    const alike = 'Look well at these two, because only capital letters or characters that are not seen tell them apart:';
+    expect(await asks('add', 'marta example')).toContain(`\n${alike}\n  marta example\n  ${marta}\n\n`);
+    expect(await asks('add', 'Mar\u200Bta Example')).toContain(`\n${alike}\n  Mar{U+200B}ta Example\n  ${marta}\n\n`);
+    expect(await asks('add', 'Ana', 'ana')).toContain(`\n${alike}\n  ana\n  Ana\n\n`);
+    expect(await asks('add', '\u200B')).toContain('\nLook well at this one, because nothing of it is seen:\n  {U+200B}\n\n');
+    expect(await asks('add', '\u200B', '\u00AD')).toContain('\nLook well at these, because nothing of them is seen:\n  {U+00AD}\n  {U+200B}\n\n');
+    expect(await asks('add', ada)).not.toContain('Look well');
+  });
+});
+
 describe('what changes while it asks', () => {
   it.each<[string, string[]]>([
     ['people start', ['people', 'start']],
@@ -331,6 +531,20 @@ describe('what changes while it asks', () => {
     }
   });
 });
+
+/** What people says to whoever is not on the list, with the name as a command has it, or in words when none can. */
+function howToGoOn(name: string, quoted?: string): string {
+  const [add, set] = quoted === undefined
+    ? ['  2. Add the new one, with ctxdoc people add and the name between quotes, and answer y.\n', '  3. Set the new one again, with git config user.name and the name between quotes.\n']
+    : [`  2. Add the new one, and answer y:\n    ctxdoc people add ${quoted}\n`, `  3. Set the new one again:\n    git config user.name ${quoted}\n`];
+  return (
+    `You are not on it: git config user.name is ${name}.\n` +
+    'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:\n' +
+    `  1. Put back the one that you had, with git config user.name and that name between quotes.\n${add}${set}` +
+    '  The one that you had stays on the list until somebody on it takes it out with ctxdoc people remove.\n' +
+    'If you never were on it, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add.\n'
+  );
+}
 
 describe('people', () => {
   const shown = (options: Options = pipe): Promise<Run> => run(['people'], options);
@@ -366,8 +580,37 @@ describe('people', () => {
   it('says which name was read, and what to do, when the one in git is not on it', async () => {
     await record({ id: 'a1', list: [ada] });
     const { stdout } = await shown({ ...pipe, extra: { CONTEXTDOC_ACTOR_NAME: ada } });
-    expect(stdout).toContain(`\nYou are not on it: git config user.name is ${pedro}. If you are on it with a name that you had before in git, put that one back. If not, ask one of them to answer.\n`);
+    expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(pedro, `'${pedro}'`));
     expect((await json())['inGit']).toEqual({ name: pedro, onTheList: false });
+  });
+
+  it.each([
+    ["Pedro O'Brien", "'Pedro O'\\''Brien'"],
+    ['Pedro $(id) `id` "x" !1', `'Pedro $(id) \`id\` "x" !1'`],
+  ])('gives the name quoted for a shell, which reads the same: %s', async (name, quoted) => {
+    await record({ id: 'a1', list: [ada] });
+    git('config', 'user.name', name);
+    const { stdout } = await shown();
+    expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(name, quoted));
+    if (process.platform !== 'win32') expect(execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' })).toBe(name);
+  });
+
+  it.each([
+    ['Pedro\u200B Example', 'Pedro{U+200B} Example'],
+    ['-Pedro Example', '-Pedro Example'],
+    ['Pedro \\Example', 'Pedro \\Example'],
+  ])('says it in words when a command could not have the name: %j', async (name, seen) => {
+    await record({ id: 'a1', list: [ada] });
+    git('config', 'user.name', name);
+    const { stdout } = await shown();
+    expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(seen));
+  });
+
+  it('does not say how to go on with another name while something has to be mended', async () => {
+    await record({ id: 'a1', list: [ada] });
+    await writeFile(at('.contextdoc/changes/2026-12-17-chg-000000b1.yaml'), '');
+    const { stdout } = await shown();
+    expect(stdout.endsWith(`\nYou are not on it: git config user.name is ${pedro}.\n`)).toBe(true);
   });
 
   it('says that there is no list, and how to start it', async () => {
