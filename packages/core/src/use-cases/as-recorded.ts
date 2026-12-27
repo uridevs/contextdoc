@@ -390,17 +390,31 @@ function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly R
     ...whyAnotherStatus(claim, last),
     ...whyNotConfirmedSo(claim, last, back),
     ...whyAnEmailInWhatLetGo(last, back),
-    ...whyNotTiedAsRecorded(claim, [...tiesConfirmed(last, back), ...before, its, ...later]),
+    ...whyNotTiedAsRecorded(claim, [...before, its, ...tiesFromBefore(last, back, others), ...later]),
   ];
 }
 
-/** A tie as it was confirmed is good too: the last answer can have it as somebody changed it by hand. */
-function tiesConfirmed({ answer: { op, status } }: RecordedAnswer, { answers, confirmed }: AnswersBack): RecordedTies[] {
-  if (!confirmed || op !== 'unlink' || status !== 'in-doubt') return [];
-  return (answers.at(-1) ?? []).map(({ file, answer: { anchors, tests = [] } }) => ({ file, anchors, tests }));
+/**
+ * An answer that only lets go of ties takes the others as they are, so one that was changed by hand is not the one to put
+ * back. Those of before are good too: as they were confirmed or, of a tie that was not or that was let go since, as the
+ * other records have it. Of a claim that it left good, there is no other than its own.
+ */
+function tiesFromBefore({ answer }: RecordedAnswer, { answers, confirmed }: AnswersBack, others: readonly RecordedTies[]): RecordedTies[] {
+  if (answer.op !== 'unlink' || answer.status !== 'in-doubt') return [];
+  const those = confirmed ? (answers.at(-1) ?? []) : [];
+  const since = answers.slice(0, confirmed ? -1 : undefined).flat();
+  const only = <T extends Anchor | TestRef>(kind: KindOfTie, ties: readonly T[] = [], areConfirmed: boolean): T[] =>
+    ties.filter(({ target }) => {
+      const isConfirmed = those.some((one) => isTo(target, one.answer[kind])) && !since.some((one) => letsGoOf(target, kind, one.answer));
+      return isTo(target, answer[kind]) && isConfirmed === areConfirmed;
+    });
+  return [
+    ...others.map(({ file, anchors, tests }) => ({ file, anchors: only('anchors', anchors, false), tests: only('tests', tests, false) })),
+    ...those.map(({ file, answer: { anchors, tests } }) => ({ file, anchors: only('anchors', anchors, true), tests: only('tests', tests, true) })),
+  ];
 }
 
-/** An answer that only lets go of ties takes the text as it is, so one that was changed by hand is not the one to put back. */
+/** The same of the text. */
 function whyAnotherText({ text }: Claim, { file, answer }: RecordedAnswer, { answers, confirmed }: AnswersBack, added: readonly Brought[]): Difference[] {
   if (text === answer.text) return [];
   const good = confirmed
