@@ -423,14 +423,12 @@ describe.each([
     expect(await stored()).toEqual(before);
   });
 
-  it('goes on while the record before the last one is missing, and check still names it', async () => {
-    const second = await record({ id: 'a2', list: [ada, pedro], after: ['a1'], add: [pedro] });
+  it('goes on while the record before the last one is missing, and then check does not name it any more', async () => {
+    await record({ id: 'a2', list: [ada, pedro], after: ['a1'], add: [pedro] });
     await rm(at(`.contextdoc/${first}`));
     expect((await change()).code).toBe(0);
     expect(await listNow()).toEqual(left);
-    const checked = await run(['check'], pipe);
-    expect(checked.code).toBe(1);
-    expect(checked.stdout).toContain(`${second}: comes after change chg-000000a1, which has no change record`);
+    await endsWell();
   });
 });
 

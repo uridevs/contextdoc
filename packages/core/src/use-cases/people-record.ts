@@ -4,6 +4,7 @@ import { serializeDocument } from '../model/serialize.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath, sortIds } from '../ports/store.js';
 import type { Recorded } from './lint.js';
+import type { LostOfTheList } from './people.js';
 import type { AnswerContext } from './two-steps.js';
 
 /** The last records of the list, which the next one comes after, each with its file. */
@@ -21,10 +22,12 @@ export interface PeopleChange {
   add?: readonly string[];
   remove?: readonly string[];
   last: LastRecords;
+  /** The records of the list that are not there, which the question named. */
+  lost: readonly LostOfTheList[];
 }
 
 /** The only place that writes a record of the list. To be called with the store taken. */
-export async function writePeople({ store, clock, ids }: AnswerContext, { name, list, add, remove, last }: PeopleChange): Promise<{ changeRecord: ChangeRecord; changeFile: string }> {
+export async function writePeople({ store, clock, ids }: AnswerContext, { name, list, add, remove, last, lost }: PeopleChange): Promise<{ changeRecord: ChangeRecord; changeFile: string }> {
   const recordedAt = timestampOf(clock);
   const changeRecord: ChangeRecord = {
     contextdoc: 1,
@@ -44,6 +47,7 @@ export async function writePeople({ store, clock, ids }: AnswerContext, { name, 
         list: sortIds(list),
         ...(add !== undefined && { add: sortIds(add) }),
         ...(remove !== undefined && { remove: sortIds(remove) }),
+        ...(lost.length > 0 && { lost: lost.map((one) => one.change) }),
       },
     ],
     status: 'applied',

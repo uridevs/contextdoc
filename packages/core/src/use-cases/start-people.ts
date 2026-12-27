@@ -7,7 +7,7 @@ import { readListedCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
 import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
 import { lastRecordsOf, writePeople, type LastRecords } from './people-record.js';
-import { linesOfWhoAnswers, type People } from './people.js';
+import { linesOfWhoAnswers, lostOfTheList, type LostOfTheList, type People } from './people.js';
 import { questionOf, saveAsShown, type AnswerContext } from './two-steps.js';
 
 // Starting the list of who can answer, while nobody is on it (ADR-0024, "The list"): in a store that has none, and when
@@ -23,6 +23,8 @@ export interface StartPeopleQuestion {
   out: readonly string[];
   /** The last records of the list, which the new one comes after. None when the store has no list. */
   last: LastRecords;
+  /** The records of the list that are not there and that another one comes after. A yes stores that they are lost. */
+  lost: readonly LostOfTheList[];
   /** Whoever gave the last answer of a claim, or one before it back to the one that confirmed it. With no last records, it is a sign that the store had a list and lost it. */
   answered: readonly string[];
 }
@@ -34,9 +36,9 @@ export function askToStartPeople(context: AnswerContext): Promise<StartPeopleQue
 
 /** The second step, for a yes: the record is written only if everything is as it was shown. */
 export function startPeople(context: AnswerContext, shown: StartPeopleQuestion): Promise<{ changeRecord: ChangeRecord; changeFile: string }> {
-  return saveAsShown(context.store, shown, () => prepare(context), ({ question: { name, list, last } }) =>
+  return saveAsShown(context.store, shown, () => prepare(context), ({ question: { name, list, last, lost } }) =>
     // Nobody was in all the last ones, so everybody on the list is added.
-    writePeople(context, { name, list, add: list, last }),
+    writePeople(context, { name, list, add: list, last, lost }),
   );
 }
 
@@ -54,6 +56,7 @@ async function prepare({ store, nameInGit }: AnswerContext): Promise<{ question:
       list: [name],
       out: people.inSome.filter((one) => one !== name),
       last: lastRecordsOf(recorded),
+      lost: lostOfTheList(people),
       answered: whoAnswered(claims, recorded),
     },
   };

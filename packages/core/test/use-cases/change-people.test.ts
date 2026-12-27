@@ -149,6 +149,27 @@ describe('whoever comes in', () => {
     await endsWell();
   });
 
+  it('is named apart when a change that settled a join left them out without taking them out', async () => {
+    await save({ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [marta, pedro], add: [marta] }, { id: 'a3', after: ['a1'], list: ['Luis Example', pedro], add: ['Luis Example'] });
+    // While it is not settled nobody has been left out.
+    expect((await ask('add', marta)).takenOutBefore).toEqual([]);
+    const settles = await ask('add', 'Luis Example');
+    expect(settles.out).toEqual([marta]);
+    await changePeople(context, settles);
+    expect(await answers()).toEqual(onlyMarta);
+    await add(ada);
+    expect(await answers()).toEqual(onlyMarta);
+    await add(marta);
+    await endsWell();
+  });
+
+  it('is named apart when starting the list again left them out', async () => {
+    await save({ id: 'a1', list: [pedro] }, { id: 'b1', list: [marta] });
+    await startPeople(context, await askToStartPeople(context));
+    expect(await answers()).toEqual(onlyMarta);
+    expect((await ask('add', ana)).takenOutBefore).toEqual([]);
+  });
+
   it('is only who comes in: not who is taken out again, nor who is already in all the last records', async () => {
     await save(
       { id: 'a1', list: [marta, pedro] },
@@ -198,7 +219,9 @@ describe('whoever comes in', () => {
   it('cannot be added while a capability cannot be read, but whoever is not on the list is told only that', async () => {
     await save({ id: 'a1', list: [pedro] });
     await store.write('capability', 'broken', 'id: [');
-    expect(await refused(() => ask('add', marta))).toMatch(/^capabilities\/broken\.yaml cannot be read/);
+    const why = await refused(() => ask('add', marta));
+    expect(why).toMatch(/^nobody can tell whether those who come in had already answered here, because not all the claims can be read\. Nothing was saved\n/);
+    expect(why).toMatch(/\ncapabilities\/broken\.yaml cannot be read[^]*\nctxdoc check says what to do\. Then run this again$/);
     expect(await refused(() => as(marta, () => ask('add', marta)))).toMatch(/^Marta Example, the name in git config user\.name, is not on the list/);
   });
 });
@@ -210,7 +233,7 @@ describe('adding somebody', () => {
     const question = await ask('add', marta);
     expect(question).toEqual({
       ...{ change: 'add', names: [marta], name: pedro, now: [pedro], list: [marta, pedro], out: [], youStayOut: false },
-      ...{ takenOutBefore: [], answered: [], last: [last('a1')], alike: [], nothingSeen: [] },
+      ...{ takenOutBefore: [], answered: [], last: [last('a1')], lost: [], alike: [], nothingSeen: [] },
     });
     const { changeRecord, changeFile } = await changePeople(context, JSON.parse(JSON.stringify(question)) as typeof question);
     expect(changeFile).toBe(`changes/2026-12-27-${changeRecord.id}.yaml`);

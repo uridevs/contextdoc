@@ -54,7 +54,7 @@ export { CommandError, StoreToMendError } from './use-cases/command-error.js';
 export { addCapability, assertCapabilityId, initStore, readCapability, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';
-export { oneInEachLine } from './use-cases/people.js';
+export { oneInEachLine, type LostOfTheList } from './use-cases/people.js';
 export { askToChangePeople, changePeople, type ChangePeopleQuestion, type PeopleToChange } from './use-cases/change-people.js';
 export { askToStartPeople, startPeople, type StartPeopleQuestion } from './use-cases/start-people.js';
 export { showPeople, type ShownPeople } from './use-cases/show-people.js';

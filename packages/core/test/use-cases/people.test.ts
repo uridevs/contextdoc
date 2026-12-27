@@ -285,7 +285,7 @@ describe('a last record that is not what its change left', () => {
   it('is not looked at when the one before it is not there, which is named and stops nobody', async () => {
     await save({ id: 'a2', after: ['a1'], list: [ada, pedro], add: [ada] });
     expect(await problems()).toEqual([
-      { file: fileOf('a2'), problem: `comes after change ${change('a1')}, which has no change record: put it back, for example from git but not over another file. If nobody has that record, leave this file as it is: who can answer does not change without it` },
+      { file: fileOf('a2'), problem: `comes after change ${change('a1')}, which has no change record: put it back, for example from git but not over another file. If nobody has that record, leave this file as it is: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Only these can answer now, and change the list:`, names: [ada, pedro] },
     ]);
     expect(await listNow()).toEqual([ada, pedro]);
     await confirm();

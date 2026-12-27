@@ -219,6 +219,8 @@ const peopleOp = z.strictObject({
   list: personNames.min(1, 'must have at least one name'),
   add: personNames.min(1, someOrNone).exactOptional(),
   remove: personNames.min(1, someOrNone).exactOptional(),
+  /** The records of the list that were not there, which the question named. If one comes back, nothing is wrong. */
+  lost: z.array(changeId).min(1, someOrNone).exactOptional(),
 });
 
 // The other answers add their operations.
