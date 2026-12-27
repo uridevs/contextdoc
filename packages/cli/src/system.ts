@@ -148,47 +148,48 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       };
       return {
         of: (file) => inRepository(file, historyOf),
-        async elsewhere(file) {
-          const others = await inRepository(file, async (repository, name) => {
-            const { prefix, paths } = await repository.records();
-            return paths.filter((path) => path !== prefix + name);
-          });
-          return others ?? [];
-        },
+        elsewhere: async (file) => (await inRepository(file, async (repository, name) => (await repository.records())(name))) ?? [],
       };
     },
   };
 }
 
-/** Also what no branch has any more, as after git commit --amend, git reset, or a second git stash. */
-const everyCommit = ['--all', '--reflog'];
-
-type Lines = (args: string[], input?: string) => Promise<string[]>;
+/** That a commit left a file so. */
+interface Change {
+  commit: string;
+  blob: string;
+  path: string;
+}
 
 /** The repository that holds a folder. */
 interface Repository {
-  git: (args: string[], input?: string) => Promise<Buffer>;
-  lines: Lines;
+  git: (args: string[], input?: string | Buffer) => Promise<Buffer>;
+  /** What the commits that are asked for left, from the newest, by what comes after what and never by the dates: a clock can be wrong. */
+  changes: (which: string[], where: string[]) => Promise<Change[]>;
   whole: boolean;
   /** Asked only when it is not whole. */
   noRemote: boolean;
   hasCommits: boolean;
-  /** The path of each file that can hold a change record, of all the commits, and the one of the folder, both from the root. */
-  records: () => Promise<{ prefix: string; paths: string[] }>;
+  /** What History.elsewhere says of a file of the folder. */
+  records: () => Promise<(name: string) => string[]>;
 }
+
+/** What git gives with -z. */
+const partsOf = (output: Buffer): string[] => output.toString('utf8').split('\0').filter((part) => part !== '');
 
 /** Undefined when there is none. Rejects when there is one that git cannot use: that is not the same. */
 async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['env']): Promise<Repository | undefined> {
   const its = await repositoryEnv(folder, cwd, env);
   if (its === undefined) return undefined;
   const options = { cwd: folder, env: { ...its.env, LC_ALL: 'C' }, encoding: 'buffer', maxBuffer: 2 ** 28 } as const;
-  const git = async (args: string[], input = ''): Promise<Buffer> => {
-    const running = run('git', args, options);
+  const git = async (args: string[], input: string | Buffer = ''): Promise<Buffer> => {
+    // A setting of the person can have every path read as it is written.
+    const running = run('git', ['--no-literal-pathspecs', ...args], options);
     // When git ends before it reads all, how it ended says why.
     running.child.stdin?.on('error', () => undefined).end(input);
     return (await running).stdout;
   };
-  const lines: Lines = async (args, input) => (await git(args, input)).toString('utf8').split('\n').filter((line) => line !== '');
+  const lines = async (args: string[]): Promise<string[]> => (await git(args)).toString('utf8').split('\n').filter((line) => line !== '');
 
   let isPart: string | undefined;
   try {
@@ -207,76 +208,59 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
     throw error;
   });
 
-  let records: Promise<{ prefix: string; paths: string[] }> | undefined;
-  async function findRecords(): Promise<{ prefix: string; paths: string[] }> {
-    const prefix = (await git(['rev-parse', '--show-prefix'])).toString('utf8').replace(/\n$/, '');
-    const anywhere = ['--', ':(top,glob)**/*chg-*'];
-    const commits = await lines(['--no-literal-pathspecs', 'rev-list', '--full-history', ...everyCommit, ...(hasCommits ? ['HEAD'] : []), ...anywhere]);
-    if (commits.length === 0) return { prefix, paths: [] };
-    const args = ['--no-literal-pathspecs', 'diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--no-commit-id', '--name-only', '-z', ...anywhere];
-    const paths = (await git(args, `${commits.join('\n')}\n`)).toString('utf8').split('\0');
-    return { prefix, paths: [...new Set(paths)].filter((path) => path !== '') };
+  async function changes(which: string[], where: string[]): Promise<Change[]> {
+    // The full history also has what a merge left out, and the changes that a merge itself made.
+    const commits = await git(['rev-list', '--full-history', '--topo-order', ...which, '--', ...where]);
+    // For each commit, its id, and then ":<mode> <mode> <blob> <blob> <what>" and the path of each file, once for each parent.
+    const raw = commits.length === 0 ? [] : partsOf(await git(['diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '-z', '--', ...where], commits));
+    const all: Change[] = [];
+    let commit = '';
+    for (let at = 0; at < raw.length; at += 1) {
+      const blob = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(raw[at] ?? '')?.[1];
+      if (blob === undefined) commit = raw[at] ?? '';
+      // All zeros where the commit took it out.
+      else if ((at += 1) && !/^0+$/.test(blob)) all.push({ commit, blob, path: raw[at] ?? '' });
+    }
+    return all;
   }
-  return { git, lines, whole: isPart !== 'true', noRemote, hasCommits, records: () => (records ??= findRecords()) };
+
+  let records: ReturnType<Repository['records']> | undefined;
+  async function findRecords(): ReturnType<Repository['records']> {
+    const prefix = (await git(['rev-parse', '--show-prefix'])).toString('utf8').replace(/\n$/, '');
+    const where = ['.', ':(top,glob)**/*chg-*'];
+    const ofHead = hasCommits ? await changes(['HEAD'], where) : [];
+    // Not the two sides of a merge that is not finished: those are not read.
+    const added = partsOf(await git(['ls-files', '--stage', '-z', '--', ...where])).map((entry) => /^\d+ ([0-9a-f]+) 0\t/.exec(entry)?.[1]);
+    const known = new Set([...ofHead.map(({ blob }) => blob), ...added]);
+    const others = (await changes(['--all', '--reflog', ...(hasCommits ? ['--not', 'HEAD'] : [])], where)).filter(({ blob }) => !known.has(blob));
+    return (name) => [...new Set([...ofHead.filter(({ path }) => path !== prefix + name), ...others].map(({ path }) => path))];
+  }
+  return { git, changes, whole: isPart !== 'true', noRemote, hasCommits, records: () => (records ??= findRecords()) };
 }
 
 /** Reads only: none of these commands writes the index, not even to bring it up to date, as git status does. */
-async function historyOf({ git, lines, whole, noRemote, hasCommits }: Repository, name: string): Promise<FileHistory> {
-  const textOf = async (blob: string): Promise<VersionText> => {
-    const bytes = await git(['cat-file', 'blob', blob]);
-    return isUtf8(bytes) ? { text: bytes.toString('utf8') } : {};
-  };
+async function historyOf({ git, changes, whole, noRemote, hasCommits }: Repository, name: string): Promise<FileHistory> {
   // A name is never read as a pattern.
-  const ofFile = ['--', name];
-  const entries = async (args: string[]): Promise<string[]> => (await git(['--literal-pathspecs', ...args])).toString('utf8').split('\0').filter((entry) => entry !== '');
-  // The full history also has what a merge left out, and the changes that a merge itself made.
-  const commitsOf = (...which: string[]): Promise<string[]> => lines(['--literal-pathspecs', 'rev-list', '--full-history', '--topo-order', ...which, ...ofFile]);
-  const [ofHead, ofOthers, [inHead = ''], added] = await Promise.all([
-    hasCommits ? commitsOf('HEAD') : [],
-    commitsOf(...everyCommit, ...(hasCommits ? ['--not', 'HEAD'] : [])),
+  const ofFile = [`:(literal)${name}`];
+  const [all, inHead, added] = await Promise.all([
+    hasCommits ? changes(['HEAD'], ofFile) : [],
     // "<mode> blob <blob>", then a tab and the name.
-    hasCommits ? entries(['ls-tree', '-z', 'HEAD', ...ofFile]) : [],
+    hasCommits ? git(['ls-tree', '-z', 'HEAD', '--', name]) : '',
     // "<mode> <blob> <stage>", then a tab and the name. While a merge is not finished there are several, none with stage 0.
-    entries(['ls-files', '--stage', '-z', ...ofFile]),
+    git(['ls-files', '--stage', '-z', '--', ...ofFile]),
   ]);
-  // For each commit, its id and then ":<mode> <mode> <blob> <blob> <what>" for the file, once for each parent.
-  const commits = [...ofHead, ...ofOthers];
-  const raw = commits.length === 0 ? [] : await lines(['--literal-pathspecs', 'diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', ...ofFile], `${commits.join('\n')}\n`);
-  const all: Change[] = [];
-  let commit = '';
-  for (const line of raw) {
-    const blob = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(line)?.[1];
-    if (blob === undefined) commit = line;
-    // All zeros where the commit took it out.
-    else if (!/^0+$/.test(blob)) all.push({ commit, blob });
-  }
-
-  const fromHead = new Set(ofHead);
-  const changes = all.filter((change) => fromHead.has(change.commit));
-  const current = changes.find(({ blob }) => blob === / blob ([0-9a-f]+)\t/.exec(inHead)?.[1]);
-  const others = all.filter((change) => !fromHead.has(change.commit) && change.blob !== current?.blob).filter(({ blob }, index, its) => its.findIndex((other) => other.blob === blob) === index);
-  // By what comes after what, and never by the dates: a clock can be wrong. Each one goes right before the first that it comes after.
-  for (const other of others) {
-    const notBeforeIt = new Set(changes.length === 0 ? [] : [...(await commitsOf('HEAD', '--not', other.commit)), ...ofOthers]);
-    const at = changes.findIndex((change) => !notBeforeIt.has(change.commit));
-    changes.splice(at === -1 ? changes.length : at, 0, other);
-  }
-
   const texts = new Map<string, VersionText>();
+  const textOf = async (blob: string): Promise<VersionText> => {
+    const bytes = texts.has(blob) ? undefined : await git(['cat-file', 'blob', blob]);
+    if (bytes !== undefined) texts.set(blob, isUtf8(bytes) ? { text: bytes.toString('utf8') } : {});
+    return texts.get(blob) ?? {};
+  };
+  // A merge can leave out a newer one.
+  const current = all.find(({ blob }) => blob === / blob ([0-9a-f]+)\t/.exec(inHead.toString())?.[1]);
   const versions: ({ commit: string } & VersionText)[] = [];
-  for (const { commit: its, blob } of [...(current === undefined ? [] : [current]), ...changes]) {
-    const text = texts.get(blob) ?? (await textOf(blob));
-    texts.set(blob, text);
-    versions.push({ commit: its, ...text });
-  }
-  const blob = /^\d+ ([0-9a-f]+) 0\t/.exec(added[0] ?? '')?.[1];
-  return { whole, ...(noRemote && { noRemote }), versions, ...(added.length > 0 && { added: blob === undefined ? {} : (texts.get(blob) ?? (await textOf(blob))) }) };
-}
-
-/** That a commit left the file so. */
-interface Change {
-  commit: string;
-  blob: string;
+  for (const { commit, blob } of [...(current === undefined ? [] : [current]), ...all]) versions.push({ commit, ...(await textOf(blob)) });
+  const blob = /^\d+ ([0-9a-f]+) 0\t/.exec(added.toString())?.[1];
+  return { whole, ...(noRemote && { noRemote }), versions, ...(added.length > 0 && { added: blob === undefined ? {} : await textOf(blob) }) };
 }
 
 // What says which repository git works in. With git rev-parse --local-env-vars it gives these and those of its settings.

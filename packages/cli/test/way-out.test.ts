@@ -244,18 +244,6 @@ describe('the way out in git', () => {
     await works(given);
   });
 
-  it('is the commit of another branch, when this one never had it good', async () => {
-    const text = await made(first);
-    git('switch', '--quiet', '--create', 'other');
-    const good = commit();
-    git('switch', '--quiet', 'main');
-    await write('a1', without(text, ada));
-    commit();
-    const given = await ways();
-    expect(given).toEqual([restore('a1', good)]);
-    await works(given);
-  });
-
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is to let it be opened, when there is no permission', async () => {
     await made(first);
     commit();
@@ -297,37 +285,105 @@ describe('the way out in git', () => {
   });
 });
 
-describe('what no branch has any more is still something that git has', () => {
+describe('what somebody undid, or never joined, does not come back over the good one', () => {
+  it.each<[string, (slip: () => string) => void]>([
+    ['undone with git reset', (slip) => { slip(); git('reset', '--quiet', '--hard', 'HEAD~1'); }],
+    ['in a branch that was deleted', (slip) => { git('switch', '--quiet', '--create', 'other'); slip(); git('switch', '--quiet', 'main'); git('branch', '--quiet', '-D', 'other'); }],
+    ['in a branch that was never joined', (slip) => { git('switch', '--quiet', '--create', 'other'); slip(); git('switch', '--quiet', 'main'); }],
+    ['in a stash', () => { git('add', '--all'); git('stash', '--quiet'); }],
+  ])('%s', async (_what, undo) => {
+    const text = await made(first);
+    const good = commit();
+    await write('a1', text.replaceAll(ada, 'Eve Example'));
+    undo(commit);
+    expect(await readFile(pathOf('a1'), 'utf8')).toBe(text);
+    await write('a1', '');
+    commit();
+    const given = await ways();
+    expect(given).toEqual([restore('a1', good)]);
+    await works(given);
+    expect(await readFile(pathOf('a1', join(folder, 'copy')), 'utf8')).toBe(text);
+  });
+});
+
+describe('what git has only out of the history of the last commit is looked at, and never chosen', () => {
   const amend = (): void => {
     git('add', '--all');
     git('commit', '--quiet', '--amend', '--message', 'Change');
   };
 
-  it.each<[string, () => void]>([
-    ['the last commit was changed', amend],
-    ['the last commit was undone, and another was made in its place', () => { git('reset', '--quiet', '--soft', 'HEAD~1'); commit(); }],
-  ])('the good one comes back when %s', async (_what, then) => {
+  const look: WayOut[] = [{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: true }];
+
+  it.each<[string, (spoil: () => Promise<void>) => Promise<void>]>([
+    ['the last commit was changed', async (spoil) => { commit(); await spoil(); amend(); }],
+    ['the last commit was undone, and another was made in its place', async (spoil) => { commit(); await spoil(); git('reset', '--quiet', '--soft', 'HEAD~1'); commit(); }],
+    ['only another branch has it', async (spoil) => { git('switch', '--quiet', '--create', 'other'); commit(); git('switch', '--quiet', 'main'); await spoil(); commit(); }],
+    ['only a tag has it', async (spoil) => { git('switch', '--quiet', '--detach'); commit(); git('tag', 'kept'); git('switch', '--quiet', 'main'); await spoil(); commit(); }],
+    ['only an older stash has it', async (spoil) => {
+      git('add', '--all');
+      git('stash', '--quiet');
+      await writeFile(join(root, 'other.txt'), 'other');
+      git('add', '--all');
+      git('stash', '--quiet');
+      await spoil();
+    }],
+    ['only what a stash took from out of git has it', async (spoil) => { git('stash', '--quiet', '--include-untracked'); await spoil(); }],
+  ])('%s', async (_what, then) => {
     const text = await made(first);
-    const good = commit();
-    await write('a1', without(text, ada));
-    then();
-    const given = await ways();
-    expect(given).toEqual([restore('a1', good)]);
-    await works(given);
+    await then(() => write('a1', without(text, ada)));
+    expect(await ways()).toEqual(look);
+    await write('a1', '');
+    expect(await ways()).toEqual(look);
   });
 
-  it('the good one comes back when only an older stash has it', async () => {
-    const text = await made(first);
-    git('add', '--all');
-    git('stash', '--quiet');
-    await writeFile(join(root, 'other.txt'), 'other');
-    git('add', '--all');
-    git('stash', '--quiet');
+  it('the other side of a merge that is not finished has it', async () => {
+    await write('a1', 'nothing');
+    const start = commit();
+    git('switch', '--quiet', '--create', 'other');
+    await made(first);
+    commit();
+    git('switch', '--quiet', '--create', 'here', start);
+    await write('a1', 'nothing else');
+    commit();
+    expect(() => git('merge', '--quiet', 'other')).toThrow();
+    expect(await ways()).toEqual(look);
+  });
+
+  it('also for a file whose name says no change', async () => {
+    const copy = join(root, '.contextdoc', 'changes', 'copy.yaml');
     await write('a1', '');
-    const [way, ...others] = await ways();
-    expect(others).toEqual([]);
-    expect(way).toMatchObject({ file: fileOf('a1'), do: 'restore', from: 'commit' });
-    expect(git('show', `${way?.do === 'restore' && way.from === 'commit' ? way.commit : ''}:.contextdoc/${fileOf('a1')}`)).toBe(text.trim());
+    await rm(pathOf('a1'));
+    git('switch', '--quiet', '--create', 'other');
+    await writeFile(copy, peopleRecord(first).text);
+    commit();
+    git('switch', '--quiet', 'main');
+    await mkdir(dirname(copy), { recursive: true });
+    await writeFile(copy, '');
+    expect(await ways()).toEqual([{ file: 'changes/copy.yaml', do: 'look', inCommits: true }]);
+  });
+
+  it('is nothing to look at when it is what the last commit, or git add, has', async () => {
+    await write('a1', 'nothing');
+    commit();
+    git('commit', '--quiet', '--amend', '--message', 'Another');
+    expect(await ways()).toMatchObject([{ do: 'take-out', inCommits: true }]);
+    git('reset', '--quiet', '--soft', 'HEAD~1');
+    expect(await ways()).toMatchObject([{ do: 'take-out', added: true, inCommits: false }]);
+  });
+
+  it('is not read: an object of it that is missing stops nothing', async () => {
+    const text = await made(first);
+    const good = commit();
+    await write('a1', text.replaceAll(ada, 'Eve Example'));
+    commit();
+    const [blob, tree] = ['HEAD:./.contextdoc/' + fileOf('a1'), 'HEAD:./.contextdoc/changes'].map((name) => git('rev-parse', name));
+    git('reset', '--quiet', '--hard', 'HEAD~1');
+    const gone = (object = ''): Promise<void> => rm(join(root, '.git', 'objects', object.slice(0, 2), object.slice(2)), { force: true });
+    await gone(blob);
+    await write('a1', '');
+    expect(await ways()).toEqual([restore('a1', good)]);
+    await gone(tree);
+    expect(await ways()).toEqual([restore('a1', good)]);
   });
 
   it('is looked at when it had another name', async () => {
@@ -417,21 +473,15 @@ describe('what was corrected later does not go back', () => {
     expect(await textNow(inCopy())).toBe(link);
   });
 
-  it('the one of a commit that was changed goes before those that are older than it, and after those that are newer', async () => {
+  it('the one that the last commit had goes first also when a commit that was undone has another', async () => {
     await write('b1', link);
-    commit();
-    await write('b1', corrected);
     const good = commit();
+    await write('b1', corrected);
+    commit();
     await write('b1', '');
     git('add', '--all');
     git('commit', '--quiet', '--amend', '--message', 'Change');
     expect(await ways()).toEqual([restore('b1', good)]);
-    const again = corrected.replace('Corrected.', 'Corrected again.');
-    await write('b1', again);
-    const last = commit();
-    await write('b1', '');
-    commit();
-    expect(await ways()).toEqual([restore('b1', last)]);
   });
 
   it('the list that was good first and spoiled in a later commit is the good one', async () => {

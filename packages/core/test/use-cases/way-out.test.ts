@@ -314,7 +314,36 @@ describe('the way out of a file that stops the commands', () => {
     git.set(fileOf('a1'), { ...committed('nothing'), added: { text: alone } });
     await now('a1', alone.replace('list:\n', `list:\n      - ${ada}\n`).replace(/ {4}add:[^]*status/, 'status'));
     await made({ ...second, list: [bob, marta, pedro], add: [pedro] });
-    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: false }]);
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: false, added: true }]);
+  });
+
+  it('is to look at both, when what was added can be good and git has something else too', async () => {
+    git.set(fileOf('a1'), { ...committed('nothing'), added: { text: textOf({ id: 'a1', list: [bob] }) } });
+    await now('a1', textOf({ id: 'a1', list: [ada, bob], add: [bob] }));
+    await made({ ...second, list: [bob, marta, pedro], add: [pedro] });
+    elsewhere = [`.contextdoc/${fileOf('a1')}`];
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: true, added: true }]);
+  });
+
+  it('is to look, and never to take it out, when git has something else in the same file', async () => {
+    await now('a1', '');
+    elsewhere = [`.contextdoc/${fileOf('a1')}`];
+    expect(await ways()).toEqual([{ file: fileOf('a1'), do: 'look', change: 'chg-000000a1', inCommits: true }]);
+    // Of what a name says no change, only that very name.
+    await now('a1', textOf(first));
+    instead.set(`${keyOf('a2')}.yaml`, { name: 'copy.yaml', ok: true, text: '' });
+    await now('a2', '');
+    elsewhere = ['.contextdoc/changes/copy.yaml'];
+    expect(await ways()).toEqual([{ file: 'changes/copy.yaml', do: 'look', inCommits: true }]);
+    elsewhere = ['.contextdoc/changes/another copy.yaml', '.contextdoc/xchanges/copy.yaml'];
+    expect(await ways()).toEqual([{ ...takeOut('a2'), file: 'changes/copy.yaml' }]);
+  });
+
+  it('is one of the last commit, without asking what else git has', async () => {
+    await now('a1', '');
+    git.set(fileOf('a1'), committed(textOf(first)));
+    const history = { of: () => Promise.resolve(committed(textOf(first))), elsewhere: () => Promise.reject(new CommandError('it was asked')) };
+    expect(await waysOut({ store, history })).toEqual([fromCommit('a1')]);
   });
 
   it('is of each one, when there are more rings than times that one can be changed', async () => {
@@ -549,6 +578,7 @@ describe('the way out of a file that stops the commands', () => {
       ['one that is empty', ' \n', none, {}],
       ['an empty one, when what was added is not', '', { ...none, added: { text: other } }, { holds: 'other', isOnlyCopy: true, added: true }],
       ['an empty one, when what was added is of the list', '', { ...none, added: { text: list } }, { holds: 'list', isOnlyCopy: true, added: true }],
+      ['one with something else besides the list', list.replace('delta:\n', 'delta:\n  - op: link\n    claim: clm-00000001\n'), none, { holds: 'other', isOnlyCopy: true }],
       ['an empty one, when what was added is not text', '', { ...none, added: {} }, { holds: 'other', isOnlyCopy: true, added: true }],
       ['one of the list, when what was added is not', list, { ...none, added: { text: other } }, { holds: 'other', isOnlyCopy: true, added: true }],
     ])('%s', async (_what, text, its, how) => {

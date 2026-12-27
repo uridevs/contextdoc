@@ -23,14 +23,13 @@ export type WayOut = { file: string } & (
   /** From what was added with git add. */
   | { do: 'restore'; from: 'added' }
   /**
-   * Git has versions of that change, or records that can be this one, and nobody can tell from here whether they are good. The change is
-   * the one to look for. Not in commits when only what was added with git add has it.
+   * Git has something that can be the good one, and only a person can tell: in commits, what cannot be judged or is out of the history of
+   * the current one, or what was added. The change is the one to look for.
    */
-  | { do: 'look'; change?: string; inCommits: boolean }
+  | { do: 'look'; change?: string; inCommits: boolean; added?: true }
   /**
-   * Git never had it good. If it is added it has to leave there too, and what commits have of it can be looked at. It says what would be
-   * lost, in the file or in what was added: a record of the list can be made again, and any other one cannot. With the only copy, no
-   * commit has it as it is.
+   * Git has nothing good. If it is added it has to leave there too, and what commits have of it can be looked at. It says what would be
+   * lost: a record of the list can be made again, and any other one cannot. With the only copy, no commit has it as it is.
    */
   | { do: 'take-out'; added: boolean; inCommits: boolean; holds: 'nothing' | 'list' | 'other'; isOnlyCopy: boolean }
 );
@@ -42,17 +41,14 @@ interface InGit {
   why?: readonly string[];
   whole: boolean;
   noRemote: boolean;
-  /** The ones that can be read as this change: the one that was added, the one of the current commit, and the older ones, the newest first. */
+  /** The ones that can be read as this change: the one that was added, the one of the current commit, and its history, the newest first. */
   versions: Version[];
-  /** The first thing that git had of it, when it is one of those. When it is not, the good one may never have been in git. */
+  /** The first that git had, when it can be read. When it cannot, the good one may never have been in git. */
   oldest?: Version;
   hasNewer: boolean;
-  added: boolean;
-  /** What was added, when it is text. */
-  addedText?: string;
-  inCommits: boolean;
+  added: FileHistory['added'];
   /** The text of each version that a commit has, also of those that cannot be read. */
-  inSomeCommit: ReadonlySet<string | undefined>;
+  inCommits: ReadonlySet<string | undefined>;
 }
 type Verdict = 'can be good' | 'nobody can tell' | 'never good';
 
@@ -156,8 +152,8 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
   }
 
   /**
-   * Whether commits have the change of a file in another one or, when nothing says its change, a record that is no longer here. When git
-   * cannot say, why.
+   * Whether git has something else that can be this file: itself out of the history of the current commit, its change in another file or,
+   * when nothing says its change, a record that is no longer here. When git cannot say, why.
    */
   async function isElsewhere(file: string): Promise<boolean | { why: readonly string[] }> {
     const change = changeOf(file);
@@ -167,8 +163,10 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
     } catch (error) {
       return { why: whyNotRead(error) };
     }
-    const others = paths.map(changeAnywhereIn);
-    return others.some((one) => one !== undefined && (change === undefined ? !filesOf.has(one) : one === change));
+    return paths.some((path) => {
+      const one = changeAnywhereIn(path);
+      return `/${path}`.endsWith(`/${file}`) || (one !== undefined && (change === undefined ? !filesOf.has(one) : one === change));
+    });
   }
 
   function changeOf(file: string): string | undefined {
@@ -342,18 +340,15 @@ export async function waysOut({ store, history }: { store: Store; history: Histo
     const elsewhere = await isElsewhere(file);
     if (typeof elsewhere === 'object') return { do: 'mend-git', why: elsewhere.why };
     if (elsewhere) canBeGood.add('commit');
-    if (canBeGood.size === 0) return { do: 'take-out', added, inCommits, ...(await whatIsLost(file)) };
-    const change = changeOf(file);
-    return { do: 'look', ...(change !== undefined && { change }), inCommits: canBeGood.has('commit') };
-  }
-
-  async function whatIsLost(file: string): Promise<Pick<Extract<WayOut, { do: 'take-out' }>, 'holds' | 'isOnlyCopy'>> {
-    const { added, addedText, inSomeCommit } = await gitOf(file);
+    if (canBeGood.size > 0) {
+      const change = changeOf(file);
+      return { do: 'look', ...(change !== undefined && { change }), inCommits: canBeGood.has('commit'), ...(canBeGood.has('added') && { added: true }) };
+    }
     const here = (await store.files('change')).find(({ name }) => `${storeLayout.change.folder}/${name}` === file);
     // One that is not text can be anything.
-    const all = [...(here === undefined ? [] : [here.ok ? here.text : undefined]), ...(added ? [addedText] : [])].filter((text) => text?.trim() !== '');
+    const all = [...(here === undefined ? [] : [here.ok ? here.text : undefined]), ...(added === undefined ? [] : [added.text])].filter((text) => text?.trim() !== '');
     const holds = all.length === 0 ? 'nothing' : all.every((text) => text !== undefined && isOfTheList(text)) ? 'list' : 'other';
-    return { holds, isOnlyCopy: all.some((text) => !inSomeCommit.has(text)) };
+    return { do: 'take-out', added: added !== undefined, inCommits: inCommits.size > 0, holds, isOnlyCopy: all.some((text) => !inCommits.has(text)) };
   }
 }
 
@@ -365,7 +360,7 @@ function isOfTheList(text: string): boolean {
 
 type DistributedOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-const nothing: InGit = { whole: true, noRemote: false, versions: [], hasNewer: false, added: false, inCommits: false, inSomeCommit: new Set() };
+const nothing: InGit = { whole: true, noRemote: false, versions: [], hasNewer: false, added: undefined, inCommits: new Set() };
 
 /**
  * One version of each record before this one with which its list is what its change left, or undefined when there is none: the first ones
@@ -429,10 +424,8 @@ async function whatGitHas(history: History, file: string): Promise<InGit> {
     versions: [...read.values()],
     ...(oldest !== undefined && { oldest }),
     hasNewer: texts.some((text) => text !== undefined && isOfNewerVersion(text)),
-    added: added !== undefined,
-    ...(added?.text !== undefined && { addedText: added.text }),
-    inCommits: versions.length > 0,
-    inSomeCommit: new Set(versions.map(({ text }) => text)),
+    added,
+    inCommits: new Set(versions.map(({ text }) => text)),
   };
 }
 
