@@ -94,16 +94,17 @@ A change record that is empty, cannot be opened or is not valid stops every comm
 
 | What git has of the file | What it says to do |
 |---|---|
-| Versions of it, in the history of the current commit or in any other place: another branch, a tag, a stash, a commit that was undone, or the other side of a merge that is not finished | Prints three commands. The first shows all those versions, from the newest, each one with its id. The second prints one of them whole, and the third puts it back: in both, write the id of the version in place of `PUT_THE_ID_HERE`. With nothing written there, or with an id that is not of a version of that file, the third changes nothing and says so. |
+| Versions of it, in the history of the current commit or in any other place: another branch, a tag, a stash, a commit that was undone, or the other side of a merge that is not finished | Prints three commands. The first shows all those versions, from the newest, each one with its id. The second prints one of them whole, and the third puts it back: in both, write the id of the version in place of `PUT_THE_ID_HERE`. With nothing written there, or with an id that is not of a version of that record, the third changes nothing and says why. The first id can be the one of the spoiled version itself: then what the second prints is empty, or is what the file has now. For when none is good, it also prints the command of the last row. |
 | A version that was only added with `git add`, and is not what the file has now | The same, with a command that gives its id, because it is in no commit. |
 | Only a part of the history, as in a clone with `--depth` | Prints the command that brings the rest. With no remote to bring it from, the good version has to be looked for in another copy of the repository. |
-| No other version of it | Says so. Prints a command that deletes the file only when it is empty or is a record of the list, which can be made again. Any other has to be corrected by hand. |
+| No other version of it, in any of those places | Says so, and where it looked. Prints a command that looks for that record in everything that git keeps, and gives the id of each version that it finds, with the two commands that print one and put it back. Git can still keep one that nothing names any more: one that was added and then written over, that only `git fetch` brought, or that was in a stash that was dropped. Only if none is good, it says to take the file out of the store or, when somebody can have changed it by hand, to undo that change. |
+| Nothing, because the store is in no git repository | Says so, and the same about taking it out, with no command. |
 
-It writes only over the file that it names. When the file that somebody changed can be one of those that this one comes after, it names them in words, with no command.
+No command deletes a file, and the one that looks in everything only reads. It writes only over the file that it names. When the file that somebody changed can be one of those that this one comes after, it names them in words, with no command.
 
 When a newer version of ContextDoc wrote the file, it says to update the tool, and to leave the file as it is. The commands are written for `bash` and `zsh`: another shell can read their quotes in another way. For a file or a folder with an unusual name, it says in words what it cannot give as a command.
 
-**Look at a version before you put it back.** You choose it: ContextDoc does not say which one is good. With an old one `lint` can also end well, and then only whoever corrected the file can see that the correction is missing. What git does not have cannot come back, such as a correction that was lost before `git add`.
+**Look at a version before you put it back.** You choose it: ContextDoc does not say which one is good. With an old one `lint` can also end well, and then only whoever corrected the file can see that the correction is missing. What git does not have cannot come back, such as a correction that was lost before `git add`, or one that nothing named and that git has already cleaned up.
 
 ### Texts
 
