@@ -7,7 +7,8 @@
     "Take people out of the list, yourself too, while somebody is left on it.",
     "See the whole list as it will be before you answer, with who comes in, who goes out, and who stays out without being named.",
     "Settle the list with one change, after joining two branches that changed it in different ways.",
-    "Go on with another name in git: the list says which steps to follow."
+    "Go on with another name in git: the list says which steps to follow.",
+    "Go on when a record of the list is lost for ever: any change of the list stores that it is lost, and the check ends well again."
   ],
   "rules": [
     "Only y or yes changes the list. With any other answer, or none, nothing is saved.",
@@ -15,11 +16,13 @@
     "The list is never left with nobody: to take out the last person, add somebody else first.",
     "What somebody confirmed stays confirmed after they leave the list, with their name.",
     "Each name of the command is one person, and the question says how many people. When one of the names is refused, nothing of the command is saved.",
-    "Of those who come in, the question names apart whoever was taken out of the list before, and whoever had already answered and was never on it: what they answered counts after a yes.",
+    "Of those who come in, the question names apart whoever was taken out of the list, or left out of it, before, and whoever had already answered and was never on it: what they answered counts after a yes.",
     "A name that differs from another only in capital letters, or in characters that are not seen, is not refused: the question warns and shows both.",
     "A name that holds an e-mail is refused, and the message does not repeat it.",
     "When the list or the name of the person changes while the question is open, a yes saves nothing, and the message says to start again.",
     "After joining two branches that changed the list, only whoever is in the last change of both can answer. If the two do not say the same, the check does not end well until the list is changed again. Whoever is not in both stays out, unless that change adds them.",
+    "When a record of the list is not there and another one comes after it, the check names it and does not end well. The question names it first and says how to put it back from git. If the record comes back while the question is open, a yes saves nothing.",
+    "While a record of the list is not there, somebody who is already on it can be added again, to leave the list as it is.",
     "A change of the list does not count on another computer until it gets there through git. Until then, somebody who was taken out can go on answering there.",
     "The names stay in the change records of the store and in the history of git after somebody leaves the list."
   ],
