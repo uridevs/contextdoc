@@ -1084,7 +1084,7 @@ describe('what is refused, with nothing saved', () => {
       lose(linked);
       expect(await problems()).toEqual([]);
       expect(await linesOfTheRefusal()).toEqual([
-        `it is not tied to ${notice}, and ${has} has that tie. ${other} let go of it, but the claim as it is does not come from that answer. Tie the claim to it again with ctxdoc link and, if it has to go, let go of it then with ctxdoc unlink`,
+        `it is not tied to ${notice}, and ${has} has that tie. ${other} let go of it, but the claim as it is does not come from that answer. Tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`,
       ]);
       code.set(notice, 'once');
       await link([notice]);
@@ -1123,6 +1123,26 @@ describe('what is refused, with nothing saved', () => {
       const made = await operationIn(file);
       await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...((made.op === 'link' ? made.anchors : undefined) ?? [])] }));
       await wayOut();
+      await reaffirm();
+      await isConfirmedBy(pedro);
+    });
+
+    it('that was let go before an answer that is lost, with one that confirms after it: what it says to do works when its code changed', async () => {
+      await link([price]);
+      await confirm();
+      const file = await link([notice]);
+      const letGoIn = await letGo({ targets: [notice] });
+      const gone = await reaffirm();
+      await reaffirm();
+      lose(gone);
+      code.set(notice, 'once');
+      expect(await linesOfTheRefusal()).toEqual([
+        `it is not tied to ${notice}, and ${file} has that tie. ${letGoIn} let go of it, but the claim as it is does not come from that answer. Tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`,
+      ]);
+      await refused(() => link([notice]), 'was not linked');
+      const made = await operationIn(file);
+      await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...((made.op === 'link' ? made.anchors : undefined) ?? [])] }));
+      await letGo({ targets: [notice] });
       await reaffirm();
       await isConfirmedBy(pedro);
     });

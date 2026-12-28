@@ -181,10 +181,8 @@ function whyNotKnown({ target, file, letGoIn, stops }: TieNotKnown): string {
     `it is not tied to ${target}, and ${file} has that tie`,
     ...(letGoIn === undefined ? [] : [`${letGoIn} let go of it, but the claim as it is does not come from that answer`]),
     ...isMissing,
-    // While an answer is not there, link takes only a value that a record has.
-    isMissing.length > 0
-      ? 'If that cannot be done, tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink'
-      : 'Tie the claim to it again with ctxdoc link and, if it has to go, let go of it then with ctxdoc unlink',
+    // While any answer on the way back is not there, also one behind the one that confirmed it, link takes only a value that a record has.
+    `${isMissing.length > 0 ? 'If that cannot be done, tie' : 'Tie'} the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`,
   ].join('. ');
 }
 
