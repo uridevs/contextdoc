@@ -276,6 +276,41 @@ describe('a record that says that one is lost', () => {
   });
 });
 
+describe('who counts as added only because a record is not there', () => {
+  it('is in the question, with somebody written by hand on the list who had answered', async () => {
+    await save({ id: 'a1', list: [marta, pedro] });
+    await confirmAs(marta);
+    await save({ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [ada, marta, pedro], add: [ada] });
+    expect((await checkClaims({ store, anchoring })).toReview).toHaveLength(1);
+    lose('a1');
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([]);
+    name = marta;
+    expect((await ask('add', marta)).addedByNone).toEqual([marta, pedro]);
+  });
+
+  it('is also whoever was taken out, and goes on being so once the loss is stored, until a record adds them', async () => {
+    await save({ id: 'a1', list: [marta, pedro] }, { id: 'a2', after: ['a1'], list: [ada, pedro], add: [ada], remove: [marta] });
+    lose('a1');
+    expect((await ask('remove', ada)).addedByNone).toEqual([marta, pedro]);
+    await add(pedro);
+    expect((await ask('add', ana)).addedByNone).toEqual([marta]);
+  });
+
+  it('is in the question of starting it again', async () => {
+    await save({ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [ada, pedro], add: [ada] }, { id: 'b1', list: [ana] });
+    lose('a1');
+    expect((await askToStartPeople(context)).addedByNone).toEqual([pedro]);
+  });
+
+  it('is nobody when they are all there', async () => {
+    await save(...three);
+    expect((await ask('add', ana)).addedByNone).toEqual([]);
+    // Nor with a list written by hand, which has to be mended first.
+    await save({ id: 'a3', after: ['a2'], list: [ada, ana, marta, pedro], add: [marta] });
+    expect((await readRecorded(store)).people.addedByNone).toEqual([]);
+  });
+});
+
 describe('two branches', () => {
   it('that each stored a lost record need one change of the list, or none when they say the same', async () => {
     await save(...three, { id: 'b1', after: ['a3'], list: [ada, ana, marta, pedro], add: [ana], lost: ['a1'] }, { id: 'c1', after: ['a3'], list: [ada, marta, pedro], add: [pedro], lost: ['a2'] });

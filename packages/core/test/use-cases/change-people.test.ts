@@ -233,7 +233,7 @@ describe('adding somebody', () => {
     const question = await ask('add', marta);
     expect(question).toEqual({
       ...{ change: 'add', names: [marta], name: pedro, now: [pedro], list: [marta, pedro], out: [], youStayOut: false },
-      ...{ takenOutBefore: [], answered: [], last: [last('a1')], lost: [], alike: [], nothingSeen: [] },
+      ...{ addedByNone: [], takenOutBefore: [], answered: [], last: [last('a1')], lost: [], alike: [], nothingSeen: [] },
     });
     const { changeRecord, changeFile } = await changePeople(context, JSON.parse(JSON.stringify(question)) as typeof question);
     expect(changeFile).toBe(`changes/2026-12-27-${changeRecord.id}.yaml`);

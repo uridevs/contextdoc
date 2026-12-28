@@ -16,6 +16,8 @@ export interface People {
   inSome: readonly string[];
   /** Whoever a record ever added, also if they are not on the list now, and also when that record is not there and one after it shows it. */
   everAdded: ReadonlySet<string>;
+  /** Those of them whom no record that is there added. In the order that a record keeps. */
+  addedByNone: readonly string[];
   /** Whoever a record ever took out or left out, also if they are on the list again. */
   everOut: ReadonlySet<string>;
   /** The records whose list nobody can take as good. While there is one, no name, owner or answer is stored. */
@@ -74,12 +76,15 @@ export function peopleOf(records: readonly KeptRecord[]): People {
   // It counts from any record, also from one of another branch: whoever answered was told. But not from one that comes after the
   // lost one itself, which no command writes: a record comes only after those that were there.
   const saidToBeLost = new Set(all.flatMap(({ after, lost }) => lost.filter((change) => !after.includes(change))));
+  const added = new Set(all.flatMap(({ add }) => add));
+  // Whoever was on the list right after a record that is not there had been added by then. When all are there, only what they add counts.
+  const addedByThen = all.flatMap(({ after, list: its, remove }) => (after.every(isThere) ? [] : [...its, ...remove]));
   return {
     list,
     last,
     inSome,
-    // Whoever was on the list right after a record that is not there had been added by then. When all are there, only what they add counts.
-    everAdded: new Set(all.flatMap(({ after, list: its, add, remove }) => (after.every(isThere) ? add : [...add, ...its, ...remove]))),
+    everAdded: new Set([...added, ...addedByThen]),
+    addedByNone: sortIds(new Set(addedByThen.filter((name) => !added.has(name)))),
     everOut: new Set(all.flatMap((one) => [...one.remove, ...leftOutBy(one, byChange)])),
     wrong: [...whyInRings(byChange), ...lastRecords.flatMap((one) => whyNotWhatItLeft(one, byChange, others))].filter(isFirst),
     missing: all.flatMap(({ file, after }) => after.filter((change) => !isThere(change) && !saidToBeLost.has(change)).map((change) => ({ file, change }))),

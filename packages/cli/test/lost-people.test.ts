@@ -131,6 +131,7 @@ describe('the question of a change of the list, while one of its records is not 
     await saveAll(three);
     const { printed, prompt } = await run(['people', 'add', 'Ana Example'], '');
     expect(printed).not.toContain('is not there');
+    expect(printed).not.toContain('No record that is there');
     expect(printed).not.toContain('PUT_THE_ID_HERE');
     expect(prompt).toBe('Add 1 person to the list of who can answer? Only y or yes adds them: ');
   });
@@ -147,6 +148,22 @@ describe('the question of a change of the list, while one of its records is not 
     expect(result).toMatchObject({ code: 0, prompt: asked });
     expect(await newRecord(files)).toContain(`    lost:\n      - chg-000000a${String(gone + 1)}\n`);
     await endsWell();
+  });
+
+  const addedByNone = 'No record that is there says who added these, and what they answered counts:';
+
+  it('says under the whole list who counts only because that record is not there', async () => {
+    const [first = ''] = await saveAll([{ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [ada, marta, pedro], add: [ada] }]);
+    await lose(first);
+    const { printed } = await run(['people', 'add', marta], '');
+    expect(printed).toContain(`as a yes leaves it:\n  ${ada}\n  ${marta}\n  ${pedro}\n${addedByNone}\n  ${marta}\n  ${pedro}\n`);
+  });
+
+  it('says so in people start too', async () => {
+    const [first = ''] = await saveAll([{ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [ada, pedro], add: [ada] }, { id: 'b1', list: [marta] }]);
+    await lose(first);
+    const { printed } = await run(['people', 'start'], '');
+    expect(printed).toContain(`as a yes leaves it:\n  ${pedro}\n${addedByNone}\n  ${pedro}\nNot on it,`);
   });
 
   it('is the same for people start', async () => {

@@ -19,6 +19,8 @@ export interface StartPeopleQuestion {
   name: string;
   /** The whole list as a yes leaves it. */
   list: readonly string[];
+  /** Whoever counts as added only because a record is not there, on the list or not: what they answered counts, and no record that is there says who added them. */
+  addedByNone: readonly string[];
   /** Whoever is in one of the last records and will not be on the list. */
   out: readonly string[];
   /** The last records of the list, which the new one comes after. None when the store has no list. */
@@ -54,6 +56,7 @@ async function prepare({ store, nameInGit }: AnswerContext): Promise<{ question:
     question: {
       name,
       list: [name],
+      addedByNone: people.addedByNone,
       out: people.inSome.filter((one) => one !== name),
       last: lastRecordsOf(recorded),
       lost: lostOfTheList(people),

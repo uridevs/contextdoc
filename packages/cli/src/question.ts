@@ -70,6 +70,7 @@ const countOfPeople = (names: readonly string[]): string => `${String(names.leng
 const whatTheListIs =
   'Whoever is on it can confirm claims and let go of what they are tied to. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
 const wholeList = 'The whole list of who can answer for the claims, as a yes leaves it:';
+const addedByNoneThatIsThere = 'No record that is there says who added these, and what they answered counts:';
 
 const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
 
@@ -187,7 +188,7 @@ function whatIsLeft({ claim, status, stays, leaves }: UnlinkQuestion): string[] 
 }
 
 /** All that a person has to see before starting the list of who can answer. As whom they answer comes last here too. */
-export function printStartQuestion({ name, list, out, last, lost, answered }: StartPeopleQuestion, folder: string, line: (line: Line) => void): void {
+export function printStartQuestion({ name, list, addedByNone, out, last, lost, answered }: StartPeopleQuestion, folder: string, line: (line: Line) => void): void {
   line(forAgents);
   line('');
   printLost(lost, folder, line);
@@ -201,6 +202,8 @@ export function printStartQuestion({ name, list, out, last, lost, answered }: St
   }
   line(wholeList);
   oneInEachLine(list).forEach(line);
+  if (addedByNone.length > 0) line(addedByNoneThatIsThere);
+  oneInEachLine(addedByNone).forEach(line);
   if (out.length > 0) line('Not on it, and they are in one of its last records:');
   oneInEachLine(out).forEach(line);
   line('');
@@ -210,7 +213,7 @@ export function printStartQuestion({ name, list, out, last, lost, answered }: St
 }
 
 /** All that a person has to see before adding people to the list of who can answer, or taking them out. As whom they answer comes last here too. */
-export function printChangeQuestion({ change, names, name, now, list, takenOutBefore, answered, out, youStayOut, lost, alike, nothingSeen }: ChangePeopleQuestion, folder: string, line: (line: Line) => void): void {
+export function printChangeQuestion({ change, names, name, now, list, addedByNone, takenOutBefore, answered, out, youStayOut, lost, alike, nothingSeen }: ChangePeopleQuestion, folder: string, line: (line: Line) => void): void {
   const those = (title: string, its: readonly string[]): void => {
     if (its.length > 0) [title, ...oneInEachLine(its)].forEach(line);
   };
@@ -218,6 +221,7 @@ export function printChangeQuestion({ change, names, name, now, list, takenOutBe
   line('');
   printLost(lost, folder, line);
   those(wholeList, list);
+  those(addedByNoneThatIsThere, addedByNone);
   if (change === 'add') {
     those('Who comes in:', names.filter((one) => !now.includes(one)));
     those(`Look well at ${takenOutBefore.length === 1 ? 'this one' : 'these'}, because a change of the list took them out, or left them out, before:`, takenOutBefore);

@@ -29,6 +29,8 @@ export interface ChangePeopleQuestion {
   now: readonly string[];
   /** The whole list as a yes leaves it. */
   list: readonly string[];
+  /** Whoever counts as added only because a record is not there, on the list or not: what they answered counts, and no record that is there says who added them. */
+  addedByNone: readonly string[];
   /** Whoever comes in, and a change of the list took out before, or left out when it settled a join or started the list again. Whoever joins two branches may not know it. */
   takenOutBefore: readonly string[];
   /** Whoever comes in, was never added before and gave an answer that a claim is good by, which counts after a yes. */
@@ -77,6 +79,7 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
   return {
     question: {
       ...{ change, names, name, now, list },
+      addedByNone: people.addedByNone,
       takenOutBefore: comeIn.filter((one) => people.everOut.has(one)),
       answered: await answeredBefore(store, recorded, comeIn.filter((one) => !wasEverAdded(people, one))),
       out: inSome.filter((one) => !now.includes(one) && !names.includes(one)),
