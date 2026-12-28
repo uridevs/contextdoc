@@ -1,23 +1,28 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { arch, release, tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
+import { arch, constants, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { askedAgain, buildProgram, env, noTerminal, processesOf } from './real-terminal.js';
+import { askedAgain, buildProgram, env, fg, noTerminal, processesOf } from './real-terminal.js';
 
-// Only to find out why the tests in a real terminal stop on macOS, and it comes out once that is known. From less to more, so that the
-// first step that fails says whether it is the terminal of the tests or the program. Each one writes what it saw, also when it passes.
+// Only to know what Ctrl-Z and fg do on macOS, in the shells that a person has there, and it comes out once that is known. First with
+// a command that is not ours, and then with a question of the program. Each one writes what it saw, also when it passes.
 
 const terminalPy = ['python3', join(import.meta.dirname, 'terminal.py'), '80', 'terminal', 'terminal'];
 const prompt = 'Start the list of who can answer? Only y or yes starts it: ';
+/** What a shell says of a command that Ctrl-Z stopped. */
+const stoppedCode = String(128 + constants.signals.SIGTSTP);
 /** Of each step. The test has some more, only for what it says to get out. */
 const limit = 15_000;
 let folder: string;
+let program: string;
 
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-terminal-steps-')));
-});
+  if (noTerminal === undefined) program = await buildProgram(folder);
+}, 120_000);
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
 interface Running {
@@ -27,14 +32,20 @@ interface Running {
   screen: () => string;
   /** Waits until the command ends. */
   end: () => Promise<void>;
-  /** Nothing more comes in. */
-  close: () => void;
+  /** Writes something more with what was seen. */
+  note: (text: string) => void;
 }
 
 /** Runs a command, does what the step says with it, and writes what was seen. Then it fails if the step did. */
 async function step(name: string, [command = '', ...args]: readonly string[], does: (running: Running) => Promise<void>, cwd = folder): Promise<void> {
   const start = performance.now();
-  const child = spawn(command, args, { cwd, env: env(), detached: true });
+  const child = spawn(command, args, {
+    cwd,
+    // With no settings of the person who runs them, and the command where a shell can be told to run it.
+    env: { ...env(), HOME: folder, TERM: 'xterm-256color', STEP_NODE: process.execPath, STEP_PROGRAM: program },
+    detached: true,
+  });
+  const notes: string[] = [];
   const notYet = 'it had not ended';
   let [screen, errors, waiting, ended] = ['', '', 'nothing', notYet];
   child.stdout.on('data', (data: Buffer) => (screen += data.toString()));
@@ -62,7 +73,7 @@ async function step(name: string, [command = '', ...args]: readonly string[], do
     type: (keys) => child.stdin.write(keys),
     screen: () => screen,
     end: () => wait('the end of the command', over),
-    close: () => child.stdin.end(),
+    note: (text) => notes.push(`  ${text}`),
   };
   let failed: string | undefined;
   try {
@@ -73,6 +84,7 @@ async function step(name: string, [command = '', ...args]: readonly string[], do
   const seen = [
     `[step] ${name}: ${failed === undefined ? 'PASSES' : 'FAILS'} in ${String(Math.round(performance.now() - start))} ms`,
     ...(failed === undefined ? [] : [`  why: ${failed}`]),
+    ...notes,
     `  waited for: ${waiting}`,
     `  the command: ${ended}`,
     `  screen: ${JSON.stringify(screen)}`,
@@ -80,181 +92,167 @@ async function step(name: string, [command = '', ...args]: readonly string[], do
     ...(over() ? [] : [`  running:\n${processesOf(child.pid)}`]),
   ].join('\n');
   process.stderr.write(`${seen}\n`);
-  // The whole group, because a shell may have started more.
-  if (!over() && child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+  // One by one, because what a shell starts is in a group of its own, and what is stopped hears nothing else.
+  if (!over()) for (const [, pid] of processesOf(child.pid).matchAll(/^ +(\d+) /gm)) killed(Number(pid));
   if (failed !== undefined) throw new Error(seen);
 }
 
-/** Types what answers the question, and again when it is said that it came too soon. */
-async function answer({ until, type, screen, end }: Running, keys: string, last: string): Promise<void> {
-  for (let times = 1; ; times += 1) {
-    await until(prompt, times);
-    await setTimeout(500);
-    type(keys);
-    while (!screen().includes(last) && screen().split(askedAgain).length <= times) await Promise.race([until(last), setTimeout(50)]);
-    if (screen().includes(last)) return end();
+function killed(pid: number): void {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    // It ended meanwhile.
   }
 }
 
-// What happens to a terminal when the first process of its session ends, seen from the side that opened it, as terminal.py does.
-const afterTheEnd = `
-import fcntl, os, select, termios, time
-master, slave = os.openpty()
-child = os.fork()
-if child == 0:
-    os.setsid()
-    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-    os.write(slave, b"written by the session")
-    os._exit(0)
-os.set_blocking(master, False)
-def tried(does):
-    try:
-        return repr(does())
-    except Exception as error:
-        return repr(error)
-def settings(side):
-    termios.tcgetattr(side)
-    return "given"
-seen = b""
-until = time.time() + 5
-while time.time() < until and b"session" not in seen:
-    if select.select([master], [], [], 0.1)[0]:
-        seen += os.read(master, 65536)
-print("read while it ran:", seen)
-print("settings, by the side of the command, while it was not collected:", tried(lambda: settings(slave)))
-print("the command ended:", os.waitpid(child, 0)[1])
-ready = [bool(select.select([master], [], [], 0.02)[0]) for _ in range(50)]
-print("looked 50 times whether there is something to read: yes", sum(ready), "times")
-print("reading gives:", tried(lambda: os.read(master, 65536)))
-print("settings, by the side of the command:", tried(lambda: settings(slave)))
-print("settings, by the side that opened it:", tried(lambda: settings(master)))
-`;
+/** The path of a command, or undefined when it is not on this system. */
+const pathOf = (command: string): string | undefined => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', command], { encoding: 'utf8' }).stdout.trim() || undefined;
 
-const node = (code: string): string[] => [...terminalPy, process.execPath, '-e', code];
+/** What a command that is not on this system has instead of its step: it is said, and it is not a failure. */
+const notHere = (name: string): void => {
+  process.stderr.write(`[step] ${name}: NOT ON THIS SYSTEM\n`);
+};
 
-describe.skipIf(noTerminal !== undefined)('the terminal of the tests, step by step', { timeout: 30_000 }, () => {
+describe.skipIf(noTerminal !== undefined)('Ctrl-Z and fg, step by step', { timeout: 30_000 }, () => {
   it('00 the versions', () => {
     const says = (command: string, ...args: string[]): string => {
       const { stdout, stderr, error } = spawnSync(command, args, { encoding: 'utf8' });
       return error?.message ?? `${stdout}${stderr}`.trim().replaceAll('\n', ' | ');
     };
+    const shell = (name: string, path: string | undefined): string => `  ${name}: ${path === undefined || !existsSync(path) ? 'not on this system' : `${path}, ${says(path, '--version').split(' | ')[0] ?? ''}`}`;
     process.stderr.write(
       `${[
         '[step] 00 the versions',
         `  system: ${process.platform} ${release()} ${arch()} | ${process.platform === 'darwin' ? says('sw_vers') : says('uname', '-v')}`,
         `  python3: ${says('python3', '-c', 'import sys; print(sys.version, sys.executable)')}`,
         `  node: ${process.version}, libuv ${process.versions.uv}, ${process.execPath}`,
-        `  script, expect: ${says('sh', '-c', 'command -v script expect')}`,
+        shell('the bash of the tests', pathOf('bash')),
+        shell('/bin/bash', '/bin/bash'),
+        shell('zsh', pathOf('zsh')),
       ].join('\n')}\n`,
     );
   });
 
-  it('01 a terminal once its session has ended, without terminal.py', () => step('01 a terminal once its session has ended, without terminal.py', ['python3', '-c', afterTheEnd], ({ end }) => end()));
-
-  it('02 terminal.py, with a command that writes and ends', () =>
-    step('02 terminal.py, with a command that writes and ends', [...terminalPy, 'sh', '-c', 'echo written; tty'], async ({ until, end }) => {
-      await until('written');
-      await end();
-    }));
-
-  it('03 terminal.py, with a command that reads a line', () =>
-    step('03 terminal.py, with a command that reads a line', [...terminalPy, 'sh', '-c', 'printf "name? "; read -r line; echo "read <$line>"'], async ({ until, type, end }) => {
-      await until('name? ');
-      type('abc\r');
-      await until('read <abc>');
-      await end();
-    }));
-
-  it('04 Node is in a terminal, and writes', () =>
-    step('04 Node is in a terminal, and writes', node('console.log(["terminals", process.stdin.isTTY, process.stdout.isTTY, process.stdout.columns].join(" "))'), async ({ until, end }) => {
-      await until('terminals true true 80');
-      await end();
-    }));
-
-  it('05 Node puts raw mode on and off', () =>
-    step(
-      '05 Node puts raw mode on and off',
-      node('const i = process.stdin; i.setRawMode(true); console.log(`raw ${i.isRaw}`); i.setRawMode(false); console.log(`raw ${i.isRaw}`); i.pause()'),
-      async ({ until, end }) => {
-        await until('raw true');
-        await until('raw false');
+  // Whether bash hears that cat stopped. Not hearing it is an answer too, so only what comes after it can fail.
+  describe.each([
+    ['01 the way of before, bash -c with set -m', ['-c'], `set -m; ${fg}`],
+    ['02 the way of now, bash -i -c', ['--norc', '--noprofile', '-i', '-c'], fg],
+  ])('%s', (name, options, does) => {
+    it.each(['bash', '/bin/bash'])('with cat, in %s', async (bash) => {
+      const title = `${name}, with cat, in ${bash}`;
+      if (pathOf(bash) === undefined) { notHere(title); return; }
+      await step(title, [...terminalPy, bash, ...options, does, 'bash', 'cat'], async ({ until, type, screen, end, note }) => {
+        type('one\r');
+        await until('one\r\none');
+        type('\u001a');
+        const said = `[stopped with ${stoppedCode}]`;
+        for (let waited = 0; waited < 3_000 && !screen().includes(said); waited += 50) await setTimeout(50);
+        note(`does it hear that cat stopped: ${screen().includes(said) ? 'YES' : 'NO, in 3 s'}`);
+        if (!screen().includes(said)) return;
+        type('two\r');
+        await until('two\r\ntwo');
+        type('\u0004');
         await end();
-      },
-    ));
-
-  it('06 a key gets to Node in raw mode', () =>
-    step(
-      '06 a key gets to Node in raw mode',
-      node('const i = process.stdin; i.setRawMode(true); i.once("data", (d) => { console.log("key", d.toString("hex")); i.setRawMode(false); i.pause(); }); console.log("ready")'),
-      async ({ until, type, end }) => {
-        await until('ready');
-        type('k');
-        await until('key 6b');
-        await end();
-      },
-    ));
-});
-
-describe.skipIf(noTerminal !== undefined)('the program, step by step', { timeout: 30_000 }, () => {
-  let program: string;
-  let count = 0;
-  beforeAll(async () => {
-    program = await buildProgram(folder);
-  }, 120_000);
-
-  const init = (): string[] => [process.execPath, program, 'init'];
-  async function project(): Promise<string> {
-    count += 1;
-    const workspace = join(folder, `project-${String(count)}`);
-    await mkdir(workspace);
-    execFileSync('git', ['init', '--quiet'], { cwd: workspace, env: env() });
-    execFileSync('git', ['config', 'user.name', 'Pedro Example'], { cwd: workspace, env: env() });
-    return workspace;
-  }
-  const started = 'Started the list of who can answer, with Pedro Example';
-
-  it('07 a command with no question', () =>
-    step('07 a command with no question', [...terminalPy, process.execPath, program, '--help'], async ({ until, end }) => {
-      await until('Usage');
-      await end();
-    }));
-
-  it('08 the question, and nothing typed', async () =>
-    step(
-      '08 the question, and nothing typed',
-      [...terminalPy, ...init()],
-      async ({ until }) => {
-        await until(prompt);
-        // Time enough for all that comes after the question, if something does.
-        await setTimeout(1_000);
-      },
-      await project(),
-    ));
-
-  it('09 the question and its answer', async () =>
-    step('09 the question and its answer', [...terminalPy, ...init()], (running) => answer(running, 'y\r', started), await project()));
-
-  it('10 the question and its answer, without terminal.py: script', async () => {
-    // The script of macOS refuses what Node gives as input, which is a socket, and takes a pipe. That of Linux wants the command in one text.
-    const opens = process.platform === 'darwin' ? 'script -q /dev/null "$@"' : 'script -qec "$(printf "%q " "$@")" /dev/null';
-    await step(
-      '10 the question and its answer, without terminal.py: script',
-      ['bash', '-c', `cat | { ${opens}; echo "[script ended with $?]"; }`, 'bash', ...init()],
-      (running) =>
-        answer({ ...running, end: async () => {
-          await running.until('[script ended with ');
-          running.close();
-          await running.end();
-        } }, 'y\r', started),
-      await project(),
-    );
+      });
+    });
   });
 
-  it('11 the question and its answer, without terminal.py: the pty of python3', async () =>
-    step(
-      '11 the question and its answer, without terminal.py: the pty of python3',
-      ['python3', '-c', 'import os, pty, sys; print("[ended with %d]" % os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))', ...init()],
-      (running) => answer(running, 'y\r', started),
-      await project(),
-    ));
+  const ready = '[ready] ';
+  /** Starts to use a shell: from here on it says when it waits for a command. */
+  async function start({ until, type, screen }: Running): Promise<void> {
+    while (screen() === '') await Promise.race([until('\n'), setTimeout(50)]);
+    await setTimeout(500);
+    // In two pieces, so that what is typed is not what is waited for.
+    type(`PS1='[rea''dy] '\r`);
+    await until(ready);
+  }
+  /** Types a command in the shell, and waits until it asks for another one. */
+  async function run({ until, type, screen }: Running, command: string): Promise<void> {
+    const times = screen().split(ready).length;
+    type(command);
+    await until(ready, times);
+  }
+  /** What the shell says of the last command. */
+  async function code(running: Running, expected: string): Promise<void> {
+    await run(running, 'echo "[code $?]"\r');
+    await running.until(`[code ${expected}]`);
+  }
+
+  describe.each([
+    ['zsh', 'zsh', ['-f', '-i']],
+    ['/bin/bash', '/bin/bash', ['--norc', '--noprofile', '-i']],
+  ])('in the %s of a person', (name, shell, options) => {
+    it('03 cat', async () => {
+      const title = `03 cat, Ctrl-Z and fg in an interactive ${name}`;
+      if (pathOf(shell) === undefined) { notHere(title); return; }
+      await step(title, [...terminalPy, shell, ...options], async (running) => {
+        const { until, type, end } = running;
+        await start(running);
+        type('cat\r');
+        await setTimeout(300);
+        type('one\r');
+        await until('one\r\none');
+        await run(running, '\u001a');
+        await code(running, stoppedCode);
+        type('fg\r');
+        await setTimeout(300);
+        type('two\r');
+        await until('two\r\ntwo');
+        await run(running, '\u0004');
+        await code(running, '0');
+        type('exit\r');
+        await end();
+      });
+    });
+
+    it('04 the question', async () => {
+      const title = `04 the question, Ctrl-Z and fg in an interactive ${name}`;
+      if (pathOf(shell) === undefined) { notHere(title); return; }
+      const workspace = join(folder, `project-${name.replaceAll('/', '')}`);
+      await mkdir(workspace);
+      execFileSync('git', ['init', '--quiet'], { cwd: workspace, env: env() });
+      execFileSync('git', ['config', 'user.name', 'Pedro Example'], { cwd: workspace, env: env() });
+      const saved = async (): Promise<number> => (await readdir(join(workspace, '.contextdoc', 'changes')).catch(() => [])).length;
+      await step(
+        title,
+        [...terminalPy, shell, ...options],
+        async (running) => {
+          const { until, type, screen, end, note } = running;
+          /** Asks, types something with no Enter, leaves with Ctrl-Z, comes back with fg, and gives the answer. */
+          const asks = async (command: string, before: string, keys: string, last: string): Promise<void> => {
+            const times = screen().split(prompt).length;
+            type(`"$STEP_NODE" "$STEP_PROGRAM" ${command}\r`);
+            await until(prompt, times);
+            await setTimeout(500);
+            type(before);
+            await setTimeout(300);
+            await run(running, '\u001a');
+            await code(running, stoppedCode);
+            const shells = screen().split(ready).length;
+            type('fg\r');
+            await until(prompt, times + 1);
+            for (;;) {
+              const again = screen().split(askedAgain).length;
+              await setTimeout(500);
+              type(keys);
+              while (!screen().includes(last) && screen().split(askedAgain).length === again) await Promise.race([until(last), setTimeout(50)]);
+              if (screen().includes(last)) break;
+            }
+            await until(ready, shells);
+            await code(running, '0');
+          };
+          await start(running);
+          await asks('init', 'y', '\r', 'Nobody is on the list of who can answer for the claims');
+          note(`a y, Ctrl-Z, fg and only Enter: records saved: ${String(await saved())}, and it has to be 0`);
+          if ((await saved()) !== 0) throw new Error('something was saved that nobody answered');
+          await asks('people start', '', 'y\r', 'Started the list of who can answer, with Pedro Example');
+          note(`Ctrl-Z, fg, and then a y: records saved: ${String(await saved())}, and it has to be 1`);
+          if ((await saved()) !== 1) throw new Error('the answer was not saved');
+          type('exit\r');
+          await end();
+        },
+        workspace,
+      );
+    });
+  });
 });
