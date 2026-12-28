@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, env, noTerminal, noTurn, openTerminal, repository, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, env, fg, fgOnceTyped, firstCheck, noTerminal, noTurn, openTerminal, repository, stoppedByCtrlZ, typedAtTheShell, type Opened, type Options } from './real-terminal.js';
 
 // The question of unlink (ADR-0025, "Changing a tie does not clear a doubt"), with the real program in a real terminal. How an answer is read
 // is the same as in confirm, and confirm-terminal.test.ts has more of it. Everything else is in unlink.test.ts.
@@ -16,6 +16,7 @@ const tax = 'clm-00000004';
 const [code, test] = [`${app}/src/pricing.ts#priceOrder`, `${app}/test/pricing.test.ts#applies the tax after the discount`];
 // It is longer than the terminal, so it is also proved that it is whole there.
 const prompt = `Let go of 1 piece of code and 1 test of ${tax}, and leave it tied to no code? Only y or yes does it: `;
+const command = ['unlink', tax, code, '--test', test, '--reason', 'Not this.'];
 let folder: string;
 let program: string;
 let workspace: string;
@@ -25,6 +26,8 @@ beforeAll(async () => {
   if (noTerminal !== undefined) return;
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-unlink-terminal-')));
   program = await buildProgram(folder);
+  await makeWorkspace();
+  await firstCheck({ program, workspace, command, prompt });
 }, 120_000);
 
 afterAll(async () => {
@@ -35,6 +38,10 @@ const changes = (): string => join(workspace, '.contextdoc', 'changes');
 
 beforeEach(async (context) => {
   context.skip(noTerminal !== undefined, noTerminal);
+  await makeWorkspace();
+});
+
+async function makeWorkspace(): Promise<void> {
   count += 1;
   workspace = join(folder, `project-${String(count)}`);
   await mkdir(join(workspace, app), { recursive: true });
@@ -43,7 +50,7 @@ beforeEach(async (context) => {
   const people = peopleRecord({ id: 'a1', list: ['Pedro Example'] });
   await writeFile(join(changes(), `${people.name}.yaml`), people.text);
   for (const args of [['init', '--quiet'], ['config', 'user.name', 'Pedro Example']]) execFileSync('git', args, { cwd: workspace, env: env() });
-});
+}
 
 afterEach(closeTerminals);
 
@@ -54,7 +61,7 @@ async function stored(): Promise<[string, string][]> {
 }
 
 const open = (options: Partial<Options> = {}): Opened =>
-  openTerminal({ program, workspace, command: ['unlink', tax, code, '--test', test, '--reason', 'Not this.'], prompt, ...options });
+  openTerminal({ program, workspace, command, prompt, ...options });
 
 describe('the question of unlink in a real terminal', { timeout: 60_000 }, () => {
   it.each(['y\r', 'yes\r'])('lets go of the ties, and leaves the terminal as it was: %j', async (keys) => {
@@ -96,9 +103,22 @@ describe('the question of unlink in a real terminal', { timeout: 60_000 }, () =>
     expect(await stored()).toEqual(before);
   });
 
+  it('does not count a y that was typed after the Ctrl-Z, before the program had the terminal again, and only Enter then', async () => {
+    const before = await stored();
+    const terminal = open({ through: fgOnceTyped });
+    await terminal.seen(prompt);
+    await typedAtTheShell(terminal, workspace, 'y');
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    const { screen, ...rest } = await terminal.ended;
+    expect(await stored()).toEqual(before);
+    expect(rest).toEqual({ code: 1, asItWas: true });
+    expect(screen).toContain(askedAgain);
+  });
+
   it('is asked again whole after Ctrl-Z and fg, with all that a yes does', async () => {
     const before = await stored();
-    const terminal = open({ through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
+    const terminal = open({ through: fg });
     await terminal.seen(prompt);
     await terminal.answer('\u001a');
     await terminal.seen(stoppedByCtrlZ);
