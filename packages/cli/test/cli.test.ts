@@ -47,6 +47,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
     config: (key) => (key === 'user.name' ? Promise.resolve(git[key]) : Promise.reject(new Error(`asked for ${key}`))),
     head: () => Promise.resolve(git.head),
     root: () => Promise.resolve(git.root ?? workspace),
+    history: () => ({ of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) }),
   };
   const environment: CliEnvironment = {
     cwd: options.cwd ?? workspace,
@@ -118,7 +119,9 @@ describe('ctxdoc init', () => {
   it('creates .contextdoc/ in the current directory with the format and the project name', async () => {
     const result = await run(['init']);
 
-    expect(result).toEqual({ code: 0, stdout: 'Created a ContextDoc store in .contextdoc\n', stderr: '' });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    // What else it says, of the list of who can answer, is in people.test.ts.
+    expect(result.stdout).toMatch(/^Created a ContextDoc store in \.contextdoc\nNobody is on the list /);
     expect(await readFile(store('contextdoc.yaml'), 'utf8')).toBe(`contextdoc: 1\nproject: ${basename(workspace)}\n`);
   });
 
@@ -126,7 +129,7 @@ describe('ctxdoc init', () => {
     const result = await run(['init', '--store', 'docs/store']);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe('Created a ContextDoc store in docs/store\n');
+    expect(result.stdout).toMatch(/^Created a ContextDoc store in docs\/store\n/);
     expect(await readFile(join(workspace, 'docs', 'store', 'contextdoc.yaml'), 'utf8')).toContain('contextdoc: 1\n');
   });
 
@@ -150,7 +153,7 @@ describe('finding the store', () => {
     const nested = join(workspace, 'src', 'deep');
     await mkdir(nested, { recursive: true });
 
-    expect((await run(['show'], { cwd: nested })).stdout).toBe('order-pricing: Order pricing (no claims)\n');
+    expect((await run(['show'], { cwd: nested })).stdout).toBe('order-pricing (no claims): Order pricing\n');
   });
 
   it('takes CONTEXTDOC_STORE before walking up, and --store before both', async () => {
@@ -163,7 +166,7 @@ describe('finding the store', () => {
     expect(fromEnv).toEqual({ code: 0, stdout: 'No capabilities yet.\n', stderr: '' });
 
     const fromFlag = await run(['show', '--store', 'third'], { env: { CONTEXTDOC_STORE: join(workspace, 'other') } });
-    expect(fromFlag.stdout).toBe('billing: Billing (no claims)\n');
+    expect(fromFlag.stdout).toBe('billing (no claims): Billing\n');
   });
 
   it('exits 2 and says how to create a store when none is found', async () => {
@@ -615,7 +618,8 @@ describe('ctxdoc link and check, with tests', () => {
       `  - Code (whole piece): src/pricing.ts#priceOrder\n  - Test (asserts-real): ${target}\n`,
     );
     const change = await readFile(store('changes', '2026-12-17-chg-00000009.yaml'), 'utf8');
-    expect(change).toContain('    strength: asserts-real\n        strengthSource: person\n');
+    expect(change).toContain('    strength: asserts-real\n');
+    expect(change).not.toContain('strengthSource');
     expect((await run(['lint'])).code).toBe(0);
     expect(await run(['check'])).toEqual({ code: 0, stdout: 'Nothing to review: 1 claim checked.\n', stderr: '' });
   });
@@ -1071,7 +1075,7 @@ describe('ctxdoc show', () => {
 
     expect(await run(['show'])).toEqual({
       code: 0,
-      stdout: 'billing: Billing (no claims)\norder-pricing: Order pricing (2 claims: 2 inferred)\n',
+      stdout: 'billing (no claims): Billing\norder-pricing (2 claims: 2 inferred): Order pricing\n',
       stderr: '',
     });
   });
@@ -1260,7 +1264,7 @@ describe('ctxdoc show --file', () => {
   it('says that the repository cannot be read, and not that ContextDoc has a bug', async () => {
     const result = await run(['show', '--file', 'src/pricing.ts'], { git: { root: join(workspace, 'gone') } });
     expect(result.code).toBe(2);
-    expect(result.stderr).toMatch(/^ctxdoc: ENOENT: [^\n]*gone'\n$/);
+    expect(result.stderr).toBe('ctxdoc: ENOENT: no such file or directory, realpath the root of the repository\n');
   });
 
   it('takes a capability or a file, and not both', async () => {
@@ -1316,7 +1320,7 @@ describe('ctxdoc lint', () => {
         'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
         '',
       ].join('\n'),
       stderr: '',
@@ -1334,7 +1338,7 @@ describe('ctxdoc lint', () => {
       stdout: [
         'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
         'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
         '',
       ].join('\n'),
       stderr: '',
@@ -1544,12 +1548,19 @@ describe('a store that cannot be read whole', () => {
     expect(await readFile(path)).toEqual(bytes);
   });
 
-  it('has a change record that is not UTF-8 left as it is by the commands that write', async () => {
+  it('has a change record that is not UTF-8 left as it is, and stops only what stores a name, an owner or an answer', async () => {
     const path = store('changes', '2026-12-17-chg-00000001.yaml');
     const bytes = await withLatinByte(path);
-    for (const command of [bulkRule, linkFile, addBilling, ['render']]) {
-      expect(await run(command, { replace: later }), command[0]).toMatchObject({ code: 0, stderr: '' });
+    const before = await everyFile();
+    for (const command of [bulkRule, linkFile, [...addBilling, '--owner', 'Ada Example']]) {
+      const { code, stderr } = await run(command, { replace: later });
+      expect({ code, stderr }, command[0]).toMatchObject({
+        code: 2,
+        stderr: expect.stringMatching(/^ctxdoc: no name, owner or answer can be stored until this is mended\. Nothing was saved\n {2}changes\/2026-12-17-chg-00000001\.yaml: line \d+: the file is not UTF-8; /) as string,
+      });
     }
+    expect(await everyFile()).toEqual(before);
+    for (const command of [addBilling, ['render']]) expect(await run(command, { replace: later }), command[0]).toMatchObject({ code: 0, stderr: '' });
     expect(await readFile(path)).toEqual(bytes);
   });
 
@@ -1668,7 +1679,7 @@ describe('an unexpected error', () => {
     const written = await run(bulkRule);
     expect(written.code).toBe(2);
     expect(written.stdout).toBe('');
-    expect(written.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+    expect(written.stderr).toMatch(/^ctxdoc: the store cannot be read: changes is not a folder\n/);
 
     await mkdir(join(workspace, 'other', 'contextdoc.yaml'), { recursive: true });
     const read = await run(['init', '--store', 'other']);
@@ -1682,7 +1693,7 @@ describe('an unexpected error', () => {
       const listed = await run(command);
       expect(listed.code).toBe(2);
       expect(listed.stdout).toBe('');
-      expect(listed.stderr).toMatch(/^ctxdoc: E[A-Z]+: .+\n$/);
+      expect(listed.stderr).toMatch(/^ctxdoc: the store cannot be read: capabilities is not a folder\n/);
     }
   });
 });
@@ -1696,7 +1707,7 @@ describe('exit codes and usage', () => {
     expect((await run(['capability', 'add'])).code).toBe(2);
   });
 
-  it('has no command that confirms a claim', async () => {
+  it('has confirm on its own, and not under claim', async () => {
     await initWithCapability();
     const result = await run(['claim', 'confirm', 'clm-00000002']);
 
@@ -1709,8 +1720,8 @@ describe('exit codes and usage', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Usage: ctxdoc');
-    for (const command of ['init', 'capability', 'claim', 'link', 'check', 'show', 'render', 'lint']) {
-      expect(result.stdout).toContain(command);
+    for (const command of ['init', 'people', 'capability', 'claim', 'link', 'confirm', 'check', 'show', 'render', 'lint']) {
+      expect(result.stdout).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
     }
   });
 

@@ -289,7 +289,6 @@ describe('linkClaim with tests', () => {
     target,
     fingerprint: `v1:${title}`,
     strength,
-    strengthSource: 'person',
   });
 
   it('adds each test to the claim with the strength the person gives it, and not to its anchors', async () => {

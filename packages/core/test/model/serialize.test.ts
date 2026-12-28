@@ -203,6 +203,7 @@ describe('parseDocument', () => {
     expect(parseDocument('settings', 'contextdoc: 1\nproject: sample-app\nowner: ada\n')).toEqual({
       ok: false,
       problems: ['owner: unknown key'],
+      onlyUnknown: true,
     });
   });
 

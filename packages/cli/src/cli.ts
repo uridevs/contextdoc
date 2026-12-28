@@ -1,77 +1,98 @@
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
   InvalidStoreIdError,
   SETTINGS_ID,
+  StoreToMendError,
   addCapability,
   addClaim,
+  askToConfirm,
+  askToStartPeople,
   assertCapabilityId,
   assertClaimId,
   checkClaims,
   claimsOfFile,
   codeNotLookedAt,
+  confirmClaim,
   documentPath,
   holdsEmail,
   initStore,
+  isAccepted,
   jsonOf,
   linesOfWhy,
   linkClaim,
   lintStore,
   listCapabilities,
+  oneInEachLine,
   parseDocument,
   renderStoreViews,
   showCapability,
+  showPeople,
+  startPeople,
   testStrengths,
-  visible,
+  waysOut,
   whyNotOneLine,
   type Actor,
-  type AnchorMode,
+  type AnswerContext,
   type AnchorPiece,
   type Anchoring,
   type CapabilitySummary,
   type Claim,
   type CodeLink,
+  type CodeText,
   type LintProblem,
   type ShowContext,
   type ShownClaim,
   type ShownStatus,
   type SourceRef,
+  type StartPeopleQuestion,
   type Store,
   type TestToLink,
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
-import type { CliEnvironment } from './environment.js';
+import type { CliEnvironment, Terminal } from './environment.js';
+import { linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
-import { openDirectory, reported } from './open-directory.js';
-import { isInside, openRepository } from './repository-files.js';
+import { openDirectory, reported, type OpenedStore } from './open-directory.js';
+import { linesOfPeople } from './people-lines.js';
+import { confirmPrompt, modeNames, printQuestion, printStartQuestion, startPrompt } from './question.js';
+import { openRepository, placeIn } from './repository-files.js';
+import { linesOfWaysOut } from './way-out-lines.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
 // written, 70 a bug in ContextDoc (EX_SOFTWARE in sysexits.h). A command that the person stops while it
 // has the store ends its change first, and then with the code that its environment gives: 130 for Ctrl-C.
+// A command that asks a person ends with 0 only when the answer was saved, and with 1 for a no.
 const DONE = 0;
 const PROBLEMS_FOUND = 1;
 const BAD_USAGE = 2;
 const BUG = 70;
-
-/** What counts of the code that a claim is tied to (ADR-0022). */
-const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
+const STOPPED = 130;
 
 const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
   let stopCode: number | undefined;
-  const openFolder = (folder: string): Store =>
-    openDirectory(folder, environment, (code) => {
+  let opened: OpenedStore | undefined;
+  const openFolder = (folder: string): OpenedStore => {
+    opened = openDirectory(folder, environment, (code) => {
       stopCode = code;
     });
+    return opened;
+  };
   // Everything printed goes through one of these two, which mark or escape what is not seen in a text.
-  const out = (line: string): void => {
-    environment.stdout(`${visible(line)}\n`);
+  const out = (line: Line): void => {
+    environment.stdout(textOfLines(linesFor(line, environment.terminal?.columns('stdout'))));
   };
   const outJson = (value: unknown): void => {
     environment.stdout(`${jsonOf(value, withoutEmail)}\n`);
+  };
+
+  // And what goes wrong, through this one, each line with its own indent.
+  const outError = (...lines: Line[]): void => {
+    environment.stderr(textOfLines(lines.flatMap((line) => linesFor(line, environment.terminal?.columns('stderr')))));
   };
 
   const printProblem = ({ file, problem }: LintProblem): void => {
@@ -85,8 +106,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .configureOutput({
       writeOut: environment.stdout,
       writeErr: environment.stderr,
-      outputError: (message, write) => {
-        write(usageError(message));
+      outputError: (message) => {
+        outError(...usageError(message));
       },
     })
     .showHelpAfterError(false);
@@ -94,13 +115,43 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   const storeOption = (): string | undefined => program.opts<{ store?: string }>().store;
 
   // Every command but init and lint needs a store whose settings can be read.
-  async function openStore(): Promise<Store> {
+  async function openStore(): Promise<OpenedStore> {
     const store = openFolder(await locateStore(environment, storeOption()));
     const read = parseDocument('settings', (await store.read('settings', SETTINGS_ID)) ?? '');
     if (!read.ok) {
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
     }
     return store;
+  }
+
+  /** What to do with each file that stops the commands that store a name, an owner or an answer. */
+  async function whatToMend(store: OpenedStore): Promise<Line[]> {
+    const ways = await waysOut({ store, history: environment.git.history(store.folder) });
+    return linesOfWaysOut(ways, shownPath(environment.cwd, store.folder));
+  }
+
+  function answerContext(store: Store): AnswerContext {
+    return { store, clock: environment.clock, ids: environment.ids, nameInGit: () => environment.git.config('user.name') };
+  }
+
+  /** Whether the person says yes. If not, the exit code says how they left. */
+  async function saidYes(terminal: Terminal, prompt: string): Promise<boolean> {
+    const answer = await terminal.ask(prompt);
+    if (answer.is === 'typed' && (answer.text === 'y' || answer.text === 'yes')) return true;
+    exitCode = answer.is === 'stopped' ? STOPPED : PROBLEMS_FOUND;
+    return false;
+  }
+
+  function startIsAccepted(terminal: Terminal, question: StartPeopleQuestion): Promise<boolean> {
+    printStartQuestion(question, out);
+    return saidYes(terminal, startPrompt);
+  }
+
+  /** Gives the file of the record. */
+  async function saveStart(context: AnswerContext, question: StartPeopleQuestion): Promise<string> {
+    const { changeFile } = await startPeople(context, question);
+    out(`Started the list of who can answer, with ${question.name}, through ${changeFile}`);
+    return changeFile;
   }
 
   // To show a claim, git is not needed: without a repository, only its code is not looked at.
@@ -115,11 +166,86 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('init')
-    .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here`)
+    .description(`create a store: contextdoc.yaml in --store, or in ${DEFAULT_STORE_FOLDER}/ here. Then it asks the person at the terminal whether to start the list of who can answer for the claims, with them alone on it`)
     .action(async () => {
       const folder = await placeForStore(environment, storeOption());
-      await initStore(openFolder(folder), { project: basename(environment.cwd) || 'project' });
+      const store = openFolder(folder);
+      await initStore(store, { project: basename(environment.cwd) || 'project' });
       out(`Created a ContextDoc store in ${shownPath(environment.cwd, folder)}`);
+      // A folder with no contextdoc.yaml can have all the rest.
+      const { list, toMend } = await showPeople(answerContext(store));
+      if (toMend.length > 0) {
+        out('Nobody can tell who can answer for the claims until this is mended. ctxdoc lint says what to do:');
+        toMend.forEach(({ file, problem }) => { out(`  ${file}: ${problem}`); });
+        return;
+      }
+      if (list.length > 0) {
+        out('It already has a list of who can answer for the claims:');
+        oneInEachLine(list).forEach(out);
+        return;
+      }
+      const sayNobody = (why: string, problems: readonly string[] = []): void => {
+        out(`Nobody is on the list of who can answer for the claims: ${why}`);
+        problems.forEach((problem) => { out(`  ${problem}`); });
+        out('Until somebody is, no claim can be confirmed. To start the list, a person runs ctxdoc people start in a terminal that no agent opened.');
+      };
+      const at = personAt(environment, 'init');
+      if ('why' in at) {
+        sayNobody(`${at.why}.`);
+        return;
+      }
+      // Stopped while it made the store: whoever stopped it is not there to be asked.
+      if (stopCode !== undefined) return;
+      const context = answerContext(store);
+      let question: StartPeopleQuestion;
+      try {
+        question = await askToStartPeople(context);
+      } catch (error) {
+        if (!(error instanceof CommandError)) throw error;
+        // The store was saved, and it is there.
+        sayNobody(`${error.message.replace('. Nothing was saved', '')}.`, error.problems);
+        if (error instanceof StoreToMendError) out('ctxdoc lint says what to do first.');
+        return;
+      }
+      out('');
+      if (!(await startIsAccepted(at.terminal, question))) {
+        sayNobody('nobody said yes.');
+        // The store is what was asked for, and it is there.
+        if (exitCode !== STOPPED) exitCode = DONE;
+        return;
+      }
+      try {
+        const changeFile = await saveStart(context, question);
+        out(whatToCommit([documentPath('settings', SETTINGS_ID), changeFile].map((file) => shownPath(environment.cwd, join(folder, file)))));
+      } catch (error) {
+        if (!(error instanceof CommandError)) throw error;
+        throw new CommandError(error.message, [...error.problems, 'The store was created. Run ctxdoc people to see who is on the list and, while nobody is, ctxdoc people start']);
+      }
+    });
+
+  const people = program
+    .command('people')
+    .description('show the list of who can answer for the claims, whether its last records say the same, and whether the name in git config user.name is on it. Changes no file')
+    .option('--json', 'print JSON')
+    .action(async (options: { json?: boolean }) => {
+      const shown = await showPeople(answerContext(await openStore()));
+      if (options.json === true) outJson(shown);
+      else linesOfPeople(shown).forEach(out);
+    });
+  people
+    .command('start')
+    .description('start the list of who can answer for the claims, with you alone, while nobody is on it: shows it whole and asks. A person has to answer, in a terminal. Only y or yes starts it; exit 1 with any other answer, which saves nothing. Being on the list is a name in git: whoever has that name in git config user.name can answer')
+    .action(async () => {
+      const terminal = whereAPersonIs(environment, 'people start');
+      const store = await openStore();
+      const context = answerContext(store);
+      const question = await askToStartPeople(context);
+      if (!(await startIsAccepted(terminal, question))) {
+        out('Nothing was saved: the list of who can answer was not started.');
+        return;
+      }
+      const changeFile = await saveStart(context, question);
+      out(whatToCommit([shownPath(environment.cwd, join(store.folder, changeFile))]));
     });
 
   const capability = program.command('capability').description('work with capabilities');
@@ -129,7 +255,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<id>', 'kebab-case id, also the file name: order-pricing')
     .requiredOption('--title <title>', 'its name, as a person would say it')
     .requiredOption('--summary <summary>', 'one paragraph, in product language')
-    .option('--owner <owner>', 'who confirms its product rules: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
+    .option('--owner <owner>', 'whom to ask about it: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
     .option('--path <glob>', 'code it lives in, relative to the repository root (repeatable)', collect, [])
     .action(async (id: string, options: { title: string; summary: string; owner: string[]; path: string[] }) => {
       const added = await addCapability(await openStore(), {
@@ -238,6 +364,33 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     });
 
   program
+    .command('confirm')
+    .description('confirm that a claim is right, when nobody has yet: shows it with its sources, its code and its tests, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes confirms it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the name in git config user.name and the date')
+    .argument('<claim>', 'the claim id, as show prints it')
+    .action(async (claimId: string) => {
+      const terminal = whereAPersonIs(environment, 'confirm');
+      const store = await openStore();
+      // Before git is read, so that a wrong id is never reported as a problem of git.
+      assertClaimId(claimId);
+      const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
+      const question = await askToConfirm(context, claimId);
+      printQuestion(question, {
+        line: out,
+        code: (lines) => { environment.stdout(textOfLines(lines)); },
+        columns: terminal.columns('stdout'),
+      });
+      if (!(await saidYes(terminal, confirmPrompt(claimId)))) {
+        out(`Nothing was saved: ${claimId} is not confirmed.`);
+        return;
+      }
+      const { claim: confirmed, changeRecord, changeFile } = await confirmClaim(context, question);
+      out(`Confirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
+      confirmed.tests?.forEach(({ target, acceptedIn }) => {
+        out(`  Test ${acceptedIn === changeRecord.id ? 'accepted' : 'not accepted'}: ${target}`);
+      });
+    });
+
+  program
     .command('check')
     .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, or when it is not what its change records say, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
@@ -269,6 +422,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(`The claims of ${file} were not checked, because it cannot be read.`);
       });
       if (problems.length > 0) out(`${String(problems.length)} ${problems.length === 1 ? 'problem' : 'problems'} in the store, named above.`);
+      if (problems.length > 0) (await whatToMend(store)).forEach(out);
       if (toReview.length > 0 || problems.length > 0) exitCode = PROBLEMS_FOUND;
     });
 
@@ -306,7 +460,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         if (notLookedAt === undefined || claims === 0) return;
         const line = `${codeNotLookedAt}: ${notLookedAt}`;
         // Beside the JSON, which stays whole for who reads it.
-        if (options.json === true) environment.stderr(`ctxdoc: ${visible(line)}\n`);
+        if (options.json === true) outError(`ctxdoc: ${line}`);
         else out(line);
       };
       if (capabilityId !== undefined) {
@@ -336,7 +490,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out('No capabilities yet.');
       } else {
         summaries.forEach((summary) => {
-          out(`${summary.id}: ${summary.title} (${claimCounts(summary)})`);
+          out(`${summary.id} (${claimCounts(summary)}): ${summary.title}`);
         });
       }
       sayNotLookedAt(summaries.reduce((sum, summary) => sum + totalOf(summary), 0));
@@ -358,11 +512,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 when there is something. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
-      const problems = await lintStore(openFolder(await locateStore(environment, storeOption())));
+      const store = openFolder(await locateStore(environment, storeOption()));
+      const problems = await lintStore(store);
       if (options.json === true) {
         outJson(problems);
       } else {
         problems.forEach(printProblem);
+        if (problems.length > 0) (await whatToMend(store)).forEach(out);
       }
       exitCode = problems.length === 0 ? DONE : PROBLEMS_FOUND;
     });
@@ -376,32 +532,77 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       return error.exitCode === 0 ? DONE : BAD_USAGE;
     }
     if (error instanceof CommandError) {
-      environment.stderr(`ctxdoc: ${visible(error.message)}\n${error.problems.map((problem) => `  ${visible(problem)}\n`).join('')}`);
+      outError(`ctxdoc: ${error.message}`, ...error.problems.map((problem) => `  ${problem}`));
+      if (error instanceof StoreToMendError && opened !== undefined) outError(...(await whatToMend(opened).catch(notWhatToMend)));
       return stopCode ?? BAD_USAGE;
     }
     if (error instanceof InvalidStoreIdError) {
-      environment.stderr(`ctxdoc: ${visible(error.message)}\n`);
+      outError(`ctxdoc: ${error.message}`);
       return BAD_USAGE;
     }
-    environment.stderr(
-      `ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.\n${detailsOf(error)}\n`,
-    );
+    outError('ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.', ...detailsOf(error));
     return BUG;
   }
 }
 
-/** An error of commander, which repeats what was typed. Its suggestion is the only line break that is its own. */
-function usageError(message: string): string {
-  const [suggestion = '\n'] = /\n\(Did you mean [^\n]*\)\n$/.exec(message) ?? [];
-  return `${visible(message.slice(0, -suggestion.length))}${suggestion}`;
+/**
+ * The terminal to ask in, or why nobody can be asked (ADR-0024, "How a person answers"). An agent is told first that a person has to
+ * do it, also when it has no terminal. This stops slips and shortcuts, and not whoever wants to get past it.
+ */
+function whereAPersonIs(environment: CliEnvironment, command: string): Terminal {
+  const at = personAt(environment, command);
+  if ('why' in at) throw new CommandError(`${at.why}. Nothing was saved: ${at.todo}`);
+  return at.terminal;
 }
 
-/** An unexpected error and where it happened. The line breaks of its message are marked, and those of its stack are kept. */
-function detailsOf(error: unknown): string {
-  if (!(error instanceof Error)) return visible(String(error));
+function personAt({ env, terminal }: CliEnvironment, command: string): { terminal: Terminal } | { why: string; todo: string } {
+  if (env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined) {
+    return {
+      why: 'a person has to answer this, and it was started by an agent, or in a terminal that an agent opened',
+      todo: 'a person can run it in a terminal that no agent opened',
+    };
+  }
+  const missing = [
+    ...(terminal?.input === true ? [] : ['its input']),
+    ...(terminal?.columns('stdout') === undefined ? ['its output'] : []),
+  ];
+  if (terminal === undefined || missing.length > 0) {
+    return {
+      why: `${command} asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one`,
+      todo: 'run it in a terminal, with no pipe and no file',
+    };
+  }
+  return { terminal };
+}
+
+/** Said after starting the list. Files are given as the person sees them from where they are. */
+function whatToCommit(files: readonly string[]): string {
+  const [these, they] = files.length === 1 ? ['this file', 'it is'] : ['these files', 'they are'];
+  return `Add ${these} to a commit: ${files.length === 1 ? files.join('') : listWith('and', files)}. Until ${they} there, the list does not count on the other computers.`;
+}
+
+/** What was refused has been said, so when what to do cannot be found out, lint is what says why. */
+function notWhatToMend(error: unknown): Line[] {
+  if (error instanceof CommandError) return ['ctxdoc lint says what to do.'];
+  throw error;
+}
+
+function textOfLines(lines: readonly string[]): string {
+  return lines.map((line) => `${line}\n`).join('');
+}
+
+/** An error of commander, which repeats what was typed. Its suggestion is the only line break that is its own. */
+function usageError(message: string): string[] {
+  const [suggestion = '\n'] = /\n\(Did you mean [^\n]*\)\n$/.exec(message) ?? [];
+  return [message.slice(0, -suggestion.length), suggestion.trim()].filter((line) => line !== '');
+}
+
+/** An unexpected error and where it happened. The line breaks of its message are marked later, and those of its stack are kept. */
+function detailsOf(error: unknown): string[] {
+  if (!(error instanceof Error)) return [String(error)];
   const { name, message, stack = '' } = error;
   const calls = stack.slice(stack.indexOf(message) + message.length).split('\n').slice(1);
-  return [`${name}: ${message}`, ...calls].map(visible).join('\n');
+  return [`${name}: ${message}`, ...calls];
 }
 
 /** For jsonOf: an author in a file of an earlier version may have an e-mail, which is not printed. */
@@ -416,7 +617,10 @@ function claimLines(claim: ShownClaim): string[] {
     `- ${id} [${status}] ${kind}, ${audience}: ${text}`,
     ...linesOfWhy(claim).map((line) => `  - ${line}`),
     ...anchors.map(({ target, mode }) => `  - Code (${modeNames[mode]}): ${target}`),
-    ...tests.map(({ target, strength }) => `  - Test${strength === undefined ? '' : ` (${strength})`}: ${target}`),
+    ...tests.map((test) => {
+      const said = [test.strength ?? [], isAccepted(claim, test) ? 'accepted' : []].flat().join(', ');
+      return `  - Test${said === '' ? '' : ` (${said})`}: ${test.target}`;
+    }),
   ];
 }
 
@@ -442,7 +646,7 @@ function isGetterWithSetter(pieces: readonly AnchorPiece[]): boolean {
 }
 
 /** The code of a repository. A file that cannot be read is reported as such, not as a bug. */
-function openCode(root: string): Anchoring {
+function openCode(root: string): Anchoring & CodeText {
   const anchoring = createAnchoring(root);
   const fromRoot = async <T>(asked: Promise<T>): Promise<T> => {
     try {
@@ -456,17 +660,9 @@ function openCode(root: string): Anchoring {
     resolveSignature: (target, rules) => fromRoot(anchoring.resolveSignature(target, rules)),
     resolveFile: (path, rules) => fromRoot(anchoring.resolveFile(path, rules)),
     resolveTest: (target, rules) => fromRoot(anchoring.resolveTest(target, rules)),
+    textOf: (path, symbol) => fromRoot(anchoring.textOf(path, symbol)),
+    textOfTest: (path, title) => fromRoot(anchoring.textOfTest(path, title)),
   };
-}
-
-/**
- * A path of the system as it is said from the root of the repository, and nothing of one that is not in it: what is
- * said of a claim is also written in the views, which others read.
- */
-function placeIn(root: string, path: string): string {
-  if (!isInside(root, path)) return 'a path outside the repository';
-  const place = shownPath(root, path);
-  return place === '.' ? 'the root of the repository' : `'${place}'`;
 }
 
 function collect(value: string, previous: string[]): string[] {

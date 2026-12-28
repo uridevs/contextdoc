@@ -21,6 +21,5 @@ delta:
       - target: fixtures/sample-app/test/placement.test.ts#reserves stock before charging
         fingerprint: ts1:1ac1965f89cf238c3fa831cbb7fe95c762c943d9afe2972cbae77f0c9b3f59bc
         strength: asserts-with-fakes
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

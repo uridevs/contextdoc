@@ -266,12 +266,16 @@ describe('a store that the system does not let write', () => {
     expect(await store.exclusively(() => Promise.resolve('done'))).toBe('done');
   });
 
-  it('is said with the words of the system when the wait is over on Windows', async () => {
+  it('is said when the wait is over on Windows', async () => {
     const store = createDirectoryStore(root, { platform: 'win32', waitLimit: 30, makeFolder: () => Promise.reject(failing('EPERM')) });
-    await expect(store.exclusively(nothing)).rejects.toMatchObject({ code: 'EPERM', syscall: 'mkdir' });
+    await expect(store.exclusively(nothing)).rejects.toMatchObject({ message: 'the store cannot be written: there is no permission to write in the folder of the store' });
   });
 
-  it.each(['EPERM', 'EACCES', 'EROFS'])('is said at once on the others: %s', async (code) => {
+  it.each([
+    ['EPERM', { message: 'the store cannot be written: there is no permission to write in the folder of the store' }],
+    ['EACCES', { message: 'the store cannot be written: there is no permission to write in the folder of the store' }],
+    ['EROFS', { code: 'EROFS' }],
+  ])('is said at once on the others: %s', async (code, said) => {
     let attempts = 0;
     const store = createDirectoryStore(root, {
       platform: 'linux',
@@ -280,7 +284,7 @@ describe('a store that the system does not let write', () => {
         return Promise.reject(failing(code));
       },
     });
-    await expect(store.exclusively(nothing)).rejects.toMatchObject({ code });
+    await expect(store.exclusively(nothing)).rejects.toMatchObject(said);
     expect(attempts).toBe(1);
   });
 });

@@ -24,6 +24,5 @@ delta:
       - target: fixtures/sample-app/test/notification.test.ts#sends the confirmation email
         fingerprint: ts1:f417704da9fa407a560276dea75cb63e3483bf05732c6de01a0652cc47ad487f
         strength: runs-only
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

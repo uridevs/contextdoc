@@ -15,7 +15,7 @@ export interface ClaimToReview extends Why {
   text: string;
   /** The one that is shown: a test that changed, or that cannot be read, does not change it. */
   status: ShownStatus;
-  /** Who confirmed last a claim that is not checked, as a person reads it, when that is stored. */
+  /** Who confirmed it, or who did it last, as a person reads it, when somebody has. */
   lastConfirmed?: string;
 }
 

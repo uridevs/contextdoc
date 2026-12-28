@@ -20,9 +20,18 @@ function packageProjects(folder: string): { test: { name: string; include: strin
 // git of a test would write in the repository of whoever runs the tests, and not in its own folder.
 // Taken out here, before any test starts, no test gets them. One that needs one sets it itself.
 // The configuration of each package comes from this file, so it is so from inside a package too.
+// So are the variables of the tool.
 for (const name of Object.keys(process.env)) {
-  if (name.toUpperCase().startsWith('GIT_')) Reflect.deleteProperty(process.env, name);
+  if (/^(GIT|CONTEXTDOC)_/i.test(name)) Reflect.deleteProperty(process.env, name);
 }
+// Nor do they get the settings of git of this computer: a test that needs a name in git, and does not say so, fails here as in the CI.
+process.env['GIT_CONFIG_GLOBAL'] = join(import.meta.dirname, 'no-such-config');
+process.env['GIT_CONFIG_NOSYSTEM'] = '1';
+// After a commit git goes on in the background, with a lock in .git that goes away when it ends: a test that compares a folder with how
+// it was would see it. By the environment, so that it reaches the git of every test and the one that the program runs.
+process.env['GIT_CONFIG_COUNT'] = '1';
+process.env['GIT_CONFIG_KEY_0'] = 'maintenance.auto';
+process.env['GIT_CONFIG_VALUE_0'] = 'false';
 
 const ssr = {
   resolve: {

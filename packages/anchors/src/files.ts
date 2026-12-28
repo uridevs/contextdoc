@@ -8,11 +8,13 @@ import { isAbsolute, join, relative, sep } from 'node:path';
  * read there. Windows and macOS open src/Pricing.ts when the file is src/pricing.ts and Linux does
  * not, so every name on the way is compared with what the folder lists: a target is good on every
  * system or on none.
+ * The text has one kind of line break, and so has not the one that is as it was written, where a lone carriage return
+ * is left. A position is the same in both.
  */
 export async function readSource(
   repository: string,
   path: string,
-): Promise<{ text: string } | { notUtf8: number } | 'missing' | 'nowhere' | 'outside'> {
+): Promise<{ text: string; written: string } | { notUtf8: number } | 'missing' | 'nowhere' | 'outside'> {
   const root = await realpath(repository);
   let folder = root;
   for (const name of path.split('/')) {
@@ -27,7 +29,8 @@ export async function readSource(
   // Every wrong byte would be read as the same mark, and a change from one to another would be lost.
   if (!isUtf8(bytes)) return { notUtf8: firstLineNotUtf8(bytes) };
   // Line ends depend on how git checked the file out, and they would count inside a template.
-  return { text: bytes.toString('utf8').replace(/\r\n?/g, '\n') };
+  const written = bytes.toString('utf8').replace(/\r\n/g, '\n');
+  return { text: written.replace(/\r/g, '\n'), written };
 }
 
 /** Latin-1 has one character for each byte, and no line end is part of a longer character in UTF-8. */

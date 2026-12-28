@@ -1,13 +1,14 @@
 import { claimId, repositoryTarget, type Actor, type Anchor, type AnchorMode, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { whyNotOneLine } from '../model/texts.js';
-import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution } from '../ports/anchoring.js';
+import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
 import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
+import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 export interface LinkContext extends ClaimContext {
   anchoring: Anchoring;
@@ -123,8 +124,22 @@ async function tie(
   // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
   const changeName = `${recordedAt.slice(0, 10)}-${changeId}`;
   await context.store.write('change', changeName, changeText);
-  await context.store.write('capability', capability.id, capabilityText);
-  return { capability: capability.id, changeRecord, changeFile: documentPath('change', changeName) };
+  const changeFile = documentPath('change', changeName);
+  await afterItsRecord(context.store.write('capability', capability.id, capabilityText), { claim: claim.id, what: 'link', changeFile });
+  return { capability: capability.id, changeRecord, changeFile };
+}
+
+/** The write of a claim whose record is already saved. When it fails, that is said too, with what to do. */
+export async function afterItsRecord(write: Promise<void>, { claim, what, changeFile }: { claim: string; what: 'link' | 'answer'; changeFile: string }): Promise<void> {
+  try {
+    await write;
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    throw new CommandError(`${error.message}. Claim ${claim} did not change, and only the record of the ${what} was saved, in ${changeFile}`, [
+      ...error.problems,
+      `then run this again: the ${what} is saved with a new record, and the one of now does no harm`,
+    ]);
+  }
 }
 
 function assertCanLink(claim: Claim, problems: readonly string[]): void {
@@ -155,10 +170,11 @@ async function findClaimToLink(
   if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
     throw new CommandError(`${id} is a ${kind}: only a rule or an edge case can be tied to tests`);
   }
+  assertNamesCanBeStored(await readRecorded(context.store));
   return found;
 }
 
-async function findClaim({ store }: LinkContext, id: string): Promise<{ capability: Capability; claim: Claim }> {
+export async function findClaim({ store }: Pick<ClaimContext, 'store'>, id: string): Promise<{ capability: Capability; claim: Claim }> {
   const found: { capability: Capability; claim: Claim }[] = [];
   for (const listed of await store.list('capability')) {
     const capability = await readListedCapability(store, listed);
@@ -257,17 +273,18 @@ async function testRefsFor(anchoring: Anchoring, claim: Claim, tests: readonly T
     if (!resolved.ok) {
       found.problems.push(resolved.problem);
     } else if (resolved.stoppedBy !== undefined && strength !== 'none') {
-      const { word, line } = resolved.stoppedBy;
-      const why = word === undefined ? 'it has no code to run' : `of the "${word}"`;
-      found.problems.push(
-        `${target}: does not run, because ${why} in line ${String(line)}, so it proves nothing: it can only be tied with strength none`,
-      );
+      found.problems.push(`${target}: ${whyItDoesNotRun(resolved.stoppedBy)}, so it proves nothing: it can only be tied with strength none`);
     } else {
-      found.made.push({ target, fingerprint: resolved.fingerprint, strength, strengthSource: 'person' });
+      found.made.push({ target, fingerprint: resolved.fingerprint, strength });
       found.links.push({ target, pieces: resolved.pieces });
     }
   }
   return found;
+}
+
+/** To be read after a test that is written not to run. */
+export function whyItDoesNotRun({ word, line }: NonNullable<Extract<TestResolution, { ok: true }>['stoppedBy']>): string {
+  return `does not run, because ${word === undefined ? 'it has no code to run' : `of the "${word}"`} in line ${String(line)}`;
 }
 
 /** Only for a target that is going to be stored: one that already is, or the file asked for in show, is read as it is. */

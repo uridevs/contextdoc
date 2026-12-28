@@ -361,7 +361,7 @@ describe('lintStore', () => {
       {
         file: 'capabilities/billing.yaml',
         problem:
-          'claim clm-00000002 refers to change chg-00000009, which has no change record: put back changes/2026-12-17-chg-00000009.yaml, for example from git',
+          'claim clm-00000002 refers to change chg-00000009, which has no change record: put back changes/2026-12-17-chg-00000009.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
       },
       {
         file: 'capabilities/order-pricing.yaml',
@@ -376,10 +376,11 @@ describe('lintStore', () => {
     const text = (await store.read('change', file)) ?? '';
     await store.write('change', file, `${text}extra: 1\n`);
 
-    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`]);
+    expect((await lintStore(store)).map(({ problem }) => problem).join('\n')).not.toContain('has no change record');
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`, 'capabilities/order-pricing.yaml']);
 
     await store.write('change', file, 'id: [\n');
-    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`]);
+    expect((await lintStore(store)).map((found) => found.file)).toEqual([`changes/${file}.yaml`, `changes/${file}.yaml`, 'capabilities/order-pricing.yaml']);
   });
 
   it('reads no claims from a capability written by a newer ContextDoc', async () => {
@@ -464,7 +465,7 @@ describe('lintStore', () => {
       {
         file: 'capabilities/order-pricing.yaml',
         problem:
-          'claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git',
+          'claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
       },
     ]);
   });

@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { lstat, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { CommandError, encodeId } from '@contextdoc/core';
+import { CommandError, encodeId, type FileHistory, type VersionInGit } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
-import { nonEmpty } from './locate-store.js';
+import { nonEmpty, shownPath } from './locate-store.js';
+import { ownTerminal } from './terminal.js';
 
 const run = promisify(execFile);
 
@@ -18,6 +21,7 @@ export function systemEnvironment(cwd = process.cwd(), env: CliEnvironment['env'
     // ADR-0016: 40 random bits per id.
     ids: { next: (prefix) => encodeId(prefix, randomBytes(5)) },
     git: gitIn(cwd, env),
+    terminal: ownTerminal,
     onStop,
   };
 }
@@ -86,6 +90,12 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
   // LC_ALL: the reasons below are read from git's own messages, so they must be in English.
   const answer = async (args: string[]): Promise<string> => (await run('git', args, { cwd, env: { ...env, LC_ALL: 'C' } })).stdout;
   const git = async (args: string[]): Promise<string> => (await answer(args)).trim();
+  const problem = async (what: string, error: unknown, needed?: string): Promise<CommandError> => {
+    // Git says the same of a folder with no repository and of one that it cannot read. The one that the environment says is not looked for.
+    const dotGit = isNoRepository(error) && nonEmpty(env['GIT_DIR']) === undefined ? await dotGitAbove(cwd) : undefined;
+    if (dotGit === undefined) return gitProblem(what, error, cwd, needed);
+    return new CommandError(`cannot read ${what}: ${shownPath(await realOf(cwd), dotGit)} is there, and git cannot read it as a repository. Correct that first`);
+  };
 
   return {
     async config(key) {
@@ -96,7 +106,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       } catch (error) {
         // git config exits 1 when the key is not set.
         if (exitOf(error).code === 1) return undefined;
-        throw gitProblem(`git config ${key}`, error);
+        throw await problem(`git config ${key}`, error);
       }
     },
     async head() {
@@ -105,7 +115,7 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
         // Without --quiet: a git that fails in silence must not pass for a repository with no commits.
         commit = await git(['rev-parse', '--verify', 'HEAD']);
       } catch (error) {
-        throw gitProblem('the current commit', error, ' that has at least one commit');
+        throw await problem('the current commit', error, ' that has at least one commit');
       }
       if (!/^[0-9a-f]{40,64}$/.test(commit)) {
         throw new CommandError(`cannot read the current commit: git did not answer with a commit. ${CHECK_GIT}`);
@@ -116,20 +126,168 @@ function gitIn(cwd: string, env: CliEnvironment['env']): GitReader {
       try {
         return await git(['rev-parse', '--show-toplevel']);
       } catch (error) {
-        throw gitProblem('the root of the repository', error);
+        throw await problem('the root of the repository', error);
       }
+    },
+    history(store) {
+      // The files of a store are in few folders, and what is asked of the repository is the same for all of them.
+      const repositories = new Map<string, Promise<HistoryIn | undefined>>();
+      return {
+        async of(file) {
+          const path = join(store, file);
+          const folder = dirname(path);
+          try {
+            const its = repositories.get(folder) ?? repositoryOf(folder, cwd, env);
+            repositories.set(folder, its);
+            return await (await its)?.(basename(path));
+          } catch (error) {
+            if (error instanceof CommandError) throw error;
+            // Of an object that is missing, git status says nothing.
+            throw gitProblem('the history of the store', error, cwd, '', 'git fsck');
+          }
+        },
+      };
     },
   };
 }
 
+/** What the repository that holds a folder has of a file of it, given by its name. */
+type HistoryIn = (name: string) => Promise<FileHistory>;
+
+/** What git gives with -z. */
+const partsOf = (output: Buffer): string[] => output.toString('utf8').split('\0').filter((part) => part !== '');
+
+/** Undefined when there is none. Rejects when there is one that git cannot use: that is not the same. */
+async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['env']): Promise<HistoryIn | undefined> {
+  const its = await repositoryEnv(folder, cwd, env);
+  if (its === undefined) return undefined;
+  const options = { cwd: folder, env: { ...its.env, LC_ALL: 'C' }, encoding: 'buffer', maxBuffer: 2 ** 28 } as const;
+  // None of the commands that are run writes the index, not even to bring it up to date, as git status does.
+  const git = async (args: string[], input: string | Buffer = ''): Promise<Buffer> => {
+    // A setting of the person can have every path read as it is written.
+    const running = run('git', ['--no-literal-pathspecs', ...args], options);
+    // When git ends before it reads all, how it ended says why.
+    running.child.stdin?.on('error', () => undefined).end(input);
+    return (await running).stdout;
+  };
+  const lines = async (args: string[]): Promise<string[]> => (await git(args)).toString('utf8').split('\n').filter((line) => line !== '');
+
+  let isPart: string | undefined;
+  try {
+    [isPart] = await lines(['rev-parse', '--is-shallow-repository']);
+  } catch (error) {
+    const { stderr } = exitOf(error);
+    // Not the message of a repository that is broken, which says where it was looked for.
+    if (!stderr.includes('not a git repository (or any')) throw error;
+    if (its.dotGit === undefined) return undefined;
+    throw new CommandError(`cannot read the history of the store: git does not use ${shownPath(await realOf(cwd), its.dotGit)}, and says "${firstLineOf(stderr, cwd)}". Correct that first`);
+  }
+  const noRemote = isPart === 'true' && (await lines(['remote'])).length === 0;
+
+  const merging = await git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).then(() => true, (error: unknown) => {
+    if (exitOf(error).code === 1) return false;
+    throw error;
+  });
+
+  /** What each commit left in the folder, and in any file that can hold a record, also in the commits that nothing but the reflog, or a merge that is not finished, has. */
+  async function findInCommits(): Promise<VersionInGit[]> {
+    const where = ['.', ':(top,glob)**/*chg-*'];
+    // The full history also has what a merge left out, and the changes that a merge itself made.
+    const commits = await git(['rev-list', '--all', '--reflog', ...(merging ? ['MERGE_HEAD'] : []), '--full-history', '--', ...where]);
+    // For each commit, its id, and then ":<mode> <mode> <blob> <blob> <what>" and the path of each file, once for each parent.
+    const raw = commits.length === 0 ? [] : partsOf(await git(['diff-tree', '--stdin', '-r', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '-z', '--', ...where], commits));
+    return raw.flatMap((part, at) => {
+      const id = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(part)?.[1];
+      return id === undefined ? [] : [{ id, path: raw[at + 1] ?? '' }];
+    });
+  }
+
+  let inCommits: Promise<VersionInGit[]> | undefined;
+  return async (name) => {
+    // "<mode> <blob> <stage>", then a tab and the name, which is never read as a pattern. While a merge is not finished none has stage 0.
+    const added = /^\d+ ([0-9a-f]+) 0\t/.exec((await git(['ls-files', '--stage', '-z', '--', `:(literal)${name}`])).toString())?.[1];
+    // The id that git add would give to what the folder has now. Nothing is written.
+    const isNow = added !== undefined && (await lines(['hash-object', '--', name]))[0] === added;
+    return { whole: isPart !== 'true', ...(noRemote && { noRemote }), ...(merging && { merging }), inCommits: await (inCommits ??= findInCommits()), ...(added !== undefined && !isNow && { added }) };
+  };
+}
+
+// What says which repository git works in. With git rev-parse --local-env-vars it gives these and those of its settings.
+const saysWhichRepository = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_IMPLICIT_WORK_TREE', 'GIT_PREFIX', 'GIT_GRAFT_FILE', 'GIT_SHALLOW_FILE', 'GIT_NAMESPACE'];
+
+/**
+ * With what git is run in a folder, so that it works in the repository that holds it: the environment can say another one, as in a hook
+ * of the repository above a submodule. Undefined when no repository holds it.
+ */
+async function repositoryEnv(folder: string, cwd: string, env: CliEnvironment['env']): Promise<{ env: CliEnvironment['env']; dotGit?: string } | undefined> {
+  const dotGit = await dotGitAbove(folder);
+  const isSaid = saysWhichRepository.some((name) => nonEmpty(env[name]) !== undefined);
+  const withWhatIsSaid = { ...env, ...repositoryFrom(cwd, env) };
+  if (dotGit === undefined) {
+    if (nonEmpty(env['GIT_DIR']) === undefined) return { env };
+    const from = relative(await realOf(resolve(cwd, env['GIT_WORK_TREE'] ?? '.')), await realOf(folder));
+    return from === '..' || from.startsWith(`..${sep}`) || isAbsolute(from) ? undefined : { env: withWhatIsSaid };
+  }
+  const without = Object.fromEntries(Object.entries(env).filter(([name]) => !saysWhichRepository.includes(name)));
+  const ask = async (at: string, its: CliEnvironment['env'], ...args: string[]): Promise<string> =>
+    realOf(resolve(at, (await run('git', ['rev-parse', ...args], { cwd: at, env: { ...its, LC_ALL: 'C' } })).stdout.replace(/\r?\n$/, '')));
+  // It fails when git cannot use that one. Without it, git would go on to the one above.
+  const itsOwn = await ask(folder, without, '--resolve-git-dir', dotGit);
+  if (!isSaid) return { env, dotGit };
+  const said = await ask(cwd, env, '--absolute-git-dir').catch(() => undefined);
+  return { env: said === itsOwn ? withWhatIsSaid : without, dotGit };
+}
+
+/** The .git of the folder or of the nearest one above it that has any, whatever is in it. */
+async function dotGitAbove(folder: string): Promise<string | undefined> {
+  for (let at = await realOf(folder); ; at = dirname(at)) {
+    const path = join(at, '.git');
+    const isThere = await lstat(path).then(() => true, (error: unknown) => !['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code)));
+    if (isThere) return path;
+    if (dirname(at) === at) return undefined;
+  }
+}
+
+function realOf(path: string): Promise<string> {
+  return realpath(path).catch(() => path);
+}
+
+/**
+ * What git gives to a hook says which repository it is, from the folder where the command runs. The files are asked for
+ * from their own folder, so it is said whole.
+ */
+function repositoryFrom(cwd: string, env: CliEnvironment['env']): Record<string, string> {
+  const folder = env['GIT_DIR'];
+  if (folder === undefined || folder === '') return {};
+  const index = env['GIT_INDEX_FILE'];
+  return {
+    GIT_DIR: resolve(cwd, folder),
+    GIT_WORK_TREE: resolve(cwd, env['GIT_WORK_TREE'] ?? '.'),
+    ...(index !== undefined && { GIT_INDEX_FILE: resolve(cwd, index) }),
+  };
+}
+
+/** What git says, with each path of the computer as the person sees it from where they are. */
+function firstLineOf(stderr: string, cwd: string): string {
+  const line = stderr.trim().split(/\r?\n/)[0] ?? '';
+  // Between quotes, a path can have spaces. With none, what comes after the first one stays as it is.
+  return line
+    .replace(/(['"])((?:\/|[A-Za-z]:[\\/]).*?)\1/g, (_, quote: string, path: string) => quote + shownPath(cwd, path) + quote)
+    .replace(/(^|[\s(=])((?:\/|[A-Za-z]:[\\/])[^\s'":,;)]*)/g, (_, before: string, path: string) => before + shownPath(cwd, path));
+}
+
+function isNoRepository(error: unknown): boolean {
+  return exitOf(error).stderr.includes('not a git repository');
+}
+
 // Why git could not answer. Whatever the error is, it comes from running git, so it is never a bug.
-// needed is what the repository must also have, for a person who is outside one.
-function gitProblem(what: string, error: unknown, needed = ''): CommandError {
+// needed is what the repository must also have, for a person who is outside one, and shownBy the command of git that shows what is wrong.
+function gitProblem(what: string, error: unknown, cwd: string, needed = '', shownBy = 'git status'): CommandError {
   const { code, signal, stderr } = exitOf(error);
   if (code === 'ENOENT') {
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
   }
-  if (stderr.includes('not a git repository')) {
+  if (isNoRepository(error)) {
     return new CommandError(`cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one${needed}`);
   }
   if (stderr.includes('Needed a single revision')) {
@@ -137,10 +295,10 @@ function gitProblem(what: string, error: unknown, needed = ''): CommandError {
       `cannot read ${what}: the git repository has no commits yet. Make the first commit, then run this again`,
     );
   }
-  const [firstLine = ''] = stderr.trim().split(/\r?\n/);
+  const firstLine = firstLineOf(stderr, cwd);
   if (firstLine !== '') {
     return new CommandError(
-      `cannot read ${what}: git says "${firstLine}". Run git status here to see all of it, and correct that first`,
+      `cannot read ${what}: git says "${firstLine}". Run ${shownBy} here to see all of it, and correct that first`,
     );
   }
   if (typeof code === 'number') {
@@ -156,5 +314,5 @@ function gitProblem(what: string, error: unknown, needed = ''): CommandError {
 /** How a command ended: its exit code or the signal that stopped it, or the system's code when it could not be started. */
 function exitOf(error: unknown): { code: unknown; signal: unknown; stderr: string } {
   const { code, signal, stderr } = error as { code?: unknown; signal?: unknown; stderr?: unknown };
-  return { code, signal, stderr: typeof stderr === 'string' ? stderr : '' };
+  return { code, signal, stderr: typeof stderr === 'string' ? stderr : Buffer.isBuffer(stderr) ? stderr.toString('utf8') : '' };
 }

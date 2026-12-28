@@ -1,7 +1,7 @@
-import type { Clock, IdSource } from '@contextdoc/core';
+import type { Clock, History, IdSource } from '@contextdoc/core';
 
 /**
- * What a git repository can tell the command line: the author, the current commit and its root folder.
+ * What a git repository can tell the command line: the author, the current commit, its root folder and what it has of a store.
  * When git cannot be read, all reject with a CommandError that says why.
  */
 export interface GitReader {
@@ -10,6 +10,24 @@ export interface GitReader {
   head(): Promise<string>;
   /** The folder that the paths of the store are relative to. */
   root(): Promise<string>;
+  /** What git has of the files of a store, given by its folder, in the repository that the folder is in. */
+  history(store: string): History;
+}
+
+/** What a person did when they were asked: typed a line, left without one, or stopped the command with Ctrl-C. */
+export type Answer = { is: 'typed'; text: string } | { is: 'ended' } | { is: 'stopped' };
+
+/** The terminal that the command was opened in, or as much of it as there is. */
+export interface Terminal {
+  /** Whether what is typed comes from a terminal, and not from a file or a pipe. */
+  readonly input: boolean;
+  /** How wide it is: 0 when it does not say, and undefined when that output is a file or a pipe. */
+  columns(output: 'stdout' | 'stderr'): number | undefined;
+  /**
+   * Asks at the end of what is printed, and gives the answer. What was typed before it was asked does not count, as far as the
+   * terminal can tell (ADR-0024, "How a person answers", 3).
+   */
+  ask(question: string): Promise<Answer>;
 }
 
 /**
@@ -24,6 +42,8 @@ export interface CliEnvironment {
   clock: Clock;
   ids: IdSource;
   git: GitReader;
+  /** Without one, everything is printed as for a pipe. */
+  terminal?: Terminal;
   /**
    * Asks to be told, in place of ending the process, when the person stops the command, and gives what
    * takes that back. It is told the exit code of a command stopped that way, such as 130 for Ctrl-C.

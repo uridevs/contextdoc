@@ -298,6 +298,76 @@ describe('directory store', () => {
     });
   });
 
+  it.each(folders)('says what to do with a file in the place of a folder, and no path of the computer: %s', async (kind, folder) => {
+    await writeFile(join(root, folder), 'x\n');
+    const refusal = {
+      message: `the store cannot be read: ${folder} is not a folder`,
+      problems: [`${folder}: take it out of there, and put the folder back in its place, for example from git`],
+    };
+    for (const read of ['list', 'files'] as const) {
+      const refused = expect(createDirectoryStore(root)[read](kind)).rejects;
+      await refused.toBeInstanceOf(CommandError);
+      await refused.toMatchObject(refusal);
+    }
+  });
+
+  it.each(['capabilities', 'changes', 'views'])('starts no change with a file in the place of a folder: %s', async (folder) => {
+    await writeFile(join(root, folder), 'x\n');
+    let started = false;
+    const refused = expect(createDirectoryStore(root).exclusively(() => Promise.resolve((started = true)))).rejects;
+    await refused.toBeInstanceOf(CommandError);
+    await refused.toMatchObject({
+      message: `the store cannot be read: ${folder} is not a folder`,
+      problems: [`${folder}: take it out of there, and put the folder back in its place, for example from git`],
+    });
+    expect(started).toBe(false);
+    expect(await readdir(root)).toEqual([folder]);
+  });
+
+  // Windows has no such permission, and root needs none.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each(folders)('says that there is no permission to read a folder, and no path of the computer: %s', async (kind, folder) => {
+    await mkdir(join(root, 'elsewhere'));
+    const refusal = { message: `the store cannot be read: there is no permission to read ${folder}/`, problems: [`${folder}: give that permission back`] };
+    for (const [make, closed] of [
+      [() => mkdir(join(root, folder)), folder],
+      [() => symlink(join(root, 'elsewhere'), join(root, folder), 'junction'), 'elsewhere'],
+    ] as const) {
+      await rm(join(root, folder), { recursive: true, force: true });
+      await make();
+      await chmod(join(root, closed), 0o300);
+      try {
+        for (const read of ['list', 'files'] as const) await expect(createDirectoryStore(root)[read](kind)).rejects.toMatchObject(refusal);
+      } finally {
+        await chmod(join(root, closed), 0o700);
+      }
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['capability', 'order-pricing', 'capabilities', 'in capabilities/', 'capabilities'],
+    ['change', '2026-12-17-chg-00000001', 'changes', 'in changes/', 'changes'],
+    ['view', 'order-pricing.product', 'views', 'in views/', 'views'],
+    ['settings', 'contextdoc', '', 'in the folder of the store', 'the folder that contextdoc.yaml goes in'],
+  ] as const)('says that there is no permission to write in a folder, and no path of the computer: %s', async (kind, id, folder, where, what) => {
+    await mkdir(join(root, folder), { recursive: true });
+    await chmod(join(root, folder), 0o500);
+    try {
+      const refused = expect(createDirectoryStore(root).write(kind, id, 'x\n')).rejects;
+      await refused.toBeInstanceOf(CommandError);
+      await refused.toMatchObject({ message: `the store cannot be written: there is no permission to write ${where}`, problems: [`${what}: give that permission back`] });
+    } finally {
+      await chmod(join(root, folder), 0o700);
+    }
+  });
+
+  it('says that another program may have the file open when Windows does not let write', async () => {
+    const store = createDirectoryStore(root, { platform: 'win32', rename: () => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM', syscall: 'rename' })) });
+    await expect(store.write('view', 'order-pricing.product', 'x\n')).rejects.toMatchObject({
+      message: 'the store cannot be written: there is no permission to write in views/',
+      problems: ['views: give that permission back, or close the program that has one of its files open'],
+    });
+  });
+
   it('lists a folder that is a link to another folder', async () => {
     await mkdir(join(root, 'elsewhere'));
     await writeFile(join(root, 'elsewhere', 'order-pricing.yaml'), 'x\n');
@@ -352,7 +422,7 @@ describe('directory store', () => {
     await chmod(join(root, 'changes', `${record}.yaml`), 0o000);
 
     expect(await store.files('change')).toEqual([
-      { name: `${record}.yaml`, ok: false, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
+      { name: `${record}.yaml`, ok: false, notOpened: true, problem: 'cannot be opened: there is no permission to read it. Give that permission back' },
     ]);
     await expect(store.read('change', record)).rejects.toMatchObject({
       message: `changes/${record}.yaml cannot be read`,

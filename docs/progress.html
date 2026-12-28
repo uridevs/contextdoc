@@ -87,10 +87,10 @@
 <!-- Everything this page shows comes from the JSON below, once per language. To update the page, edit only this block, in both languages. -->
 <script type="application/json" id="progress-data">
 {
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, and read them back as documents.",
+    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, confirm the ones that are right, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -146,7 +146,15 @@
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
+          "text": "`ctxdoc confirm` shows a claim that nobody has confirmed, with who wrote it, its sources, its code and its tests, and asks a person in the terminal if it is right. It asks only when that person's name in git is on the project's list of who can answer. A yes confirms the claim, with that name and the date, and accepts its tests, but for those that the question says it does not accept. Any other answer saves nothing. If the claim, its code, a test, the list or that name changes while the question is open, a yes saves nothing either.",
+          "try": "cp -R fixtures/sample-store try-confirm && node packages/cli/dist/bin.js people start --store try-confirm && node packages/cli/dist/bin.js confirm clm-00000002 --store try-confirm"
+        },
+        {
+          "text": "Each project has one list of who can answer for its claims. `ctxdoc init` and `ctxdoc people start` start it, after a person says yes in the terminal, and `ctxdoc people` shows it. The list avoids slips and shortcuts, and does not prove who answered: whoever has in git a name that is on it can answer.",
+          "try": "node packages/cli/dist/bin.js people --help"
+        },
+        {
+          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do and, for a change record that git has, the commands that show its versions and put back the one that a person chooses. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
@@ -169,7 +177,8 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
-        "`ctxdoc` says which claims are in doubt or not checked, and why, but there is no command yet to confirm, correct or retire one."
+        "`ctxdoc` says which claims are in doubt or not checked, and why, but there is no command yet to reaffirm, correct or retire one.",
+        "The list of who can answer starts with one person, and there is no command yet to change it after that."
       ]
     },
     "explain": {
@@ -380,6 +389,14 @@
           {
             "text": "See that a claim is not checked, because its code could not be read",
             "status": "done"
+          },
+          {
+            "text": "Confirm a claim that nobody has confirmed, after seeing its code and its tests",
+            "status": "done"
+          },
+          {
+            "text": "A list of who can answer in each project, and only with a name on it is a claim confirmed",
+            "status": "done"
           }
         ]
       },
@@ -470,7 +487,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces o que ya no están, preguntar cuáles dependen de un fichero y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces o que ya no están, preguntar cuáles dependen de un fichero, confirmar las que son correctas y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -522,11 +539,19 @@
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "Una afirmación cuyo código no se puede leer o comparar se muestra sin comprobar, con qué código y por qué, y nunca como confirmada. Las afirmaciones cuyo código sí se ha podido leer se muestran como siempre. Sin repositorio de git, `ctxdoc show` y `ctxdoc render` siguen adelante, y toda afirmación ligada a código queda sin comprobar. No se guarda nada: con el código arreglado, la afirmación se muestra como estaba, o en duda si el código es otro.",
+          "text": "Una afirmación cuyo código no se puede leer o comparar se muestra sin comprobar, con qué código y por qué, y nunca como confirmada. Las afirmaciones cuyo código sí se ha podido leer se muestran como siempre. Sin repositorio de git, `ctxdoc show` y `ctxdoc render` siguen adelante, y toda afirmación atada a código queda sin comprobar. No se guarda nada: con el código arreglado, la afirmación se muestra como estaba, o en duda si el código es otro.",
           "try": "docs/adr/0025-a-doubt-is-worked-out.md"
         },
         {
-          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
+          "text": "`ctxdoc confirm` enseña una afirmación que nadie ha confirmado, con quién la escribió, sus fuentes, su código y sus tests, y pregunta en la terminal a una persona si es correcta. Solo pregunta cuando el nombre que esa persona tiene en git está en la lista del proyecto de quién puede responder. Un sí confirma la afirmación, con ese nombre y la fecha, y acepta sus tests, salvo los que la pregunta dice que no acepta. Con cualquier otra respuesta no se guarda nada. Si la afirmación, su código, un test, la lista o ese nombre cambian mientras la pregunta está abierta, un sí tampoco guarda nada.",
+          "try": "cp -R fixtures/sample-store try-confirm && node packages/cli/dist/bin.js people start --store try-confirm && node packages/cli/dist/bin.js confirm clm-00000002 --store try-confirm"
+        },
+        {
+          "text": "Cada proyecto tiene una lista de quién puede responder por sus afirmaciones. La empiezan `ctxdoc init` y `ctxdoc people start`, después de que una persona diga que sí en la terminal, y `ctxdoc people` la enseña. La lista evita despistes y atajos, y no demuestra quién respondió: puede responder cualquiera que tenga en git un nombre que esté en ella.",
+          "try": "node packages/cli/dist/bin.js people --help"
+        },
+        {
+          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer y, en un registro de cambio que git tiene, los comandos que enseñan sus versiones y vuelven a poner la que elija una persona. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
@@ -549,7 +574,8 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
-        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, pero todavía no hay un comando para confirmar, corregir o retirar una."
+        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, pero todavía no hay un comando para reafirmar, corregir o retirar una.",
+        "La lista de quién puede responder empieza con una persona, y todavía no hay un comando para cambiarla después."
       ]
     },
     "explain": {
@@ -659,7 +685,7 @@
           "Una vista de producto y una vista técnica de cada capacidad, generadas a partir de sus afirmaciones.",
           "Un almacén de ejemplo para la aplicación de ejemplo, comprobado byte a byte en cada pull request."
         ],
-        "why": "Todo lo que viene después (ligar las afirmaciones al código, comprobarlas, confirmarlas) trabaja sobre estos ficheros. Tenían que leerse bien en un diff y ser estables hasta el último byte, para que git pueda fusionarlos y un cambio en un fichero signifique siempre un cambio en lo que sabe el equipo.",
+        "why": "Todo lo que viene después (atar las afirmaciones al código, comprobarlas, confirmarlas) trabaja sobre estos ficheros. Tenían que leerse bien en un diff y ser estables hasta el último byte, para que git pueda fusionarlos y un cambio en un fichero signifique siempre un cambio en lo que sabe el equipo.",
         "see": [
           "Pull requests n.º 2 a 5, fusionadas en `main`",
           "`pnpm test` ejecuta 297 tests",
@@ -703,7 +729,7 @@
             "status": "done"
           },
           {
-            "text": "El almacén de ejemplo cubre toda la aplicación de ejemplo, con sus reglas ligadas al código y a los tests",
+            "text": "El almacén de ejemplo cubre toda la aplicación de ejemplo, con sus reglas atadas al código y a los tests",
             "status": "done"
           },
           {
@@ -712,11 +738,11 @@
           }
         ],
         "built": [
-          "`ctxdoc link`, que liga una afirmación a su código (solo la firma, el trozo entero o el fichero entero) y a sus tests. Quien la liga dice cuánto prueba cada uno.",
-          "`ctxdoc check`, que nombra las afirmaciones cuyo código o cuyos tests han cambiado desde que se ligaron, o ya no están. No usa ningún modelo de IA y no cambia ningún fichero.",
+          "`ctxdoc link`, que ata una afirmación a su código (solo la firma, el trozo entero o el fichero entero) y a sus tests. Quien la ata dice cuánto prueba cada uno.",
+          "`ctxdoc check`, que nombra las afirmaciones cuyo código o cuyos tests han cambiado desde que se ataron, o ya no están. No usa ningún modelo de IA y no cambia ningún fichero.",
           "`ctxdoc show --file`, que dice qué afirmaciones dependen de un fichero.",
           "Errores que distinguen un fallo de la propia herramienta, un almacén roto y un repositorio de git que no se puede leer.",
-          "Un almacén de ejemplo que cubre toda la aplicación de ejemplo: nueve reglas, todas ligadas a su código y ocho de ellas a sus tests.",
+          "Un almacén de ejemplo que cubre toda la aplicación de ejemplo: nueve reglas, todas atadas a su código y ocho de ellas a sus tests.",
           "Una medida de cuánto acierta `check`, con 43 cambios pequeños. Detecta 20 de los 23 que cambian lo que hace el código (el objetivo es al menos el 95 %) y avisa igualmente en 10 de los 20 que no lo cambian (el objetivo es como mucho el 5 %). Todavía no se alcanza ninguno de los dos objetivos."
         ],
         "why": "Antes de que una persona pueda confirmar o corregir una afirmación, alguien tiene que darse cuenta de que su código ha cambiado. `check` lo hace sin un modelo de IA, y cuánto acierta se mide y se publica, para que nadie tenga que fiarse a ciegas.",
@@ -738,7 +764,7 @@
             "status": "done"
           },
           {
-            "text": "Guardar solo el nombre de quien añade o liga una afirmación, sin el correo",
+            "text": "Guardar solo el nombre de quien añade o ata una afirmación, sin el correo",
             "status": "done"
           },
           {
@@ -759,6 +785,14 @@
           },
           {
             "text": "Ver que una afirmación está sin comprobar, porque no se ha podido leer su código",
+            "status": "done"
+          },
+          {
+            "text": "Confirmar una afirmación que nadie ha confirmado, después de ver su código y sus tests",
+            "status": "done"
+          },
+          {
+            "text": "Una lista de quién puede responder en cada proyecto, y solo con un nombre que esté en ella se confirma una afirmación",
             "status": "done"
           }
         ]

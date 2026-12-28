@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CommandError,
@@ -17,6 +17,7 @@ import {
   type StoreKind,
 } from '@contextdoc/core';
 import { withLock, type LockOptions } from './lock.js';
+import { isDenied, orNoPermissionToWrite } from './permission.js';
 
 // The layout of docs/architecture.md, kept in the core:
 //   <store>/contextdoc.yaml, capabilities/<id>.yaml, changes/<id>.yaml, views/<id>.md
@@ -49,7 +50,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
-        if (isNeverLeftOut(kind)) await refuseLinkToNoFolder(folderOf(kind), layout[kind].folder);
+        if (isNeverLeftOut(kind)) await refuseWhatIsNoFolder(folderOf(kind), layout[kind].folder, error);
         if (isMissing(error)) {
           return [];
         }
@@ -69,7 +70,7 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
       try {
         entries = await readdir(folderOf(kind), { withFileTypes: true });
       } catch (error) {
-        await refuseLinkToNoFolder(folderOf(kind), folder);
+        await refuseWhatIsNoFolder(folderOf(kind), folder, error);
         if (isMissing(error)) return [];
         throw error;
       }
@@ -109,7 +110,11 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
     // within one folder replaces the file whole, so an interrupted write leaves the old file.
     async write(kind, id, text) {
       const target = pathOf(kind, id);
-      await mkdir(folderOf(kind), { recursive: true });
+      try {
+        await mkdir(folderOf(kind), { recursive: true });
+      } catch (error) {
+        throw orNoPermissionToWrite(error, layout[kind].folder, options.platform);
+      }
       const temporary = join(
         folderOf(kind),
         `.${id}${layout[kind].extension}.${String(process.pid)}.${randomBytes(4).toString('hex')}.tmp`,
@@ -123,24 +128,30 @@ export function createDirectoryStore(root: string, options: Partial<FileOperatio
         } catch {
           // The first error is the one that says what went wrong. The file left behind is never listed.
         }
-        throw error;
+        throw orNoPermissionToWrite(error, layout[kind].folder, options.platform);
       }
     },
+
+    assertFolders,
 
     exclusively: (change) =>
       withLock(
         root,
         async () => {
-          for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseLinkToNoFolder(join(root, folder), folder);
+          await assertFolders();
           return change();
         },
         options,
       ),
   };
+
+  async function assertFolders(): Promise<void> {
+    for (const { folder } of [layout.capability, layout.change, layout.view]) await refuseFileInItsPlace(join(root, folder), folder);
+  }
 }
 
 /** The text of a file, or why it cannot be read, or undefined when it is not there. */
-async function readWhole(path: string): Promise<{ ok: true; text: string } | { ok: false; problem: string } | undefined> {
+async function readWhole(path: string): Promise<{ ok: true; text: string } | { ok: false; problem: string; notOpened?: true } | undefined> {
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
@@ -148,16 +159,12 @@ async function readWhole(path: string): Promise<{ ok: true; text: string } | { o
     if (isMissing(error)) return undefined;
     // Node names the system call only in errors that come from the operating system.
     if (!(error instanceof Error && 'syscall' in error)) throw error;
-    return { ok: false, problem: isDenied(error) ? noPermission : `cannot be opened: ${error.message}` };
+    return { ok: false, notOpened: true, problem: isDenied(error) ? noPermission : `cannot be opened: ${error.message}` };
   }
   return isUtf8(bytes) ? { ok: true, text: bytes.toString('utf8') } : { ok: false, problem: whyNotUtf8(bytes) };
 }
 
 const noPermission = 'cannot be opened: there is no permission to read it. Give that permission back';
-
-function isDenied(error: unknown): boolean {
-  return codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM';
-}
 
 function whyNotUtf8(bytes: Buffer): string {
   // Latin-1 has one character for each byte, and a line feed is never part of a longer character in UTF-8.
@@ -197,6 +204,32 @@ export async function refuseLinkToNoFolder(path: string, folder: string): Promis
   if (code === 'ENOENT') refuse('that leads nowhere', 'put back the folder it leads to');
   if (code === 'ELOOP') refuse('in a loop, so it leads nowhere', 'make it lead to the folder');
   if (code === 'ENOTDIR') refuse('that does not lead to a folder', 'make it lead to the folder');
+}
+
+/** Refuses a folder that could not be read, with what to do. Not one that is not there, nor another error. */
+async function refuseWhatIsNoFolder(path: string, folder: string, error: unknown): Promise<void> {
+  await refuseLinkToNoFolder(path, folder);
+  if (codeOf(error) === 'ENOTDIR') throw notAFolder(folder);
+  if (isDenied(error)) throw new CommandError(`the store cannot be read: there is no permission to read ${folder}/`, [`${folder}: give that permission back`]);
+}
+
+/** The same before a change, for a folder that it may write in without having read it. One that is not there will be made. */
+async function refuseFileInItsPlace(path: string, folder: string): Promise<void> {
+  await refuseLinkToNoFolder(path, folder);
+  let there;
+  try {
+    there = await stat(path);
+  } catch (error) {
+    if (isMissing(error)) return;
+    throw error;
+  }
+  if (!there.isDirectory()) throw notAFolder(folder);
+}
+
+function notAFolder(folder: string): CommandError {
+  return new CommandError(`the store cannot be read: ${folder} is not a folder`, [
+    `${folder}: take it out of there, and put the folder back in its place, for example from git`,
+  ]);
 }
 
 async function refuseLeftOut(kind: 'capability' | 'change', path: string, entries: readonly Dirent[]): Promise<void> {

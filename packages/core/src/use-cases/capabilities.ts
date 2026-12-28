@@ -1,10 +1,11 @@
+import { holdsEmail } from '../model/person-names.js';
 import { capabilityId, type Capability } from '../model/schemas.js';
 import { parseDocument, serializeDocument } from '../model/serialize.js';
 import { problemsOfNewTexts } from '../model/texts.js';
 import { validateModel } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, type Store } from '../ports/store.js';
-import { holdsEmail } from './author.js';
 import { CommandError } from './command-error.js';
+import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 export async function initStore(store: Store, input: { project: string }): Promise<void> {
   // Before the store is asked for anything: a refused project leaves no new folder.
@@ -45,6 +46,7 @@ export async function addCapability(store: Store, input: NewCapability): Promise
         `capability ${capability.id} already exists (${documentPath('capability', capability.id)})`,
       );
     }
+    if (owners.length > 0) assertNamesCanBeStored(await readRecorded(store));
     await store.write('capability', capability.id, serializeDocument('capability', capability));
   });
   return capability;

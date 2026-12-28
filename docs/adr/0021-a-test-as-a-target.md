@@ -91,7 +91,7 @@ A condition depends on the machine and is accepted: `skipIf`, `{ skip: isWindows
 
 ### How it is stored
 
-In the claim, a `TestRef` in `tests`, with the strength and `strengthSource: person`. In the change record, the `link` operation has `anchors`, `tests` or both, and at least one. A test never goes into `anchors`: what changed is told apart by where it is stored.
+In the claim, a `TestRef` in `tests`, with the strength. A new one has no `strengthSource`, because `acceptedIn` says who accepted the test (ADR-0025); files that have it are read. In the change record, the `link` operation has `anchors`, `tests` or both, and at least one. A test never goes into `anchors`: what changed is told apart by where it is stored.
 
 ## Consequences
 

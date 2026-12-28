@@ -8,6 +8,7 @@ import type { Store } from '../ports/store.js';
 import { authorToStore } from './author.js';
 import { readCapability } from './capabilities.js';
 import { CommandError } from './command-error.js';
+import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 export interface ClaimContext {
   store: Store;
@@ -49,6 +50,7 @@ async function addClaimBy(
   input: AddClaimInput,
 ): Promise<{ claim: Claim; changeRecord: ChangeRecord }> {
   const capability = await readCapability(context.store, input.capability);
+  assertNamesCanBeStored(await readRecorded(context.store));
 
   const changeId = context.ids.next('chg');
   const recordedAt = timestampOf(context.clock);

@@ -2,7 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ShownCapability, ShownClaim } from '@contextdoc/core';
+import { createAnchoring } from '@contextdoc/anchors';
+import { askToConfirm, confirmClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { peopleRecord } from '@contextdoc/core/testing';
+import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
 
@@ -18,9 +21,13 @@ const at = (path: string): string => join(workspace, ...path.split('/'));
 beforeEach(async () => {
   workspace = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-doubt-')));
   execFileSync('git', ['init', '--quiet'], { cwd: workspace });
+  // What saves something needs one, and the computer can have none.
+  execFileSync('git', ['config', 'user.name', 'Ada Example'], { cwd: workspace });
   await mkdir(at(app), { recursive: true });
   for (const folder of ['src', 'test']) await cp(join(fixtures, 'sample-app', folder), at(`${app}/${folder}`), { recursive: true });
   await cp(join(fixtures, 'sample-store'), at('.contextdoc'), { recursive: true });
+  const people = peopleRecord({ id: 'a1', list: ['Marta Example', 'Pedro Example'] });
+  await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
 });
 
 afterEach(async () => {
@@ -91,7 +98,7 @@ describe('a claim in doubt', () => {
     expect((await run('show', 'order-pricing')).stdout).toContain(reason);
     const inView = `  - In doubt: ${pricing}\\#BULK\\_QUANTITY: has changed since it was linked (the whole piece counts)\n`;
     expect([await view(), await view('technical')]).toEqual([expect.stringContaining(inView), expect.stringContaining(inView)]);
-    expect((await run('show')).stdout).toMatch(/^order-pricing: .* \(3 claims: 2 inferred, 1 in-doubt\)$/m);
+    expect((await run('show')).stdout).toMatch(/^order-pricing \(3 claims: 2 inferred, 1 in-doubt\): Order price$/m);
 
     await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
     expect(await inDoubt()).toEqual([]);
@@ -166,17 +173,93 @@ describe('a claim in doubt', () => {
   });
 });
 
+describe('a claim that a person confirmed', () => {
+  const adding = `${app}/test/pricing.test.ts#adds up copies of the same title across lines`;
+  const context = (): ConfirmContext => ({
+    store: createDirectoryStore(at('.contextdoc')),
+    anchoring: createAnchoring(workspace),
+    clock: { now: () => new Date('2026-12-26T09:00:00Z') },
+    ids: systemEnvironment(workspace).ids,
+    nameInGit: () => Promise.resolve('Pedro Example'),
+  });
+
+  it('is said to be so in every place, with who and when, and show says which of its tests were accepted', async () => {
+    await edit(`${app}/test/pricing.test.ts`, "it('adds up copies", "it.skip('adds up copies");
+    const question = await askToConfirm(context(), bulk);
+    expect(question.code.map(({ passages }) => passages.map(({ text }) => text).join())).toEqual([
+      expect.stringMatching(/^export function priceOrder[^]*\n}$/), 'export const BULK_QUANTITY = 5;', 'export const BULK_DISCOUNT_PERCENT = 10;', expect.stringMatching(/^export function percentOf/),
+    ]);
+    expect(question.tests.filter(({ whyNotAccepted }) => whyNotAccepted !== undefined)).toMatchObject([{ target: adding, whyNotAccepted: expect.stringContaining('because of the "skip" in line 18') as string }]);
+    await confirmClaim(context(), question);
+
+    expect(await statuses()).toEqual([[bulk, 'confirmed'], [tax, 'inferred'], [rounding, 'inferred']]);
+    expect((await run('lint')).code).toBe(0);
+    for (const args of [['show', 'order-pricing'], ['show', '--file', `${app}/test/pricing.test.ts`]]) {
+      const { stdout } = await run(...args);
+      expect(stdout).toContain('\n  - Confirmed by Pedro Example on 2026-12-26\n');
+      expect(stdout.match(/^ {2}- Test \(asserts-real, accepted\): /gm)).toHaveLength(3);
+      expect(stdout).toContain(`\n  - Test (asserts-real): ${adding}\n`);
+    }
+    const [claim] = (JSON.parse((await run('show', 'order-pricing', '--json')).stdout) as ShownCapability).claims;
+    expect(claim).toMatchObject({ status: 'confirmed', provenance: { confirmedBy: { type: 'human', name: 'Pedro Example' }, confirmedAt: '2026-12-26T09:00:00Z' } });
+    expect(claim?.tests?.map(({ acceptedIn }) => acceptedIn === claim.answeredIn)).toEqual([true, true, false, true]);
+    for (const audience of ['product', 'technical']) expect(await view(audience)).toContain('\n  - Confirmed by Pedro Example on 2026-12-26\n');
+  });
+
+  it('is not when a comment inside its code changed while the question was open, and is when it is only above it', async () => {
+    const question = await askToConfirm(context(), bulk);
+    const before = await stored();
+    await edit(pricing, 'let subtotalCents = 0;', 'let subtotalCents = 0; // cents');
+    await expect(confirmClaim(context(), question)).rejects.toThrow('start again');
+    expect(await stored()).toEqual(before);
+    await edit(pricing, ' // cents', '');
+    await edit(pricing, '/** The bulk discount, as a percentage', '/** The discount, as a percentage');
+    await confirmClaim(context(), question);
+    expect((await run('check')).code).toBe(0);
+  });
+});
+
+describe('a claim that was answered by somebody who was never on the list', () => {
+  it('is in doubt in every command, with the name, and is good again when the record of the list is back', async () => {
+    const context: ConfirmContext = {
+      store: createDirectoryStore(at('.contextdoc')),
+      anchoring: createAnchoring(workspace),
+      clock: { now: () => new Date('2026-12-20T09:00:00Z') },
+      ids: systemEnvironment(workspace).ids,
+      nameInGit: () => Promise.resolve('Marta Example'),
+    };
+    await confirmClaim(context, await askToConfirm(context, bulk));
+    expect(await statuses()).toEqual([[bulk, 'confirmed'], [tax, 'inferred'], [rounding, 'inferred']]);
+    const { name } = peopleRecord({ id: 'a1', list: ['Marta Example'] });
+    const record = at(`.contextdoc/changes/${name}.yaml`);
+    const list = await readFile(record, 'utf8');
+    await rm(record);
+    expect(await inDoubt()).toEqual([bulk]);
+    const why = 'was answered by Marta Example, whom no change record ever added to the list of who can answer. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+    const [check, lint, show, json, ofFile] = [await run('check'), await run('lint'), await run('show', 'order-pricing'), await run('show', 'order-pricing', '--json'), await run('show', '--file', pricing)];
+    expect([check.code, lint.code]).toEqual([1, 1]);
+    for (const { stdout } of [check, lint, show, json, ofFile]) expect(stdout).toContain(why);
+    for (const text of [await view(), await view('technical')]) expect(text).toContain(why);
+    await writeFile(record, list);
+    expect(await inDoubt()).toEqual([]);
+    expect((await run('check')).code).toBe(0);
+  });
+});
+
 describe('a claim that is not checked', () => {
   const broken = 'export function free() { return ; ) }\n';
   const breakPricing = async (): Promise<void> => { await writeFile(at(pricing), `${await readFile(at(pricing), 'utf8')}\n${broken}`); };
   const [notChecked, asStored] = [[[bulk, 'not-checked'], [tax, 'not-checked'], [rounding, 'not-checked']], [[bulk, 'inferred'], [tax, 'inferred'], [rounding, 'inferred']]];
 
-  /** The claim as it is after a person confirms it: no command does it yet. */
   async function confirmBulk(): Promise<void> {
-    const capability = '.contextdoc/capabilities/order-pricing.yaml';
-    await edit(capability, 'status: inferred', 'status: confirmed');
-    await edit(capability, '      changeId: chg-00000001\n', '      changeId: chg-00000001\n      confirmedBy:\n        type: human\n        name: Marta Example\n      confirmedAt: 2026-12-20T09:00:00Z\n');
-    await edit('.contextdoc/changes/2026-12-17-chg-00000001.yaml', 'status: inferred', 'status: confirmed');
+    const context = {
+      store: createDirectoryStore(at('.contextdoc')),
+      anchoring: createAnchoring(workspace),
+      clock: { now: () => new Date('2026-12-20T09:00:00Z') },
+      ids: systemEnvironment(workspace).ids,
+      nameInGit: () => Promise.resolve('Marta Example'),
+    };
+    await confirmClaim(context, await askToConfirm(context, bulk));
   }
 
   it('is each one tied to a file with an error, and no other, until the file is mended', async () => {
@@ -187,7 +270,7 @@ describe('a claim that is not checked', () => {
     const reason = new RegExp(`^ {2}- Not checked: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} cannot be read: line \\d+: `, 'm');
     expect((await run('show', 'order-pricing')).stdout).toMatch(reason);
     for (const text of [await view(), await view('technical')]) expect(text.replaceAll('\\', '')).toMatch(reason);
-    expect((await run('show')).stdout).toMatch(/^customer-notice: .* \(3 claims: 3 inferred\)\norder-placement: .* \(3 claims: 3 inferred\)\norder-pricing: .* \(3 claims: 3 not-checked\)\n$/);
+    expect((await run('show')).stdout).toMatch(/^customer-notice \(3 claims: 3 inferred\): .*\norder-placement \(3 claims: 3 inferred\): .*\norder-pricing \(3 claims: 3 not-checked\): Order price\n$/);
     expect((await run('check')).stdout).toMatch(/\n3 of 9 claims to review\.\n$/);
 
     await writeFile(at(pricing), source);
@@ -307,6 +390,52 @@ it('render works without a git repository, and it and the views say that the cod
   expect(await view()).toContain(`_(in-doubt, ${bulk})_`);
 });
 
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('what the system does not let read is named with no path of this computer', () => {
+  it('in show --file, a folder on the way', async () => {
+    await chmod(at(`${app}/src`), 0o600);
+    try {
+      const { code, stdout, stderr } = await run('show', '--file', pricing);
+      expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
+      expect(stderr).toBe(`ctxdoc: EACCES: permission denied, realpath '${pricing}'\n`);
+    } finally {
+      await chmod(at(`${app}/src`), 0o700);
+    }
+  });
+
+  it('the folder of the capabilities', async () => {
+    await chmod(at('.contextdoc/capabilities'), 0o000);
+    try {
+      for (const args of [['check'], ['lint'], ['show'], ['show', 'order-pricing'], ['show', '--file', pricing], ['render']]) {
+        const { code, stdout, stderr } = await run(...args);
+        expect({ code, stdout }, args.join(' ')).toEqual({ code: 2, stdout: '' });
+        expect(stderr).toBe('ctxdoc: the store cannot be read: there is no permission to read capabilities/\n  capabilities: give that permission back\n');
+      }
+    } finally {
+      await chmod(at('.contextdoc/capabilities'), 0o700);
+    }
+  });
+
+  it('a file whose name has what a replacement gives a meaning to', async () => {
+    const odd = "a$&$'b.ts";
+    await writeFile(at(odd), 'export const a = 1;\n');
+    await chmod(at(odd), 0o000);
+    const { code, stderr } = await run('link', bulk, odd);
+    expect(code).toBe(2);
+    expect(stderr).toBe(`ctxdoc: EACCES: permission denied, open '${odd}'\n`);
+  });
+
+  it('a file of a repository whose root git gives by a link', async () => {
+    await symlink(workspace, at('by-a-link'), 'dir');
+    await chmod(at(pricing), 0o000);
+    const real = systemEnvironment(workspace, { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() });
+    let stdout = '';
+    const root = (): Promise<string> => Promise.resolve(at('by-a-link'));
+    await runCli(['show', 'order-pricing'], { ...real, git: { ...real.git, root }, stdout: (text) => { stdout += text; } });
+    expect(stdout).toContain(`  - Not checked: ${pricing}#priceOrder: EACCES: permission denied, open a path outside the repository\n`);
+    expect(stdout).not.toContain(workspace);
+  });
+});
+
 it('show and render are refused when changes/ is a link that leads nowhere, as check is, and no view is written', async () => {
   await rename(at('.contextdoc/changes'), at('moved'));
   await symlink(at('gone'), at('.contextdoc/changes'), 'junction');
@@ -316,6 +445,67 @@ it('show and render are refused when changes/ is a link that leads nowhere, as c
       code: 2,
       stdout: '',
       stderr: 'ctxdoc: the store cannot be read: changes/ is a symbolic link that leads nowhere\n  changes: put back the folder it leads to, or put the folder itself in its place\n',
+    });
+  }
+  expect(await stored()).toEqual(before);
+});
+
+it('a claim whose record is there and cannot be read is in doubt everywhere, with its file, also when somebody changed its text', async () => {
+  const record = '.contextdoc/changes/2026-12-17-chg-00000001.yaml';
+  await writeFile(at(record), '');
+  await edit('.contextdoc/capabilities/order-pricing.yaml', 'text: Five or more', 'text: Six or more');
+  expect(await statuses()).toEqual([[bulk, 'in-doubt'], [tax, 'inferred'], [rounding, 'inferred']]);
+  const why = 'refers to change chg-00000001, and changes/2026-12-17-chg-00000001.yaml cannot be read: mend that file first';
+  expect((await run('show', 'order-pricing')).stdout).toContain(`  - In doubt: it ${why}\n`);
+  expect(await view('technical')).toContain('cannot be read: mend that file first');
+  expect((await run('check')).stdout).toContain(`capabilities/order-pricing.yaml: claim ${bulk} ${why}\n`);
+});
+
+describe('changes/ that cannot be read', () => {
+  const commands = [['check'], ['lint'], ['show'], ['show', 'order-pricing'], ['show', '--file', pricing], ['show', '--json'], ['render']];
+
+  async function expectRefused(message: string, todo: string): Promise<void> {
+    for (const args of commands) {
+      expect(await run(...args), args.join(' ')).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: the store cannot be read: ${message}\n  changes: ${todo}\n` });
+    }
+  }
+
+  it('is refused by the commands that read it when it is a file, and no view is written', async () => {
+    await rename(at('.contextdoc/changes'), at('moved'));
+    await writeFile(at('.contextdoc/changes'), 'x\n');
+    const before = await stored();
+    await expectRefused('changes is not a folder', 'take it out of there, and put the folder back in its place, for example from git');
+    expect(await stored()).toEqual(before);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is refused by the commands that read it when there is no permission to read it, and no view is written', async () => {
+    const before = await stored();
+    await chmod(at('.contextdoc/changes'), 0o000);
+    try {
+      await expectRefused('there is no permission to read changes/', 'give that permission back');
+    } finally {
+      await chmod(at('.contextdoc/changes'), 0o700);
+    }
+    expect(await stored()).toEqual(before);
+  });
+});
+
+it.each(['changes', 'views'])('claim add, link and render save nothing when %s is a file, and say what to do', async (folder) => {
+  for (const args of [['config', 'user.email', 'ada@example.com'], ['commit', '--quiet', '--allow-empty', '-m', 'Start']]) {
+    execFileSync('git', args, { cwd: workspace });
+  }
+  await rename(at(`.contextdoc/${folder}`), at('moved'));
+  await writeFile(at(`.contextdoc/${folder}`), 'x\n');
+  const before = await stored();
+  for (const args of [
+    ['claim', 'add', 'order-pricing', '--kind', 'rule', '--audience', 'both', '--text', 'A gift card has no discount.', '--source', 'ticket:SHOP-20'],
+    ['link', bulk, `${app}/src/money.ts`],
+    ['render'],
+  ]) {
+    expect(await run(...args), args.join(' ')).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: `ctxdoc: the store cannot be read: ${folder} is not a folder\n  ${folder}: take it out of there, and put the folder back in its place, for example from git\n`,
     });
   }
   expect(await stored()).toEqual(before);

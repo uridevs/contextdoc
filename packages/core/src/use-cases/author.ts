@@ -1,13 +1,27 @@
+import { asOneName, holdsEmail } from '../model/person-names.js';
 import type { Actor } from '../model/schemas.js';
 import { problemsOfNewTexts, whyNotOneLine } from '../model/texts.js';
 import { CommandError } from './command-error.js';
 
 /**
- * Whether a name holds an e-mail: an @ with something right before it and right after it. A handle
- * such as @acme/payments is not one. NFKC turns the wide and the small @ into the plain one.
+ * The name of a person as the list has it: the one that git has at that moment, and no other (ADR-0024, "Who somebody is"). When it
+ * cannot be one, why, and what to do. That never repeats it, because it can end in a log.
  */
-export function holdsEmail(name: string): boolean {
-  return /[^\s([{<]@\S/u.test(name.normalize('NFKC'));
+export function personInGit(inGit: string | undefined): { name: string } | { why: string; todo?: string } {
+  const setting = 'git config user.name';
+  const name = asOneName(inGit ?? '');
+  if (name === '') return { why: `git has no name for you, and the answer is kept with it: set ${setting}` };
+  const why = whyNotOneLine(name);
+  if (why !== undefined) return { why: `${setting} ${why}` };
+  if (holdsEmail(name)) return { why: `${setting} holds an e-mail, and only names are stored`, todo: 'set it to your name and surname' };
+  return { name };
+}
+
+/** The name of the person who answers, as it is stored and shown. */
+export function nameToAnswer(inGit: string | undefined): string {
+  const person = personInGit(inGit);
+  if ('name' in person) return person.name;
+  throw new CommandError(`${person.why}. Nothing was saved${person.todo === undefined ? '' : `: ${person.todo}`}`);
 }
 
 /**

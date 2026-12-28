@@ -23,7 +23,11 @@ export function documentPath(kind: StoreKind, id: string): string {
 export const SETTINGS_ID = 'contextdoc';
 
 /** A file that is, or looks like, a document of a kind, whatever its name: its text, or why it cannot be read and what to do. */
-export type StoreFile = { name: string } & ({ ok: true; text: string } | { ok: false; problem: string });
+export type StoreFile = { name: string } & (
+  | { ok: true; text: string }
+  /** notOpened when the system does not let it be opened, such as for lack of permission: nobody knows what is in it. */
+  | { ok: false; problem: string; notOpened?: true }
+);
 
 export interface Store {
   /**
@@ -44,6 +48,11 @@ export interface Store {
   read(kind: StoreKind, id: string): Promise<string | undefined>;
   /** Writes one document, replacing the one with the same id. */
   write(kind: StoreKind, id: string, text: string): Promise<void>;
+  /**
+   * Rejects with a CommandError when something else is in the place of a folder, as exclusively does before a change. It is
+   * for whoever asks a person first, so that nobody answers for nothing. It changes nothing and waits for nobody.
+   */
+  assertFolders(): Promise<void>;
   /**
    * Makes one change with nobody else in between, from its first read to its last write (ADR-0024),
    * and gives what it gives. Every use case that writes does it inside, and never one inside another:

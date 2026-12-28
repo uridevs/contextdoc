@@ -1,0 +1,79 @@
+import { visible, visibleCode, type Passage } from '@contextdoc/core';
+
+// In a terminal, a line that is longer than it goes on at the left edge, where a text could look like another line of the
+// tool. So the tool cuts the lines itself, and what follows goes further in than any line of its own starts. For a file
+// or a pipe nothing is cut.
+
+/** A line of the tool starts at 0 or 2 spaces. */
+const goesOn = ' '.repeat(6);
+/** For a terminal that does not say how wide it is. */
+const usualColumns = 80;
+/** With less room than this for a text, the terminal cuts it, and nothing can be done. */
+const leastRoom = 8;
+
+/** What is printed: a line of the tool, or a command for a shell, to be copied. */
+export type Line = string | { command: string };
+
+/**
+ * A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. A command is
+ * never cut: with a line break inside, a shell would run it by halves.
+ */
+export function linesFor(line: Line, columns: number | undefined): string[] {
+  if (typeof line !== 'string') return [`    ${visible(line.command)}`];
+  const text = visible(line);
+  if (columns === undefined) return [text];
+  const [first = '', ...others] = partsOf(text, roomIn(columns, 0), roomIn(columns, goesOn.length));
+  return [first, ...others.map((part) => goesOn + part)];
+}
+
+/** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */
+export function linesOfCodeFor(passages: readonly Passage[], columns: number | undefined): string[] {
+  const numbered = passages.flatMap(({ line, text }) => text.split('\n').map((code, index) => ({ number: String(line + index), code: visibleCode(code) })));
+  const width = numbered.reduce((most, { number }) => Math.max(most, number.length), 4);
+  const margin = (number: string): string => `  ${number.padStart(width)} | `;
+  const room = columns === undefined ? Infinity : roomIn(columns, margin('').length);
+  return numbered.flatMap(({ number, code }) => partsOf(code, room, room).map((part, index) => margin(index === 0 ? number : '') + part));
+}
+
+/** The last column is left free: some terminals go to the next line when it is written, and others do not. */
+function roomIn(columns: number, taken: number): number {
+  return Math.max(leastRoom, (columns > 0 ? columns : usualColumns) - 1 - taken);
+}
+
+/** What is read as one character, such as a letter with its accent or a flag, can be several in the text. The language does not matter. */
+const readAsOne = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+/** A text in parts that fit, one after another. Nothing is left out: the spaces where it is cut stay at the end of a part. */
+function partsOf(text: string, first: number, others: number): string[] {
+  const room = Math.min(first, others);
+  // One that is longer than a whole line is cut too: if not, the terminal would do it.
+  const characters = Array.from(readAsOne.segment(text), ({ segment }) => segment).flatMap((one) => (mostColumnsOf(one) > room ? Array.from(one) : one));
+  const parts: string[] = [];
+  let from = 0;
+  do {
+    const to = endOfPart(characters, from, parts.length === 0 ? first : others);
+    parts.push(characters.slice(from, to).join(''));
+    from = to;
+  } while (from < characters.length);
+  return parts;
+}
+
+/** Where the part that fits ends: after a word when that does not leave it nearly empty, and if not, wherever it is full. */
+function endOfPart(characters: readonly string[], from: number, room: number): number {
+  let [end, width, afterWord, widthAfterWord] = [from, 0, from, 0];
+  // Only as far as it fits: to go over the rest for each part would take the square of the time.
+  while (end < characters.length) {
+    const character = characters[end] ?? '';
+    width += mostColumnsOf(character);
+    if (width > room && end > from) return widthAfterWord * 2 > room ? afterWord : end;
+    end += 1;
+    if (character === ' ') [afterWord, widthAfterWord] = [end, width];
+  }
+  return end;
+}
+
+/** No system says how wide a character is. This never says less than it is, so a line is cut early at worst, and never late. */
+function mostColumnsOf(text: string): number {
+  if (text === '\t') return 8;
+  return Array.from(text).reduce((sum, character) => sum + (character < '\u0300' ? 1 : 2), 0);
+}

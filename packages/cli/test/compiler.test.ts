@@ -42,6 +42,7 @@ async function run(...args: string[]): Promise<number> {
       config: () => Promise.resolve('Ada Lovelace'),
       head: () => Promise.resolve('0123456789abcdef0123456789abcdef01234567'),
       root: () => Promise.resolve(folder),
+      history: () => ({ of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) }),
     },
   };
   return runCli(args, environment);

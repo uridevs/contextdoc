@@ -1,6 +1,7 @@
 import { basename, extname } from 'node:path';
-import type { AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution, Unresolved, UnresolvedReason } from '@contextdoc/core';
+import type { AnchorResolution, Anchoring, CodeText, FileResolution, SignatureResolution, TestResolution, TextResolution, Unresolved, UnresolvedReason } from '@contextdoc/core';
 import { readSource } from './files.js';
+import { linesIn, linesWithout, stretchesOf } from './passages.js';
 import type { Language, NameSearch, Reader, Reading, Unreadable } from './reader.js';
 import { typescript } from './typescript/index.js';
 import { lostText, piecesOf, valueOfDeclarations, valueOfFile } from './value.js';
@@ -11,7 +12,7 @@ const names = languages.flatMap((language) => language.names);
 export const readableFiles = `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`;
 
 /** Finds and gives a value to symbols, whole files and tests, in the files of a repository, given by its root folder. */
-export function createAnchoring(repository: string): Anchoring {
+export function createAnchoring(repository: string): Anchoring & CodeText {
   const ask = askIn(repository);
   return {
     resolve: ({ path, symbol }, rules) =>
@@ -43,9 +44,7 @@ export function createAnchoring(repository: string): Anchoring {
     resolveTest: ({ path, title }, rules) =>
       ask(path, rules, `"${title}" in ${path}`, (reading, language): TestResolution => {
         const test = reading.findTest(title);
-        if (test === undefined) {
-          return unresolved('not-there', `${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
-        }
+        if (test === undefined) return noTest(path, title);
         const { lines, leftOut, marks, stoppedBy } = test;
         return {
           ok: true,
@@ -54,11 +53,25 @@ export function createAnchoring(repository: string): Anchoring {
           ...(stoppedBy === undefined ? {} : { stoppedBy }),
         };
       }),
+
+    textOf: (path, symbol) =>
+      ask(path, undefined, symbol === undefined ? path : `${symbol} in ${path}`, (reading, language, written): TextResolution => {
+        if (symbol === undefined) return { ok: true, passages: linesWithout(written, []) };
+        const search = reading.find(symbol);
+        if (!search.found) return notFound(search, path, symbol, language);
+        return { ok: true, passages: linesIn(written, stretchesOf(reading, search.declarations.flatMap(({ spans }) => spans))) };
+      }),
+
+    textOfTest: (path, title) =>
+      ask(path, undefined, `"${title}" in ${path}`, (reading, _language, written): TextResolution => {
+        const test = reading.findTest(title);
+        return test === undefined ? noTest(path, title) : { ok: true, passages: linesWithout(written, stretchesOf(reading, test.leftOut)) };
+      }),
   };
 }
 
 /** What is found in a file, or why it cannot be read. What is asked for is named as the message has to say it. */
-type Ask = <T>(path: string, rules: string | undefined, asked: string, answer: (reading: Reading, language: Language) => T) => Promise<T | Unresolved>;
+type Ask = <T>(path: string, rules: string | undefined, asked: string, answer: (reading: Reading, language: Language, written: string) => T) => Promise<T | Unresolved>;
 
 function askIn(repository: string): Ask {
   // Only the last file, so that a big repository is not kept whole. Who asks for many goes file by file.
@@ -95,7 +108,7 @@ function askIn(repository: string): Ask {
 
     const unreadable = (line: number, words: string): Unresolved => unresolved('cannot-be-read', `${asked} cannot be read: line ${String(line)}: ${words}`);
     if ('notUtf8' in source) return unreadable(source.notUtf8, 'the file is not UTF-8. Save it as UTF-8');
-    const { text } = source;
+    const { text, written } = source;
     const reader = await language.load();
     try {
       if (last?.path !== path || last.text !== text) {
@@ -103,20 +116,30 @@ function askIn(repository: string): Ask {
         last = { path, text, reading: readWhole(reader, path, text) };
       }
       const { reading } = last;
-      return 'error' in reading ? unreadable(reading.error.line, reading.error.words) : answer(reading, language);
+      return 'error' in reading ? unreadable(reading.error.line, reading.error.words) : answer(reading, language, written);
     } catch (error) {
       // Wherever the stack ends, nothing is said of the file: part of it was not looked at.
-      if (error instanceof RangeError) return unreadable(1, 'the code of the file is nested too deep');
+      if (error instanceof RangeError) return unreadable(1, tooDeep);
       throw error;
     }
   };
 }
 
+const tooDeep = 'the code of the file is nested too deep';
+
 /** A file is read whole or not at all: with a part that the reader loses, nothing of it is good. */
 function readWhole(reader: Reader, path: string, text: string): Reading | Unreadable {
-  const reading = reader.read(basename(path), text);
-  if ('error' in reading) return reading;
-  const lost = lostText(text, reading);
+  let reading: Reading | Unreadable;
+  let lost: number | undefined;
+  try {
+    reading = reader.read(basename(path), text);
+    if ('error' in reading) return reading;
+    lost = lostText(text, reading);
+  } catch (error) {
+    // Given as the error of the file, so that it is not cut again for each thing that is asked of it.
+    if (error instanceof RangeError) return { error: { line: 1, words: tooDeep } };
+    throw error;
+  }
   if (lost === undefined) return reading;
   return { error: { line: text.slice(0, lost).split('\n').length, words: 'this version does not know how to read what is written there' } };
 }
@@ -124,6 +147,10 @@ function readWhole(reader: Reader, path: string, text: string): Reading | Unread
 function notFound({ isThere, because }: Extract<NameSearch, { found: false }>, path: string, symbol: string, { nameable }: Language): Unresolved {
   if (because !== undefined) return unresolved('cannot-be-read', `${symbol} in ${path} ${because}`);
   return unresolved(isThere ? 'cannot-be-tied' : 'not-there', `${path} has no ${nameable} named ${symbol}`);
+}
+
+function noTest(path: string, title: string): Unresolved {
+  return unresolved('not-there', `${path} has no test titled "${title}" (write the title as it is in the file, with the same capital letters and spaces)`);
 }
 
 function unresolved(reason: UnresolvedReason, problem: string): Unresolved {

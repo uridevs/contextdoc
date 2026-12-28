@@ -20,5 +20,5 @@ A claim starts as `proposed`, inside the delta of a change record. When the delt
 ## Consequences
 
 - Every view shows the status of each claim, so a reader knows what a person stands behind.
-- Who recorded and who confirmed each claim is kept in an append-only provenance log.
+- Who recorded and who confirmed each claim is kept in the change records, which nothing edits.
 - People review a short list: proposals and claims in doubt.

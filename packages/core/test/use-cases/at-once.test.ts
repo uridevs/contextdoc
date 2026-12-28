@@ -58,6 +58,7 @@ function watched(inner: Store): Store {
       note(`write ${kind}`);
       return inner.write(kind, id, text);
     },
+    assertFolders: () => inner.assertFolders(),
     exclusively: (change) =>
       inner.exclusively(() => {
         alone = true;
@@ -120,10 +121,12 @@ describe('a change of the store', () => {
     expect(asked).toEqual([
       'list capability',
       'read capability',
+      'files change',
       'code a',
       'code b',
       'alone: list capability',
       'alone: read capability',
+      'alone: files change',
       'alone: write change',
       'alone: write capability',
     ]);

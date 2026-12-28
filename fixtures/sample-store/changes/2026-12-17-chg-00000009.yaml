@@ -27,6 +27,5 @@ delta:
       - target: fixtures/sample-app/test/pricing.test.ts#rounds half a cent up
         fingerprint: ts1:bef6dafdbb68e3647315fe50ae2fd6e3960494350aabb2ef55fce8525b20dec1
         strength: asserts-real
-        strengthSource: person
     recordedAt: 2026-12-17T10:00:00Z
 status: applied

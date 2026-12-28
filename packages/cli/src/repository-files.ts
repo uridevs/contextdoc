@@ -1,11 +1,22 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import type { FoundFile, RepositoryFiles } from '@contextdoc/core';
+import { shownPath } from './locate-store.js';
 import { reportingIo } from './open-directory.js';
 
 /** The files of a repository, given by its root folder. A folder that cannot be read is reported as such, not as a bug. */
 export function openRepository(root: string): RepositoryFiles {
-  return { find: (path) => reportingIo(find(root, path)) };
+  return { find: (path) => reportingIo(find(root, path), (place) => placeIn(root, place)) };
+}
+
+/**
+ * A path of the system as it is said from the root of the repository, and nothing of one that is not in it: what is
+ * said of a claim is also written in the views, which others read.
+ */
+export function placeIn(root: string, path: string): string {
+  if (!isInside(root, path)) return 'a path outside the repository';
+  const place = shownPath(root, path);
+  return place === '.' ? 'the root of the repository' : `'${place}'`;
 }
 
 /**

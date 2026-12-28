@@ -8,7 +8,6 @@ import {
   createMemoryStore,
   encodeId,
   initStore,
-  linesOfWhy,
   linkClaim,
   listCapabilities,
   showCapability,
@@ -183,36 +182,6 @@ describe('what is shown of a claim', () => {
     expect(await shown(tax)).toMatchObject({ status: 'in-doubt', why: { code: [{ target: price, inDoubt: false }] } });
   });
 
-  it('is not checked when it was confirmed and its code cannot be read, and says who confirmed it last only when that is stored', async () => {
-    await edit('capability', 'order-pricing', 'status: inferred', 'status: confirmed');
-    await edit('change', '2026-12-17-chg-00000001', 'status: inferred', 'status: confirmed');
-    code.set(quantity, new CommandError('EACCES: permission denied'));
-    const reason = `Not checked: ${quantity}: EACCES: permission denied`;
-    const lines = async (reading: { store: Store; anchoring?: Anchoring }): Promise<string[]> => {
-      const [claim] = (await showCapability(reading, 'order-pricing')).claims;
-      if (claim === undefined) throw new Error('nothing is shown');
-      expect(claim.status).toBe('not-checked');
-      return linesOfWhy(claim);
-    };
-    expect(await lines(context)).toEqual([reason]);
-    expect((await checkClaims(context)).toReview[0]).not.toHaveProperty('lastConfirmed');
-
-    const change = '      changeId: chg-00000001\n';
-    await edit('capability', 'order-pricing', change, `${change}      confirmedBy:\n        type: human\n        name: Marta Example\n`);
-    const last = 'Last confirmed by Marta Example, which says nothing of its code as it is now';
-    expect(await lines(context)).toEqual([reason, last]);
-    await edit('capability', 'order-pricing', change, `${change}      confirmedAt: 2026-12-20T09:00:00Z\n`);
-    const onItsDay = last.replace(',', ' on 2026-12-20,');
-    expect(await lines(context)).toEqual([reason, onItsDay]);
-    expect(await lines({ store })).toEqual([onItsDay]);
-    expect((await checkClaims(context)).toReview[0]).toMatchObject({ claim: bulk, status: 'not-checked', lastConfirmed: onItsDay });
-    // While its code is the one of its ties, who confirmed it is not said.
-    code.set(quantity, '5');
-    const [claim] = (await showCapability(context, 'order-pricing')).claims;
-    expect(claim).toMatchObject({ status: 'confirmed' });
-    expect(claim && linesOfWhy(claim)).toEqual([]);
-  });
-
   it('is not in doubt when only a test changed, is gone or cannot be read, and it is told', async () => {
     for (const [now, problem] of [
       ['8000', `${testChanged}, and not the code`],
@@ -235,7 +204,7 @@ describe('what is shown of a claim', () => {
   it('is in doubt when the record that brought it is not there, or the one of a tie', async () => {
     expect(await shown(bulk, withoutRecord(addedFile))).toEqual({
       status: 'in-doubt',
-      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git`], code: [], tests: [] },
+      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`], code: [], tests: [] },
     });
     const { status, why } = await shown(bulk, withoutRecord(linkedFile));
     expect(status).toBe('in-doubt');
