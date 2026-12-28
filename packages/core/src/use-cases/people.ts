@@ -71,8 +71,9 @@ export function peopleOf(records: readonly KeptRecord[]): People {
   const inSome = sortIds(new Set(lastRecords.flatMap((one) => one.list)));
   const differ = whyTheyDiffer(lastRecords, list, inSome);
   const isThere = (change: string): boolean => byChange.has(change) || others.has(change);
-  // It counts from any record, also from one of another branch: whoever answered was told.
-  const saidToBeLost = new Set(all.flatMap(({ lost }) => lost));
+  // It counts from any record, also from one of another branch: whoever answered was told. But not from one that comes after the
+  // lost one itself, which no command writes: a record comes only after those that were there.
+  const saidToBeLost = new Set(all.flatMap(({ after, lost }) => lost.filter((change) => !after.includes(change))));
   return {
     list,
     last,

@@ -253,6 +253,29 @@ describe('a change of the list while one of its records is not there', () => {
   });
 });
 
+describe('a record that says that one is lost', () => {
+  // Written by hand: no command stores as lost one that the same record comes after.
+  const itsOwn: PeopleRecordCase = { id: 'a2', after: ['a1'], list: [ada, marta, pedro], add: [ada], lost: ['a1'] };
+  const named = [{ file: fileOf('a2'), problem: expect.stringContaining(missing('a1')) as string }];
+
+  it('does not count when it comes after that one itself', async () => {
+    await save(itsOwn);
+    expect(await problems()).toMatchObject(named);
+    expect(lostIn(await add(pedro))).toEqual([change('a1')]);
+    await endsWell();
+  });
+
+  it('does not count either when another one comes after it', async () => {
+    await save(itsOwn, { id: 'a3', after: ['a2'], list: [ada, marta, pedro], add: [pedro] });
+    expect(await problems()).toMatchObject(named);
+  });
+
+  it('counts when it comes after another one', async () => {
+    await save({ ...itsOwn, lost: [] }, { id: 'a3', after: ['a2'], list: [ada, marta, pedro], add: [pedro], lost: ['a1'] });
+    await endsWell();
+  });
+});
+
 describe('two branches', () => {
   it('that each stored a lost record need one change of the list, or none when they say the same', async () => {
     await save(...three, { id: 'b1', after: ['a3'], list: [ada, ana, marta, pedro], add: [ana], lost: ['a1'] }, { id: 'c1', after: ['a3'], list: [ada, marta, pedro], add: [pedro], lost: ['a2'] });
