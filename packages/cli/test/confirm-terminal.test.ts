@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, comes, env, firstCheck, held, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, comes, env, fg, firstCheck, held, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
 
 // How the answer is read (ADR-0024, "How a person answers"), with the real program in a real terminal. The other two questions are in
 // start-terminal.test.ts, and everything else of the command is in confirm.test.ts.
@@ -202,7 +202,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     ['y', 0],
     ['n', 1],
   ])('goes on asking after Ctrl-Z and fg, and what is typed then answers: %s', async (key, expected) => {
-    const terminal = open({ through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
+    const terminal = open({ through: fg });
     await terminal.seen(prompt);
     await terminal.answer('\u001a');
     await terminal.seen(stoppedByCtrlZ);
@@ -218,7 +218,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     ['y\r', 0],
     ['\r', 1],
   ])('asks again after Ctrl-Z and fg, and what was typed before the Ctrl-Z does not answer: %j', async (keys, expected) => {
-    const terminal = open({ through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
+    const terminal = open({ through: fg });
     await terminal.seen(prompt);
     await terminal.answer('y');
     terminal.type('\u001a');
@@ -235,7 +235,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     ['y\r', 0],
     ['\r', 1],
   ])('asks again after a Ctrl-Z, and fg, that comes when nothing counts yet, with a y before it: %j', async (keys, expected) => {
-    const terminal = open({ load: held, moment: 'after', through: 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?' });
+    const terminal = open({ load: held, moment: 'after', through: fg });
     await terminal.seen('[held]');
     terminal.type('y\u001a');
     await terminal.seen(stoppedByCtrlZ);
@@ -253,7 +253,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     ['y\r', 0],
     ['\r', 1],
   ])('does not count what was typed while another program had it stopped, when nothing counted yet: %j', async (keys, expected) => {
-    const terminal = open({ load: stopped, through: `set -m; was=$(stty -g); "$@"; ${bringBack}` });
+    const terminal = open({ load: stopped, through: `was=$(stty -g); "$@"; ${bringBack}` });
     await terminal.seen('[stopped]');
     terminal.type('y');
     await terminal.seen(prompt, 2);
@@ -270,7 +270,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     ['y\r', 'y\r', 0],
     ['y\r', '\r', 1],
   ])('does not count what was typed while another program had it stopped at the question: %j, and then %j', async (typed, keys, expected) => {
-    const terminal = open({ through: `set -m; was=$(stty -g); ${sayingWhich}; ${bringBack}` });
+    const terminal = open({ through: `was=$(stty -g); ${sayingWhich}; ${bringBack}` });
     await terminal.seen(prompt);
     await setTimeout(300);
     process.kill(processOf(terminal), 'SIGSTOP');
@@ -285,7 +285,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
   // With no shell nothing else is written meanwhile, and the terminal is not left in lines.
   it.each([80, 30])('asks again in a line of its own, and what was typed meanwhile does not answer, when it goes on with no shell: %i columns', async (columns) => {
     const before = await stored();
-    const terminal = open({ columns, through: sayingWhich });
+    const terminal = open({ columns, through: `exec ${sayingWhich}` });
     await terminal.seen(prompt);
     await setTimeout(300);
     process.kill(processOf(terminal), 'SIGSTOP');

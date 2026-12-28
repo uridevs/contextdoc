@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, env, firstCheck, held, noTerminal, noTurn, openTerminal, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, env, fg, firstCheck, held, noTerminal, noTurn, openTerminal, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
 
 // The two questions that start the list of who can answer (ADR-0024, "The list"), with the real program in a real terminal. How an
 // answer is read is the same as in confirm, and confirm-terminal.test.ts has more of it. Everything else is in people.test.ts.
@@ -12,7 +12,6 @@ if (noTerminal !== undefined) process.stderr.write(`start-terminal.test.ts is sk
 
 const pedro = 'Pedro Example';
 const prompt = 'Start the list of who can answer? Only y or yes starts it: ';
-const fg = 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?';
 let folder: string;
 let program: string;
 let workspace: string;

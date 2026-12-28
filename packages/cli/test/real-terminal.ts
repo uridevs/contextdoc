@@ -17,6 +17,8 @@ export const noTerminal = status === 0 ? undefined : 'no real terminal to answer
 export const repository = join(import.meta.dirname, '..', '..', '..');
 /** Modules that Node loads before the program. */
 export const [noTurn, held, stopped, comes] = ['no-turn.mjs', 'held.mjs', 'stopped.mjs', 'comes.mjs'].map((name) => pathToFileURL(join(import.meta.dirname, name)).href);
+/** What a person does with Ctrl-Z and fg, for through: says that the command stopped, brings it back, and ends as it does. */
+export const fg = '"$@"; echo "[stopped with $?]"; fg; exit $?';
 // What a shell says of a command that Ctrl-Z stopped: the number of that signal is not the same on Linux and on macOS.
 export const stoppedByCtrlZ = `[stopped with ${String(128 + constants.signals.SIGTSTP)}]`;
 /** What is said when something came when nothing counted yet. Then it is asked again. */
@@ -49,6 +51,8 @@ export function env(): Record<string, string | undefined> {
     GIT_CONFIG_NOSYSTEM: '1',
     CLAUDE_CODE_CHILD_SESSION: undefined,
     CODEX_CI: undefined,
+    // An interactive bash cuts and writes the history of whoever runs the tests, also with --norc.
+    HISTFILE: '',
   };
 }
 
@@ -108,13 +112,16 @@ export interface Options {
   moment?: 'before' | 'after' | undefined;
   /** What comes.mjs, when it is the one that is loaded, brings, and in which turns after the question. */
   coming?: Readonly<Record<number, string>>;
-  /** What a shell does with the command, which is "$@". */
+  /** What the shell of a person does with the command, which is "$@". */
   through?: string;
 }
 
+// The bash of macOS is 3.2, which hears that a command stopped only when it is interactive: with set -m alone it waits for ever.
+const shell = ['bash', '--norc', '--noprofile', '-i', '-c'];
+
 export function openTerminal({ program, workspace, command: asked, prompt, columns = 80, input = 'terminal', output = 'terminal', typedBefore = '', load, moment, coming, through }: Options): Opened {
   const command = [process.execPath, ...(load === undefined ? [] : ['--import', load]), program, ...asked];
-  const args = [String(columns), input, output, ...(through === undefined ? [] : ['bash', '-c', through, 'bash']), ...command];
+  const args = [String(columns), input, output, ...(through === undefined ? [] : [...shell, through, 'bash']), ...command];
   const child = spawn('python3', [join(import.meta.dirname, 'terminal.py'), ...args], {
     cwd: workspace,
     env: { ...env(), TYPED_BEFORE: typedBefore, TYPED: `${workspace}-typed`, HELD: moment, COMING: JSON.stringify(coming), PROMPT: prompt },
