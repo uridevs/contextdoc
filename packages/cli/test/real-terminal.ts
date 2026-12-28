@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdir, symlink } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { constants } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,8 +19,19 @@ export const repository = join(import.meta.dirname, '..', '..', '..');
 export const [noTurn, held, stopped, comes] = ['no-turn.mjs', 'held.mjs', 'stopped.mjs', 'comes.mjs'].map((name) => pathToFileURL(join(import.meta.dirname, name)).href);
 /** What a person does with Ctrl-Z and fg, for through: says that the command stopped, brings it back, and ends as it does. */
 export const fg = '"$@"; echo "[stopped with $?]"; fg; exit $?';
+/** The same, but the shell waits until typedAtTheShell has typed: what is typed then is there before the program takes the terminal again. */
+export const fgOnceTyped = '"$@"; echo "[stopped with $?]"; until [ -e "$TYPED-at-the-shell" ]; do sleep 0.05; done; fg; exit $?';
 // What a shell says of a command that Ctrl-Z stopped: the number of that signal is not the same on Linux and on macOS.
 export const stoppedByCtrlZ = `[stopped with ${String(128 + constants.signals.SIGTSTP)}]`;
+/** Leaves with Ctrl-Z, types that at the shell of fgOnceTyped, and lets it bring the program back. */
+export async function typedAtTheShell(terminal: Opened, workspace: string, keys: string): Promise<void> {
+  terminal.type('\u001a');
+  await terminal.seen(stoppedByCtrlZ);
+  terminal.type(keys);
+  // The terminal is in lines, and shows what is typed.
+  await terminal.seen(`${stoppedByCtrlZ}\r\n${keys}`);
+  await writeFile(`${workspace}-typed-at-the-shell`, '');
+}
 /** What is said when something came when nothing counted yet. Then it is asked again. */
 export const askedAgain = 'What was typed so far does not answer it, so it is asked again.';
 
