@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // and vitest only reads the configuration of the folder it is run from: so each package has to have one.
 // The settings of git of that computer do not reach a test either, nor the variables of the tool: with them, a test that needs
 // a name in git and does not say so passes where there is one, and fails where there is none, as in the CI.
+// The only setting that is left is the one that keeps git from going on in the background after a commit.
 
 const repository = join(import.meta.dirname, '..');
 const packages = ['packages', 'fixtures'].flatMap((folder) =>
@@ -47,6 +48,9 @@ describe('the git variables and settings of whoever runs the tests', () => {
       // To a folder that is not there: should something use them, it writes nowhere.
       env: { ...process.env, GIT_DIR: join(repository, 'none', '.git'), GIT_AUTHOR_NAME: 'Whoever runs them', CONTEXTDOC_ACTOR_NAME: 'Whoever runs them', HOME: home, USERPROFILE: home },
     });
-    expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? '')).toEqual({ left: ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'], settings: '' });
+    expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? '')).toEqual({
+      left: ['GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_NOSYSTEM', 'GIT_CONFIG_VALUE_0'],
+      settings: 'maintenance.auto=false\n',
+    });
   });
 });
