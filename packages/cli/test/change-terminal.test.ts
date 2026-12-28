@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, env, noTerminal, noTurn, openTerminal, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, env, firstCheck, noTerminal, noTurn, openTerminal, type Opened, type Options } from './real-terminal.js';
 
 // The questions of people add and people remove (ADR-0024, "The list"), with the real program in a real terminal. How an answer is read is
 // the same as in confirm, and confirm-terminal.test.ts has more of it. Everything else is in people.test.ts.
@@ -12,6 +12,7 @@ import { askedAgain, buildProgram, closeTerminals, env, noTerminal, noTurn, open
 if (noTerminal !== undefined) process.stderr.write(`change-terminal.test.ts is skipped, ${noTerminal}\n`);
 
 const [ada, marta, pedro] = ['Ada Example', 'Marta Example', 'Pedro Example'];
+const toAdd = 'Add 1 person to the list of who can answer? Only y or yes adds them: ';
 let folder: string;
 let program: string;
 let workspace: string;
@@ -21,6 +22,8 @@ beforeAll(async () => {
   if (noTerminal !== undefined) return;
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-change-terminal-')));
   program = await buildProgram(folder);
+  await makeWorkspace();
+  await firstCheck({ program, workspace, command: ['people', 'add', marta], prompt: toAdd });
 }, 120_000);
 
 afterAll(async () => {
@@ -33,6 +36,10 @@ const listNow = (): unknown => (JSON.parse(ctxdoc('people', '--json')) as { list
 
 beforeEach(async (context) => {
   context.skip(noTerminal !== undefined, noTerminal);
+  await makeWorkspace();
+});
+
+async function makeWorkspace(): Promise<void> {
   count += 1;
   workspace = join(folder, `project-${String(count)}`);
   await mkdir(workspace);
@@ -42,7 +49,7 @@ beforeEach(async (context) => {
   const { name, text } = peopleRecord({ id: 'a1', list: [ada, pedro] });
   await mkdir(changes());
   await writeFile(join(changes(), `${name}.yaml`), text);
-});
+}
 
 afterEach(closeTerminals);
 
@@ -53,7 +60,7 @@ async function stored(): Promise<[string, string][]> {
 }
 
 describe.each([
-  { what: 'add', who: marta, prompt: 'Add 1 person to the list of who can answer? Only y or yes adds them: ', left: [ada, marta, pedro] },
+  { what: 'add', who: marta, prompt: toAdd, left: [ada, marta, pedro] },
   { what: 'remove', who: ada, prompt: 'Remove 1 person from the list of who can answer? Only y or yes removes them: ', left: [pedro] },
 ])('the question of people $what in a real terminal', { timeout: 60_000 }, ({ what, who, prompt, left }) => {
   const open = (options: Partial<Options> = {}): Opened => openTerminal({ program, workspace, command: ['people', what, who], prompt, ...options });
