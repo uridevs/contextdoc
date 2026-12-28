@@ -199,6 +199,12 @@ describe('a change of the list while one of its records is not there', () => {
     await endsWell();
   });
 
+  it('says of one to add that a change took them out before, also when the record right before that change is not there', async () => {
+    await save({ id: 'a1', list: [marta, pedro] }, { id: 'a2', after: ['a1'], list: [ana, marta, pedro], add: [ana] }, { id: 'a3', after: ['a2'], list: [ana, pedro], add: [], remove: [marta] });
+    lose('a2');
+    expect((await ask('add', ana, marta)).takenOutBefore).toEqual([marta]);
+  });
+
   it('gives once one that several come after, with each of their files', async () => {
     await save({ id: 'a1', list: [pedro] }, { id: 'a2', after: ['a1'], list: [ada, pedro], add: [ada] }, { id: 'a3', after: ['a1'], list: [ada, pedro], add: [ada] });
     lose('a1');
@@ -371,12 +377,46 @@ describe('an answer of somebody whom a lost record added', () => {
     await endsWell();
   });
 
+  it('counts when only one of those that the record comes after is not there', async () => {
+    await save({ id: 'a1', list: [marta, pedro] });
+    await confirmAs(marta);
+    await save(
+      { id: 'a1', list: [pedro] },
+      { id: 'b1', after: ['a1'], list: [marta, pedro], add: [marta] },
+      { id: 'c1', after: ['a1'], list: [marta, pedro], add: [marta] },
+      { id: 'd1', after: ['b1', 'c1'], list: [pedro], add: [], remove: [marta] },
+    );
+    lose('b1');
+    // The one that is there, written by hand, does not say that it added her.
+    await save({ id: 'c1', after: ['a1'], list: [marta, pedro], add: [pedro] });
+    expect((await checkClaims({ store, anchoring })).toReview).toEqual([]);
+  });
+
   it('does not count when no record that is there has them', async () => {
     await save({ id: 'a1', list: [marta, pedro] });
     await confirmAs(marta);
     await save({ id: 'a1', list: [ana, pedro] }, { id: 'a2', after: ['a1'], list: [pedro], add: [], remove: [ana] });
     lose('a1');
     expect((await checkClaims({ store, anchoring })).toReview).toMatchObject([{ records: [expect.stringContaining(`was answered by ${marta}, whom no change record ever added`) as string] }]);
+  });
+
+  it('does not count for being taken out when the record before is there and did not add them', async () => {
+    await save({ id: 'a1', list: [marta, pedro] });
+    await confirmAs(marta);
+    // The first one written by hand. The next one leaves what it says, so nothing else names it.
+    await save({ id: 'a1', list: [marta, pedro], add: [pedro] }, { id: 'a2', after: ['a1'], list: [pedro], add: [], remove: [marta] });
+    expect((await checkClaims({ store, anchoring })).toReview).toMatchObject([{ records: [expect.stringContaining('whom no change record ever added') as string] }]);
+  });
+
+  it('does not count for a list that comes after a record of something else, which is there', async () => {
+    await save({ id: 'a1', list: [marta, pedro] });
+    await confirmAs(marta);
+    const [ofAClaim = ''] = (await store.files('change')).flatMap((file) => (file.ok && file.text.includes('op: add') ? (/chg-(\w{8})/.exec(file.name)?.[1] ?? []) : []));
+    await save({ id: 'a1', after: [ofAClaim], list: [marta, pedro], add: [pedro] });
+    const { toReview, problems: named } = await checkClaims({ store, anchoring });
+    expect(toReview).toMatchObject([{ records: [expect.stringContaining('whom no change record ever added') as string] }]);
+    // And it is not named as one that is not there.
+    expect(named.filter(({ file }) => file.startsWith('changes/'))).toMatchObject([{ file: fileOf('a1'), problem: expect.stringContaining('which is not a record of the list of who can answer') as string }]);
   });
 
   it('is not given by a list whose records before it are all there: only who is in what was added counts', async () => {
