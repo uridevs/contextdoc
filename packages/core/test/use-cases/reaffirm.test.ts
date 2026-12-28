@@ -1376,6 +1376,7 @@ describe('what unlink, link and check say after a reaffirm', () => {
     await linkTest(bulkTest);
     const first = await confirm();
     code.set(price, 'other');
+    code.set(notice, 'once');
     code.set(bulkTest, '9001');
     await editClaim((claim) => ({ ...claim, text: other }));
     const file = await reaffirm();
@@ -1386,7 +1387,9 @@ describe('what unlink, link and check say after a reaffirm', () => {
     expect(await problems()).toEqual([]);
 
     const good = test({ fingerprint: 'v1:9001', strength: 'asserts-real', acceptedIn: changeOf(file) })(isTied(price, 'v1:other')({ ...left, text: other }));
-    for (const its of [good, { ...left, text: other }, isTied(price, 'v1:other')(left)]) {
+    // The tie that it let go of too, put back by hand.
+    const withNotice = (value: string): Claim => ({ ...good, anchors: [...good.anchors, { target: notice, mode: 'body', fingerprint: `v1:${value}` }] });
+    for (const its of [good, { ...left, text: other }, isTied(price, 'v1:other')(left), withNotice('once')]) {
       await editClaim(() => its);
       expect(await problems()).toEqual([]);
       await isInDoubt();
@@ -1464,6 +1467,18 @@ describe('what unlink, link and check say after a reaffirm', () => {
 
 describe('a record of the list and one of a claim that are both lost', () => {
   const list = 'chg-000000a1';
+
+  it('are stored in the order of their ids, and not in the one of the question', async () => {
+    const claim = await add();
+    await link([price], { claim });
+    const { ids } = context;
+    context = { ...context, ids: { next: (prefix) => encodeId(prefix, [0, 0, 0, 0, 2]) } };
+    const first = await confirm(ada, claim);
+    context = { ...context, ids };
+    lose('changes/2026-12-26-chg-00000003.yaml', first);
+    expect((await ask(claim)).lost.map(({ change }) => change)).toEqual(['chg-00000003', 'chg-00000002']);
+    expect(await operationIn(await reaffirm(pedro, claim))).toMatchObject({ lost: ['chg-00000002', 'chg-00000003'] });
+  });
 
   it('are each stored by the answer that is about it, and by no other', async () => {
     await link([price]);
