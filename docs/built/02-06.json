@@ -22,7 +22,7 @@
     "When the list or the name of the person changes while the question is open, a yes saves nothing, and the message says to start again.",
     "After joining two branches that changed the list, only whoever is in the last change of both can answer. If the two do not say the same, the check does not end well until the list is changed again. Whoever is not in both stays out, unless that change adds them.",
     "When a record of the list is not there and another one comes after it, the check names it and does not end well. The question names it first and says how to put it back from git. If the record comes back while the question is open, a yes saves nothing.",
-    "While a record of the list is not there, somebody who is already on it can be added again, to leave the list as it is.",
+    "Until a change stores that the record is lost, somebody who is already on the list can be added again, to leave the list as it is.",
     "A change of the list does not count on another computer until it gets there through git. Until then, somebody who was taken out can go on answering there.",
     "The names stay in the change records of the store and in the history of git after somebody leaves the list."
   ],
