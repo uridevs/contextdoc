@@ -165,7 +165,7 @@ ctxdoc people remove "Marta Example"
 When a record of the list is not there and another one comes after it, `check` and `lint` fail and name it. Until it is back, or a change of the list stores that it is lost, look well at who can answer: the records before it count again as last ones.
 
 1. **Look for it first.** Run the change of the list that you want or, to leave it as it is, `ctxdoc people add` with a name that is already on it. When nobody can answer, one of those that `check` names runs `ctxdoc people start` in its place. The question names the record, and says how to look for it in git and put it back. Press Enter, which saves nothing, and do it.
-2. **If nobody has it,** run the same command again and answer `y`. The change stores that the record is lost, and `check` and `lint` do not name it any more.
+2. **If nobody has it,** run the same command again and answer `y`. In `ctxdoc people add`, name too whoever would stay out and has to stay on the list. The change stores that the record is lost, and `check` and `lint` do not name it any more.
 
 If the file comes back after that, there is nothing to do, unless another record of the list is missing too. Then `check` can fail again, and one more change of the list settles it.
 

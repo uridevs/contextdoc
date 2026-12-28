@@ -375,7 +375,7 @@ describe('what check and lint say of it', () => {
     expect(await problems()).toEqual([
       {
         file: fileOf('a2'),
-        problem: `${missing('a1')}: ${howBack} leave this file as it is: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Only these can answer now, and change the list:`,
+        problem: `${missing('a1')}: ${howBack} leave this file as it is: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Name there too whoever would stay out and has to stay on the list. Only these can answer now, and change the list:`,
         names: [ada, marta, pedro],
       },
     ]);

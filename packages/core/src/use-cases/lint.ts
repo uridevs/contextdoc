@@ -206,7 +206,7 @@ function whenItIsLost(recorded: Recorded): { what: string; names?: readonly stri
   if (list.length === 0) {
     return { what: `${leaveIt}: starting the list again stores that it is lost. Nobody can answer now, and any of these can start it again with ctxdoc people start:`, names: inSome };
   }
-  return { what: `${leaveIt}: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Only these can answer now, and change the list:`, names: list };
+  return { what: `${leaveIt}: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Name there too whoever would stay out and has to stay on the list. Only these can answer now, and change the list:`, names: list };
 }
 
 /** What stops every command that stores a name, an owner or an answer: any of these can be what says who is on the list (ADR-0024). */
