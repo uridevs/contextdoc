@@ -1,0 +1,41 @@
+{
+  "kind": "new",
+  "part": "Claims",
+  "summary": "Whoever is on the list of who can answer can let go of code or a test that a claim should not be tied to.",
+  "can": [
+    "Let go of one or more pieces of code or tests of a claim, with a reason, so that it does not depend on something that has nothing to do with it.",
+    "See, before you answer, what is let go of, what the claim is still tied to, whether each of them has changed, and how the claim is left.",
+    "See which claims are tied to no code: they are shown as not tied.",
+    "Know that a claim has lost a tie, for example because somebody took it out of the file of the claim by hand, and which change record still has it."
+  ],
+  "rules": [
+    "Only y or yes lets go. With any other answer, or none, nothing is saved. When one of the things that the command names is refused, nothing of the command is saved.",
+    "Somebody whose name is not on the list is refused before the question. So is an agent, when the tool can tell that it started the command.",
+    "What is let go of does not count any more, nor does a change of it already made in another branch. If the claim is still tied to something that has that code inside, such as its whole file, a change there still counts, and the question says so.",
+    "It confirms nothing. A confirmed claim stays confirmed, with who confirmed it and when. The reason, the name and the date are kept in a change record.",
+    "It clears no doubt. A claim that was in doubt stays in doubt, also if its code goes back to what it was.",
+    "While some code of a claim cannot be read, only that code can be let go of, and the claim is left in doubt.",
+    "The claim that says what a capability is for is never shown as \"not tied\". Those words only inform: the check names no claim because of them.",
+    "When a claim loses a tie and nobody let go of it, the check names the claim, the tie and the change record that has it, does not end well, and the claim is in doubt. The tie can be put back as that record has it. It can also be let go of, and then the claim stays in doubt until somebody reviews it. While a change record cannot be read, the check names that record, and until it is mended the claim may not be named nor shown in doubt.",
+    "A tie that is lost is not linked again if its code or its test has changed since, because that would hide the change.",
+    "When two branches are joined and only one side is kept, what was let go of in the other side does not count.",
+    "The command to review a claim that is in doubt is not there yet."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later and pnpm, install and build. A person has to do these steps, in a terminal that no agent opened. Every step runs from the root of the clone. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is, and give git a name for you in this clone. It prints nothing. Run: cp -R fixtures/sample-store try-02-11 && git config user.name \"Ada Example\"",
+    "Start the list of who can answer. Write y and press Enter: it says that the list was started with Ada Example. Run: node packages/cli/dist/bin.js people start --store try-02-11",
+    "Tie the rule of the five copies, by mistake, to the function that sends the notices. It says that it was linked. Run: node packages/cli/dist/bin.js link clm-00000002 fixtures/sample-app/src/notification.ts#notifyCustomer --store try-02-11",
+    "Confirm that rule. Write y and press Enter: it says that the rule was confirmed. Run: node packages/cli/dist/bin.js confirm clm-00000002 --store try-02-11",
+    "As Marta, who is not on the list, let go of that function. It is refused with no question, and it says that Ada Example can answer. Run: git config user.name \"Marta Example\" && node packages/cli/dist/bin.js unlink clm-00000002 fixtures/sample-app/src/notification.ts#notifyCustomer --reason \"The discount has nothing to do with the notice.\" --store try-02-11",
+    "Do the same as Ada. It shows what is let go of and what the rule is still tied to, and asks. Write y and press Enter: it says that it was let go of. Run: git config user.name \"Ada Example\" && node packages/cli/dist/bin.js unlink clm-00000002 fixtures/sample-app/src/notification.ts#notifyCustomer --reason \"The discount has nothing to do with the notice.\" --store try-02-11",
+    "Change that function, and see the capability. The rule is still confirmed by Ada Example. Run: perl -pi -e 's/attempt = 0/attempt = 1/' fixtures/sample-app/src/notification.ts && node packages/cli/dist/bin.js show order-pricing --store try-02-11",
+    "Let go of the only code of the rule on the tax. The question says that no change in the code will put it in doubt. Write y and press Enter. Run: node packages/cli/dist/bin.js unlink clm-00000004 fixtures/sample-app/src/pricing.ts#priceOrder --reason \"To try it.\" --store try-02-11",
+    "See the capability. The rule on the tax is not tied. Run: node packages/cli/dist/bin.js show order-pricing --store try-02-11",
+    "Put the function back as it was, and take a tie of the rule of the five copies out of the file by hand. It prints nothing. Run: git restore fixtures && perl -0pi -e 's/ +- target: \\S+#BULK_QUANTITY\\n.*\\n.*\\n//' try-02-11/capabilities/order-pricing.yaml",
+    "Check. The rule of the five copies is in doubt. It names the tie to BULK_QUANTITY and the file that has it, and says to put it back or to let go of it. Run: node packages/cli/dist/bin.js check --store try-02-11",
+    "Let go of it. The question says that the rule stays in doubt. Write y and press Enter. Run: node packages/cli/dist/bin.js unlink clm-00000002 fixtures/sample-app/src/pricing.ts#BULK_QUANTITY --reason \"The price is enough.\" --store try-02-11",
+    "Check again. No tie is missing, and the rule is still in doubt, because a tie was let go of while it was in doubt. Run: node packages/cli/dist/bin.js check --store try-02-11",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-02-11 && git config --unset user.name"
+  ]
+}

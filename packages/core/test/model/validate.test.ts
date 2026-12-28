@@ -375,11 +375,13 @@ describe('validateModel', () => {
       expect(problems({ delta: [people, people] })).toEqual(['delta: must have only the change of the list']);
     });
 
-    it('has what it adds, takes out and comes after only when there is something, and not yet the one that turns roles on', () => {
+    it('has what it adds, takes out, comes after and says to be lost only when there is something, and not yet the one that turns roles on', () => {
       expect(problems({ delta: [{ op: 'people', recordedAt: people.recordedAt, list: ['Pedro Example'] }] })).toEqual([]);
       expect(problems({}, { remove: ['Marta Example'] })).toEqual([]);
-      for (const field of ['after', 'add', 'remove']) expect(problems({}, { [field]: [] })).toEqual([`delta[0].${field}: must have at least one, or not be there`]);
+      for (const field of ['after', 'add', 'remove', 'lost']) expect(problems({}, { [field]: [] })).toEqual([`delta[0].${field}: must have at least one, or not be there`]);
       expect(problems({}, { after: ['Pedro'] })).toEqual(['delta[0].after[0]: must be chg- and 8 characters of lowercase Crockford base32']);
+      expect(problems({}, { lost: ['chg-00000002', 'chg-00000003'] })).toEqual([]);
+      expect(problems({}, { lost: ['Pedro'] })).toEqual(['delta[0].lost[0]: must be chg- and 8 characters of lowercase Crockford base32']);
       expect(problems({}, { anonymize: true })).toEqual(['delta[0].anonymize: unknown key']);
     });
 

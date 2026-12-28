@@ -90,7 +90,7 @@
   "updated": "2026-12-27",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, confirm the ones that are right, and read them back as documents.",
+    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, confirm the ones that are right, let go of the code or the test that a claim should not be tied to, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -154,7 +154,11 @@
           "try": "node packages/cli/dist/bin.js people --help"
         },
         {
-          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, and a claim changed by hand. The rest of the claims are checked, nothing is put back by itself, and each message says what to do and, for a change record that git has, the commands that show its versions and put back the one that a person chooses. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
+          "text": "`ctxdoc unlink` lets go of code or a test that a claim should not be tied to, such as the rule of a discount that is also tied to the function that sends an e-mail. It shows what is let go of and what stays, and asks a person in the terminal, whose name in git has to be on that list. A yes is kept with the reason. After it, a change in that code does not put the claim in doubt, unless the claim is still tied to the whole file. A claim left with no code is shown as not tied, unless it says what the capability is for. Letting go clears no doubt: a claim that was in doubt, or that had lost that tie, stays in doubt until somebody reviews it, and the command to review it is not there yet.",
+          "try": "node packages/cli/dist/bin.js unlink --help"
+        },
+        {
+          "text": "`ctxdoc check` and `ctxdoc lint` say what is missing or wrong in the store itself: a claim whose change record is there and it is not, a record that was deleted, is empty, cannot be opened or is not UTF-8, a claim changed by hand, and one that lost its tie to some code or to a test with nobody letting go of it. The rest of the claims are checked, nothing is put back by itself, and each message says what to do and, for a change record that git has, the commands that show its versions and put back the one that a person chooses. When the `.contextdoc` folder itself is a broken link or cannot be read, every command is refused and names it, and none uses the one of a folder above.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
@@ -182,7 +186,7 @@
     },
     "explain": {
       "problem": "When agents write the code, a team delivers far more of it than anyone can document by hand. A week after a change, only the person who made it knows what the feature really does and why it was built that way. Documentation written once and never checked quietly stops being true.",
-      "idea": "ContextDoc records the part the code cannot say for itself (what a feature is for, its rules, the decisions behind it), ties every sentence to the code it describes, and tells you when that code has changed under it.",
+      "idea": "ContextDoc records the part the code cannot say for itself (what a feature is for, its rules, the decisions behind it), ties its sentences to the code they describe, and tells you when that code has changed under it.",
       "steps": [
         {
           "title": "Capture while the change is made",
@@ -194,7 +198,7 @@
         },
         {
           "title": "Check it against the code",
-          "text": "Every sentence is anchored to a piece of code. When that code changes, the sentence is marked as in doubt. No AI model is involved in this check."
+          "text": "Sentences are anchored to pieces of code. When the code of a sentence changes, that sentence is marked as in doubt. No AI model is involved in this check."
         },
         {
           "title": "A person confirms",
@@ -400,6 +404,10 @@
           {
             "text": "Add people to the list of who can answer, and take them out",
             "status": "done"
+          },
+          {
+            "text": "Let go of code or a test that a claim should not be tied to, and see when a claim has lost a tie",
+            "status": "done"
           }
         ]
       },
@@ -490,7 +498,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces o que ya no están, preguntar cuáles dependen de un fichero, confirmar las que son correctas y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces o que ya no están, preguntar cuáles dependen de un fichero, confirmar las que son correctas, soltar de una afirmación el código o el test al que no debería estar atada y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -554,7 +562,11 @@
           "try": "node packages/cli/dist/bin.js people --help"
         },
         {
-          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, y una afirmación cambiada a mano. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer y, en un registro de cambio que git tiene, los comandos que enseñan sus versiones y vuelven a poner la que elija una persona. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
+          "text": "`ctxdoc unlink` suelta una afirmación de un código o de un test al que no debería estar atada, como la regla de un descuento que también está atada a la función que envía un correo. Enseña qué se suelta y qué se queda, y pregunta en la terminal a una persona, cuyo nombre en git tiene que estar en esa lista. El sí se guarda con el motivo. Desde entonces, un cambio en ese código no pone en duda la afirmación, salvo que siga atada al fichero entero. Una afirmación que se queda sin código se muestra sin atar, salvo la que dice para qué sirve la capacidad. Soltar no quita ninguna duda: una afirmación que estaba en duda, o que había perdido esa atadura, sigue en duda hasta que alguien la revise, y el comando para revisarla todavía no existe.",
+          "try": "node packages/cli/dist/bin.js unlink --help"
+        },
+        {
+          "text": "`ctxdoc check` y `ctxdoc lint` dicen qué falta o qué está mal en el propio almacén: una afirmación que no está aunque sí esté su registro de cambio, un registro borrado, vacío, que no se puede abrir o que no está en UTF-8, una afirmación cambiada a mano y una que ha perdido su atadura a un código o a un test sin que nadie la soltara. El resto de las afirmaciones se comprueba, nada se vuelve a poner solo y cada mensaje dice qué hacer y, en un registro de cambio que git tiene, los comandos que enseñan sus versiones y vuelven a poner la que elija una persona. Cuando la propia carpeta `.contextdoc` es un enlace roto o no se puede leer, todas las órdenes se rechazan y la nombran, y ninguna usa la de una carpeta de más arriba.",
           "try": "node packages/cli/dist/bin.js lint --help"
         },
         {
@@ -582,7 +594,7 @@
     },
     "explain": {
       "problem": "Cuando el código lo escriben agentes, un equipo entrega mucho más del que nadie puede documentar a mano. Una semana después de un cambio, solo quien lo hizo sabe qué hace de verdad la funcionalidad y por qué se construyó así. La documentación que se escribe una vez y nadie comprueba deja de ser cierta sin que nadie lo note.",
-      "idea": "ContextDoc registra lo que el código no puede decir por sí mismo (para qué sirve una funcionalidad, sus reglas, las decisiones que hay detrás), ata cada frase al código que describe y avisa cuando ese código cambia.",
+      "idea": "ContextDoc registra lo que el código no puede decir por sí mismo (para qué sirve una funcionalidad, sus reglas, las decisiones que hay detrás), ata sus frases al código que describen y avisa cuando ese código cambia.",
       "steps": [
         {
           "title": "Capturar mientras se hace el cambio",
@@ -594,7 +606,7 @@
         },
         {
           "title": "Comprobarlo contra el código",
-          "text": "Cada frase está anclada a un trozo de código. Cuando ese código cambia, la frase queda marcada como en duda. En esta comprobación no interviene ningún modelo de IA."
+          "text": "Las frases están ancladas a trozos de código. Cuando cambia el trozo al que está anclada una frase, esa frase queda marcada como en duda. En esta comprobación no interviene ningún modelo de IA."
         },
         {
           "title": "Una persona confirma",
@@ -799,6 +811,10 @@
           },
           {
             "text": "Añadir personas a la lista de quién puede responder, y quitarlas",
+            "status": "done"
+          },
+          {
+            "text": "Soltar una afirmación de un código o de un test al que no debería estar atada, y ver cuándo ha perdido una atadura",
             "status": "done"
           }
         ]

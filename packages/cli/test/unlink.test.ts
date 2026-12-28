@@ -242,6 +242,31 @@ describe('the question', () => {
     expect(prompt(test)).toBe(`Let go of 1 test of ${bulk}, and leave it in doubt? Only y or yes does it: `);
   });
 
+  it('says of a tie that is not in the claim which file has it, and that the claim stays in doubt', async () => {
+    const [tie = ''] = new RegExp(` +- target: ${order}\n +mode: body\n.*\n(?= +tests:\n +- target: ${taxTest})`).exec(await readFile(at(capability), 'utf8')) ?? [];
+    await edit(capability, `${tie}    tests:\n      - target: ${taxTest}`, `    tests:\n      - target: ${taxTest}`);
+    await edit(capability, 'anchors:\n    tests:', 'anchors: []\n    tests:');
+    const asked = await unlink({ id: tax, code: [order], tests: [taxTest] });
+    const said = whole(asked).split('\n');
+    const [, file = ''] = /and (changes\/\S+\.yaml) has that tie/.exec(whole(asked)) ?? [];
+    expect(said).toContain(`  In doubt: it is not tied to ${order}, and ${file} has that tie: put it back as it is there, or let it go with ctxdoc unlink`);
+    const start = said.indexOf('What is let go of:');
+    expect(said.slice(start, start + 5)).toEqual([
+      'What is let go of:',
+      `  Code (whole piece, has not changed): ${order}`,
+      `    It is not in the claim, and ${file} has it.`,
+      '  No change in it counts any more, also one already made in another branch.',
+      `  Test (said to prove: asserts-real, has not changed): ${taxTest}`,
+    ]);
+    expect(said).toContain('The claim is in doubt and stays in doubt, also if the code goes back to what it was.');
+    expect(whole(asked)).not.toContain('is left tied to no code');
+    expect(prompt(asked)).toBe(`Let go of 1 piece of code and 1 test of ${tax}, and leave it in doubt? Only y or yes does it: `);
+    expect(asked.code).toBe(0);
+    expect((await run(['lint'])).code).toBe(0);
+    expect(await shown(tax)).not.toContain('is not tied to');
+    expect(await shown(tax)).toContain('[in-doubt, not tied]');
+  });
+
   it('says of a purpose with no code left all but the mark, which it never has', async () => {
     const added = await run(['claim', 'add', 'order-pricing', '--kind', 'purpose', '--audience', 'both', '--text', 'The customer knows what to pay.', '--source', 'pr:1']);
     const id = /clm-\w{8}/.exec(added.stdout)?.[0] ?? '';

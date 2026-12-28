@@ -4,8 +4,9 @@ import { problemsOfNewTexts } from '../model/texts.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
+import type { KindOfTie, TieNotThere } from './as-recorded.js';
 import { assertClaimId, findClaim } from './link.js';
-import { readWithRecords } from './lint.js';
+import { readWithRecords, tiesNotThereOf } from './lint.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { linesOfWhy, shownWithItsTies, type ShownStatus, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -19,7 +20,7 @@ export interface UnlinkContext extends AnswerContext {
 
 export interface UnlinkInput {
   claim: string;
-  /** The code to let go of, each one as the claim has it. */
+  /** The code to let go of, each one as the claim has it or, when it has to have it and does not, as its records do. */
   targets: readonly string[];
   /** The same for its tests. */
   tests: readonly string[];
@@ -54,19 +55,24 @@ export interface UnlinkQuestion {
   list: readonly string[];
 }
 
-/** In the order of the claim. One that it has twice is there twice. */
+/** In the order of the claim, and then those that it does not have. One that it has twice is there twice. */
 export interface TiesInQuestion {
   code: readonly CodeTie[];
   tests: readonly TestTie[];
 }
 
-export interface CodeTie extends TieNow {
+interface TieInQuestion extends TieNow {
+  /** The record that has it, when the claim has to have it and does not. */
+  onlyIn?: string;
+}
+
+export interface CodeTie extends TieInQuestion {
   target: string;
   /** What counts of it. */
   mode: AnchorMode;
 }
 
-export interface TestTie extends TieNow {
+export interface TestTie extends TieInQuestion {
   target: string;
   /** How much it is said to prove. */
   strength?: TestStrength;
@@ -81,7 +87,7 @@ export function askToUnlink(context: UnlinkContext, input: UnlinkInput): Promise
 export function unlinkClaim(context: UnlinkContext, shown: UnlinkQuestion): Promise<SavedAnswer> {
   const targetsOf = (ties: readonly { target: string }[]): string[] => [...new Set(ties.map(({ target }) => target))];
   const input: UnlinkInput = { claim: shown.claim.id, targets: targetsOf(shown.goes.code), tests: targetsOf(shown.goes.tests), reason: shown.reason };
-  return saveAsShown(context.store, shown, () => prepare(context, input), ({ capability, question }) => {
+  return saveAsShown(context.store, shown, () => prepare(context, input), ({ capability, question, notThere }) => {
     const { claim: before, goes, leaves, name, reason } = question;
     const { id, answeredIn, text } = before;
     const change = context.ids.next('chg');
@@ -99,28 +105,38 @@ export function unlinkClaim(context: UnlinkContext, shown: UnlinkQuestion): Prom
         ...{ op: 'unlink', claim: id, recordedAt: timestampOf(context.clock) },
         ...(answeredIn !== undefined && { after: answeredIn }),
         ...{ status, text, ...left, why: reason },
-        from: { ...(code.go.length > 0 && { anchors: code.go }), ...(tests.go.length > 0 && { tests: tests.go }) },
+        from: tiesOf([...code.go, ...notThere.anchors], [...tests.go, ...notThere.tests]),
       },
     });
   });
 }
 
 /** Everything that a question has, or why nobody can answer it. Whoever cannot answer is told only that. */
-async function prepare(context: UnlinkContext, { claim: id, targets, tests: testTargets, reason }: UnlinkInput): Promise<{ capability: Capability; question: UnlinkQuestion }> {
+async function prepare(context: UnlinkContext, { claim: id, targets, tests: testTargets, reason }: UnlinkInput): Promise<{ capability: Capability; question: UnlinkQuestion; notThere: Required<Ties> }> {
   const { store, anchoring } = context;
   assertClaimId(id);
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   if (claim.status === 'retired') throw new CommandError(`${id} is retired, so nothing that it is tied to counts any more. Nothing was saved`);
-  assertCanLetGo(capability, claim, { targets, tests: testTargets, reason });
+  const lacks = tiesNotThereOf(claim, recorded);
+  assertCanLetGo(capability, claim, lacks, { targets, tests: testTargets, reason });
 
-  const { shown, nowOf } = await shownWithItsTies(claim, recorded, anchoring);
+  // The one that is let go of is the one of the file that is named.
+  const asRecorded = (kind: KindOfTie, given: readonly string[]): TieNotThere['ties'] =>
+    lacks.flatMap((one) => (one.kind === kind && given.includes(one.target) ? one.ties.slice(0, 1) : []));
+  const codeNotThere = asRecorded('anchors', targets) as { file: string; tie: Anchor }[];
+  const testsNotThere = asRecorded('tests', testTargets) as { file: string; tie: TestRef }[];
+  const notThere = { anchors: codeNotThere.map(({ tie }) => tie), tests: testsNotThere.map(({ tie }) => tie) };
+  const { shown, nowOf } = await shownWithItsTies(claim, notThere, recorded, anchoring);
   const inCode = parted(claim.anchors, targets);
   const inTests = parted(claim.tests ?? [], testTargets);
   const codeTie = (anchor: Anchor): CodeTie => ({ target: anchor.target, mode: anchor.mode, ...nowOf(anchor) });
   const testTie = (test: TestRef): TestTie => ({ target: test.target, ...(test.strength !== undefined && { strength: test.strength }), ...nowOf(test) });
-  const goes = { code: inCode.go.map(codeTie), tests: inTests.go.map(testTie) };
+  const goes = {
+    code: [...inCode.go.map(codeTie), ...codeNotThere.map(({ file, tie }) => ({ ...codeTie(tie), onlyIn: file }))],
+    tests: [...inTests.go.map(testTie), ...testsNotThere.map(({ file, tie }) => ({ ...testTie(tie), onlyIn: file }))],
+  };
   const stays = { code: inCode.stay.map(codeTie), tests: inTests.stay.map(testTie) };
 
   const notRead = (shown.why?.code ?? []).filter(({ inDoubt }) => !inDoubt);
@@ -134,31 +150,41 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
     ...{ capability: capability.id, claim, status: shown.status, why: linesOfWhy(shown), goes, stays, reason },
     leaves: {
       inDoubt: shown.status === 'in-doubt' || goes.code.some(({ is }) => is === 'cannot-be-read'),
-      noCode: goes.code.length > 0 && stays.code.length === 0,
+      noCode: inCode.go.length > 0 && inCode.stay.length === 0,
     },
     ...{ name, list: recorded.people.list },
   };
-  return { capability, question };
+  return { capability, question, notThere };
 }
 
-function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs = [] }: Claim, { targets, tests, reason }: Omit<UnlinkInput, 'claim'>): void {
+type Ties = Pick<Claim, 'anchors' | 'tests'>;
+
+/** With only the lists that have something. */
+function tiesOf(anchors: Anchor[], tests: TestRef[]): Partial<Ties> {
+  return { ...(anchors.length > 0 && { anchors }), ...(tests.length > 0 && { tests }) };
+}
+
+function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs = [] }: Claim, lacks: readonly TieNotThere[], { targets, tests, reason }: Omit<UnlinkInput, 'claim'>): void {
   if (targets.length + tests.length === 0) throw new CommandError('nothing to let go of was given: name some code or a test that the claim is tied to. Nothing was saved');
   assertReason(reason);
 
   // As they are stored, and not as a link would take them today: an old tie can be let go too.
   const isIn = (ties: readonly { target: string }[], target: string): boolean => ties.some((tie) => tie.target === target);
-  const whyNot = (its: readonly { target: string }[], others: readonly { target: string }[], ofTheOther: string) => (target: string, index: number, given: readonly string[]): string[] => {
+  const whyNot = (its: readonly { target: string }[], kind: KindOfTie, others: readonly { target: string }[], asTheOther: string) => (target: string, index: number, given: readonly string[]): string[] => {
     if (given.indexOf(target) !== index) return [`${target}: is given twice`];
-    if (isIn(its, target)) return [];
-    return [`${target}: the claim is ${isIn(others, target) ? ofTheOther : 'not tied to it'}`];
+    const lacking = lacks.filter((one) => one.target === target);
+    if (isIn(its, target) || lacking.some((one) => one.kind === kind)) return [];
+    if (isIn(others, target)) return [`${target}: the claim is tied to it ${asTheOther}`];
+    const [first] = lacking;
+    return [`${target}: ${first === undefined ? 'the claim is not tied to it' : `${first.file} has that tie of the claim ${asTheOther}`}`];
   };
   const given = [...targets, ...tests];
   const problems = [
-    ...targets.flatMap(whyNot(anchors, testRefs, 'tied to it as a test: give it with --test')),
-    ...tests.flatMap(whyNot(testRefs, anchors, 'tied to it as code, and not as a test')),
+    ...targets.flatMap(whyNot(anchors, 'anchors', testRefs, 'as a test: give it with --test')),
+    ...tests.flatMap(whyNot(testRefs, 'tests', anchors, 'as code, and not as a test')),
   ];
   // Of one that it has and was given in another way, the problem itself says what to do.
-  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs], target)) ? '' : `: ctxdoc show ${capability.id} says what it is tied to`;
+  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs, ...lacks], target)) ? '' : `: ctxdoc show ${capability.id} says what it is tied to`;
   if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved${whereToLook}`, problems);
 }
 

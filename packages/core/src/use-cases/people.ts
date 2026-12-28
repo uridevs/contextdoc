@@ -2,6 +2,7 @@ import { asOneName } from '../model/person-names.js';
 import { sortIds } from '../ports/store.js';
 import type { KeptRecord } from './as-recorded.js';
 import type { LintProblem } from './lint.js';
+import { lostIn } from './lost.js';
 
 // The list of who can answer (ADR-0024, "The list"). It stops slips and shortcuts: whoever changes the files by hand
 // can get past it, and a name in git proves nothing about who a person is.
@@ -14,13 +15,15 @@ export interface People {
   last: readonly string[];
   /** Whoever is in one of the last records. While the list has nobody, they can start it again. */
   inSome: readonly string[];
-  /** Whoever a record ever added, also if they are not on the list now. */
+  /** Whoever a record ever added, also if they are not on the list now, and also when that record is not there and one after it shows it. */
   everAdded: ReadonlySet<string>;
-  /** Whoever a record ever took out, also if they are on the list again. */
-  everRemoved: ReadonlySet<string>;
+  /** Those of them whom no record that is there added. In the order that a record keeps. */
+  addedByNone: readonly string[];
+  /** Whoever a record ever took out or left out, also if they are on the list again. */
+  everOut: ReadonlySet<string>;
   /** The records whose list nobody can take as good. While there is one, no name, owner or answer is stored. */
   wrong: readonly LintProblem[];
-  /** The changes that a record comes after and that no record that can be read has. They stop nobody. */
+  /** The changes that a record comes after, that no record that can be read has and that none says to be lost. They stop nobody. */
   missing: readonly { file: string; change: string }[];
   /** The last records do not say the same. */
   differ?: LintProblem;
@@ -33,6 +36,7 @@ interface OfPeople {
   list: readonly string[];
   add: readonly string[];
   remove: readonly string[];
+  lost: readonly string[];
 }
 
 /** By change. One has several only when it is in several files with wrong names, and nobody knows which one is good. */
@@ -52,7 +56,7 @@ export function whatItSaysOfPeople({ file, record }: KeptRecord): OfPeople | und
   for (const operation of record.delta) {
     if (operation.op !== 'people') continue;
     const { after = [], list, add = [], remove = [] } = operation;
-    return { file, after, list, add, remove };
+    return { file, after, list, add, remove, lost: lostIn(operation) };
   }
   return undefined;
 }
@@ -69,16 +73,40 @@ export function peopleOf(records: readonly KeptRecord[]): People {
   const list = inAllOf(lastRecords);
   const inSome = sortIds(new Set(lastRecords.flatMap((one) => one.list)));
   const differ = whyTheyDiffer(lastRecords, list, inSome);
+  const isThere = (change: string): boolean => byChange.has(change) || others.has(change);
+  // It counts from any record, also from one of another branch: whoever answered was told. But not from one that comes after the
+  // lost one itself, which no command writes: a record comes only after those that were there.
+  const saidToBeLost = new Set(all.flatMap(({ after, lost }) => lost.filter((change) => !after.includes(change))));
+  const added = new Set(all.flatMap(({ add }) => add));
+  // Whoever was on the list right after a record that is not there had been added by then. When all are there, only what they add counts.
+  const addedByThen = all.flatMap(({ after, list: its, remove }) => (after.every(isThere) ? [] : [...its, ...remove]));
   return {
     list,
     last,
     inSome,
-    everAdded: new Set(all.flatMap(({ add }) => add)),
-    everRemoved: new Set(all.flatMap(({ remove }) => remove)),
+    everAdded: new Set([...added, ...addedByThen]),
+    addedByNone: sortIds(new Set(addedByThen.filter((name) => !added.has(name)))),
+    everOut: new Set(all.flatMap((one) => [...one.remove, ...leftOutBy(one, byChange)])),
     wrong: [...whyInRings(byChange), ...lastRecords.flatMap((one) => whyNotWhatItLeft(one, byChange, others))].filter(isFirst),
-    missing: all.flatMap(({ file, after }) => after.filter((change) => !byChange.has(change) && !others.has(change)).map((change) => ({ file, change }))),
+    missing: all.flatMap(({ file, after }) => after.filter((change) => !isThere(change) && !saidToBeLost.has(change)).map((change) => ({ file, change }))),
     ...(differ !== undefined && { differ }),
   };
+}
+
+/** Whoever was on one of the lists that a change comes after and is not on its own: taken out or, after a join, not in all of them. */
+function leftOutBy({ after, list }: OfPeople, byChange: ByChange): string[] {
+  return after.flatMap((change) => byChange.get(change) ?? []).flatMap((before) => before.list.filter((name) => !list.includes(name)));
+}
+
+/** A record of the list that is not there, with the files of those that come after it. */
+export interface LostOfTheList {
+  change: string;
+  files: readonly string[];
+}
+
+/** The ones that a change of the list has to name, and that it stores as lost. */
+export function lostOfTheList({ missing }: Pick<People, 'missing'>): LostOfTheList[] {
+  return sortIds(new Set(missing.map(({ change }) => change))).map((change) => ({ change, files: missing.filter((one) => one.change === change).map(({ file }) => file) }));
 }
 
 /** Whether a record ever added that person. An answer of before the list can have a name written in another way. */

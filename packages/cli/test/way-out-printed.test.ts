@@ -3,11 +3,15 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, systemEnvironment, type Terminal } from '../src/index.js';
+import { expectOwnRepository, fileUrlOf } from './own-repository.js';
 
 // What the commands say to do in git with each file that stops them (ADR-0024). Each thing is done as it is printed, by a shell, with the
 // real git, in a repository of its own whose path has spaces and a $. Which files are named is in way-out.test.ts.
+
+// Each test runs git many times, and on Windows each time takes some 90 ms and not 3.
+vi.setConfig({ testTimeout: 30_000 });
 
 const [ada, pedro] = ['Ada Example', 'Pedro Example'];
 const good = peopleRecord({ id: 'a1', list: [ada] });
@@ -42,7 +46,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'src', 'code.ts'), 'export const one = 1;\n');
   await writeFile(join(storeIn(), 'contextdoc.yaml'), 'contextdoc: 1\nproject: sample-app\n');
   git('init', '--quiet', '--initial-branch=main');
-  expect(git('rev-parse', '--show-toplevel')).toBe(root);
+  expectOwnRepository(git('rev-parse', '--show-toplevel'), root);
   git('config', 'user.name', ada);
   commit();
 });
@@ -153,6 +157,8 @@ const spoil = (): Promise<void> => writeFile(path(), good.text.replace(`- ${ada}
 /** What follows the search, wherever it is given. The folder is the one of the store, as it is seen from where the person is. */
 const ifError = (its = inRoot): string => `  If that command prints an error, it has not looked in everything. Do not take the file out of the store until git fsck, in ${its}, ends well and you have run that command again.`;
 
+// The commands are for bash and zsh, as the README says. On Windows, the bash that a test finds first can be the one of WSL, which has another
+// git and other paths.
 const runsBash = process.platform !== 'win32';
 
 describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => {
@@ -469,7 +475,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     git('config', 'uploadpack.allowFilter', 'true');
     git('config', 'uploadpack.allowAnySHA1InWant', 'true');
     const clone = join(folder, 'the $HOME clone');
-    gitAt(folder, 'clone', '--quiet', `--filter=${filter}`, `file://${root}`, clone);
+    gitAt(folder, 'clone', '--quiet', `--filter=${filter}`, fileUrlOf(root), clone);
     const [{ commands } = { commands: [] }] = await saidIn(clone, storeIn(clone));
     const { see, put, lists: [log = ''], search } = partsOf(commands);
     expect(inBash(search, clone)).toBe('');
@@ -538,7 +544,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     await writeFile(path(), '');
     commit();
     const clone = join(folder, 'the $HOME clone');
-    gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
+    gitAt(folder, 'clone', '--quiet', '--depth', '1', fileUrlOf(root), clone);
     const cwd = from().replace(root, clone);
     const [{ commands } = { commands: [] }] = await saidIn(cwd, storeIn(clone));
     expect(commands).toHaveLength(1);
@@ -557,7 +563,7 @@ describe.skipIf(!runsBash)('what is printed is run as it is, by a shell', () => 
     await writeFile(path(), '');
     commit();
     const clone = join(folder, 'the $HOME clone');
-    gitAt(folder, 'clone', '--quiet', '--depth', '1', `file://${root}`, clone);
+    gitAt(folder, 'clone', '--quiet', '--depth', '1', fileUrlOf(root), clone);
     gitAt(clone, 'remote', 'remove', 'origin');
     const { code, stdout } = await run(['lint'], { cwd: clone, store: storeIn(clone) });
     expect(code).toBe(1);
@@ -800,7 +806,7 @@ describe('what is printed', () => {
   });
 });
 
-// Windows takes none of these names.
+// Their commands are run by bash too, and Windows does not take some of these names.
 describe.skipIf(!runsBash)('a name that a shell or git can read as something else', () => {
   it.each([
     ['*.yaml', '*.yaml'],

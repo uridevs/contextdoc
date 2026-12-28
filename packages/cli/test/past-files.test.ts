@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CommandError, searchLimit, type SearchLimit } from '@contextdoc/core';
 import { systemEnvironment } from '../src/index.js';
+import { fileUrlOf } from './own-repository.js';
 
 // What the real git has of a file, in repositories of their own.
 
@@ -211,7 +212,7 @@ describe('what is not looked at', () => {
   it('is said when the clone does not have the whole history', async () => {
     await commit(path, 'one', 'two', 'three');
     const clone = join(folder, 'clone');
-    git('clone', '--quiet', '--depth=2', `file://${root}`, clone);
+    git('clone', '--quiet', '--depth=2', fileUrlOf(root), clone);
 
     expect(await versions(path, { cwd: clone })).toEqual(['history-not-whole', 'three', 'two']);
   });
@@ -224,7 +225,7 @@ describe('what is not looked at', () => {
     await commit(path, 'one', 'two');
     git('config', 'uploadpack.allowFilter', 'true');
     const clone = join(folder, 'clone');
-    git('clone', '--quiet', `--filter=${filter}`, `file://${root}`, clone);
+    git('clone', '--quiet', `--filter=${filter}`, fileUrlOf(root), clone);
     const trace = join(folder, 'trace');
 
     expect(await versions(path, { cwd: clone, env: { GIT_TRACE: trace } })).toEqual(expected);

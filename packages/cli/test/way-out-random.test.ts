@@ -1,17 +1,20 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { lintStore, readRecorded, waysOut } from '@contextdoc/core';
 import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemEnvironment } from '../src/index.js';
+import { expectOwnRepository } from './own-repository.js';
 
 // Stores made at random, always the same ones, with the real git: whatever is spoiled in them, a person who does what is said, and knows
 // which version is good, ends with nothing wrong, and is never told to take out what git has. Each case that is known by its name is in
 // way-out.test.ts, here and in the core.
 
+const run = promisify(execFile);
 let folder: string;
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-way-out-random-')));
@@ -76,13 +79,14 @@ async function mendAtRandom(seed: number, isOneNeverGood: boolean): Promise<{ ro
     ...{ GIT_CONFIG_GLOBAL: join(folder, 'no-such-config'), GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: folder },
     ...{ GIT_AUTHOR_NAME: 'Ada', GIT_AUTHOR_EMAIL: 'ada@example.com', GIT_COMMITTER_NAME: 'Ada', GIT_COMMITTER_EMAIL: 'ada@example.com' },
   };
-  const git = (...args: string[]): string => execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  git('init', '--quiet', '--initial-branch=main', '--template=');
-  expect(git('rev-parse', '--show-toplevel')).toBe(root);
-  const commit = (): string => {
-    git('add', '--all');
-    git('commit', '--quiet', '--allow-empty', '--message', 'Change');
-    return git('rev-parse', 'HEAD');
+  // Without holding the others: on Windows git takes some 90 ms each time, and here it is run two thousand times.
+  const git = async (...args: string[]): Promise<string> => (await run('git', args, { cwd: root, env })).stdout.trim();
+  await git('init', '--quiet', '--initial-branch=main', '--template=');
+  expectOwnRepository(await git('rev-parse', '--show-toplevel'), root);
+  const commit = async (): Promise<string> => {
+    await git('add', '--all');
+    await git('commit', '--quiet', '--allow-empty', '--message', 'Change');
+    return await git('rev-parse', 'HEAD');
   };
 
   const records = goodRecords(random);
@@ -90,30 +94,30 @@ async function mendAtRandom(seed: number, isOneNeverGood: boolean): Promise<{ ro
   const never = isOneNeverGood ? oneOf(records) : undefined;
   const firstOf = (one: Case): string => (one === never ? oneOf(['', 'a: [', textOf({ ...one, list: sorted([...one.list, 'Zoe']) })]) : textOf(one));
   await writeFile(join(dir, 'contextdoc.yaml'), 'contextdoc: 1\nproject: sample-app\n');
-  const start = commit();
+  const start = await commit();
   if (below(3) === 0) {
     // Each one in a branch that starts where those before it are joined, and then all of them.
     const at = new Map<string, string>();
     for (const one of records) {
       const [first = start, ...others] = one.after.flatMap((id) => at.get(id) ?? []);
-      git('checkout', '--quiet', '--detach', first);
-      for (const other of others) git('merge', '--quiet', '--no-ff', '--message', 'Join', other);
+      await git('checkout', '--quiet', '--detach', first);
+      for (const other of others) await git('merge', '--quiet', '--no-ff', '--message', 'Join', other);
       await mkdir(join(dir, 'changes'), { recursive: true });
       await writeFile(join(dir, fileOf(one)), firstOf(one));
-      at.set(one.id, commit());
+      at.set(one.id, await commit());
     }
-    git('checkout', '--quiet', 'main');
-    for (const its of at.values()) git('merge', '--quiet', '--no-ff', '--message', 'Join', its);
+    await git('checkout', '--quiet', 'main');
+    for (const its of at.values()) await git('merge', '--quiet', '--no-ff', '--message', 'Join', its);
   } else {
     for (const one of records) await writeFile(join(dir, fileOf(one)), firstOf(one));
-    commit();
+    await commit();
   }
 
   for (let times = 1 + below(3); times > 0; times -= 1) {
     const one = oneOf(records);
     // With another content that can be good alone, nobody could tell that one from the others.
     await writeFile(join(dir, fileOf(one)), one === never ? oneOf(['', 'a: [']) : spoiledIn(random, one, records.length));
-    oneOf([() => undefined, () => git('add', '--all'), commit])();
+    await oneOf([() => undefined, () => git('add', '--all'), commit])();
   }
 
   const store = createDirectoryStore(dir);
@@ -166,9 +170,9 @@ describe.concurrent('the way out of what is spoiled at random', () => {
       expect({ seed, lint }).toEqual({ seed, lint: [] });
       expect(rounds).toBeLessThanOrEqual(3);
     }
-  }, 60_000);
+  }, 180_000);
 
   it.each([1, 2, 3])('ends too when one of them was never good: part %i', async (part) => {
     for (const seed of seeds(part * 2_000_003)) expect((await mendAtRandom(seed, true)).rounds).toBeLessThanOrEqual(4);
-  }, 60_000);
+  }, 180_000);
 });

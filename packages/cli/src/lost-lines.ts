@@ -1,0 +1,42 @@
+import type { LostOfTheList } from '@contextdoc/core';
+import type { Line } from './lines.js';
+import { chosen, gitAt } from './way-out-lines.js';
+
+// What a question says of the records that are not there, before what a yes does (ADR-0024, "What is missing, and what cannot be read"):
+// how to look for each one in git, how to put it back, and that a yes stores that it is lost. Git is not asked here.
+
+/** The folder is the one of the store, as the person sees it from where they are. */
+export function linesOfLost(lost: readonly LostOfTheList[], folder: string): Line[] {
+  if (lost.length === 0) return [];
+  const isOne = lost.length === 1;
+  const it = isOne ? 'it' : 'them';
+  return [
+    `${isOne ? 'One' : String(lost.length)} of the records of the list of who can answer ${isOne ? 'is not there, and another one comes' : 'are not there, and others come'} after ${it}:`,
+    ...lost.map(({ change, files }) => `  ${change}, which ${files.join(' and ')} ${files.length === 1 ? 'comes' : 'come'} after`),
+    `If ${isOne ? 'it' : 'they'} can be found, do not answer yes: press Enter, which saves nothing, and put ${it} back.`,
+    ...lost.flatMap(({ change }) => linesToPutBack(change, folder)),
+    '  If git gives no id, look for it in another copy of the repository.',
+    `A yes stores that ${isOne ? 'it is' : 'they are'} lost, and then check and lint do not name ${it} any more.`,
+  ];
+}
+
+/** The end of the last line of a question, which says all that a yes does. */
+export function andStoresLost(lost: readonly LostOfTheList[]): string[] {
+  return lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`];
+}
+
+/**
+ * By the commit and not by the content, so that git gives the file its name. Any commit that brought it is good, because nothing changes a
+ * record. With no id chosen, or with one of nothing, git changes nothing and says so.
+ */
+function linesToPutBack(change: string, folder: string): Line[] {
+  const git = gitAt(`changes/${change}`, folder);
+  if (git === undefined) return [`  Look for ${change} with git log --all --full-history, in ${folder}/changes, and put it back with git checkout, but not over another file.`];
+  const its = `'*${change}*'`;
+  return [
+    `  This looks for ${change} in git, and gives the id of each commit that has it:`,
+    { command: `${git} --no-pager log --all --reflog --full-history -m --root --no-renames --diff-filter=AM --no-color --date=iso --format='  id %H  %ad, %an: %s' -- ${its}` },
+    `  This puts it back, with one of those ids in place of ${chosen}. Do not run it if a file there already has that change in its name:`,
+    { command: `${git} checkout ${chosen} -- ${its}` },
+  ];
+}

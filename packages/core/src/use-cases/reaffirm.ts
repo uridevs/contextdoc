@@ -8,6 +8,7 @@ import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
 import { lostRecordsOf, readWithRecords, tiesNotThereOf, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
+import { storedAsLost } from './lost.js';
 import { recordOfAnswer, saveAnswer, type AnswerGiven, type SavedAnswer } from './save-answer.js';
 import { fileByFile, linesOfWhy, namesNoTest, orCannotBeRead, shownWithItsTies, type ShownClaim, type ShownStatus, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer } from './two-steps.js';
@@ -108,7 +109,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   assertReason(reason);
-  const { shown, nowOf } = await shownWithItsTies(claim, recorded, anchoring);
+  const { shown, nowOf } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring);
   assertCanBeReaffirmed(claim, shown);
   assertAllItsCode(claim, shown, nowOf);
   assertEveryTie(claim, recorded);
@@ -168,7 +169,6 @@ function assertEveryTie(claim: Claim, recorded: Recorded): void {
 }
 
 function whyNotKnown({ target, file, letGoIn, stops }: TieNotKnown): string {
-  const tieAgain = 'tie the claim to it again with ctxdoc link and, if it has to go, let go of it then with ctxdoc unlink';
   const isMissing =
     stops === undefined
       ? []
@@ -181,7 +181,10 @@ function whyNotKnown({ target, file, letGoIn, stops }: TieNotKnown): string {
     `it is not tied to ${target}, and ${file} has that tie`,
     ...(letGoIn === undefined ? [] : [`${letGoIn} let go of it, but the claim as it is does not come from that answer`]),
     ...isMissing,
-    isMissing.length > 0 ? `If that cannot be done, ${tieAgain}` : `T${tieAgain.slice(1)}`,
+    // While an answer is not there, link takes only a value that a record has.
+    isMissing.length > 0
+      ? 'If that cannot be done, tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink'
+      : 'Tie the claim to it again with ctxdoc link and, if it has to go, let go of it then with ctxdoc unlink',
   ].join('. ');
 }
 
@@ -287,7 +290,7 @@ function asReaffirmed(question: ReaffirmQuestion, change: string, recordedAt: st
     ...{ claim, change, name, intent: `Reaffirm ${id} of ${capability}.` },
     operation: {
       ...{ op: 'reaffirm', claim: id, recordedAt, ...(answeredIn !== undefined && { after: answeredIn }), status: 'confirmed', text, anchors, ...(tests.length > 0 && { tests }) },
-      ...{ why: reason, ...(lost.length > 0 && { lost: lost.map(({ change: one }) => one) }) },
+      ...{ why: reason, ...storedAsLost(lost) },
     },
   };
 }

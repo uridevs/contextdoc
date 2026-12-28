@@ -17,6 +17,7 @@ import {
   parseDocument,
   readCapability,
   renderCapabilityViews,
+  serializeDocument,
   showCapability,
   unlinkClaim,
   type Anchoring,
@@ -511,6 +512,92 @@ describe('a text that was changed by hand before a tie was let go', () => {
   });
 });
 
+describe('a tie that was changed by hand before another one was let go', () => {
+  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => problem).join('\n');
+  type Tie = Claim['anchors'][number] | NonNullable<Claim['tests']>[number];
+  /** The claim with one of its ties as it is given, or as it was when nothing is. */
+  const withTie = async (target: string, change: (tie: Tie) => Tie): Promise<void> => {
+    const capability = await readCapability(store, pricing);
+    const changed = <T extends Tie>(ties: readonly T[]): T[] => ties.map((tie) => (tie.target === target ? (change(tie) as T) : tie));
+    const claims = capability.claims.map((claim) => (claim.id === rule ? { ...claim, anchors: changed(claim.anchors), ...(claim.tests !== undefined && { tests: changed(claim.tests) }) } : claim));
+    await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims }));
+  };
+  const tieNow = async (target: string): Promise<Tie> => {
+    const { anchors, tests = [] } = await claimNow();
+    const tie = [...anchors, ...tests].find((one) => one.target === target);
+    if (tie === undefined) throw new Error('it is not tied to it');
+    return tie;
+  };
+  const without = (field: string) => (tie: Tie): Tie => Object.fromEntries(Object.entries(tie).filter(([name]) => name !== field)) as unknown as Tie;
+
+  const states = [['confirmed', true], ['that nobody confirmed', false]] as const;
+  const fields = [
+    ['value', price, 'fingerprint', 'v1:other', 'v1:third'],
+    ['value of a test', bulkTest, 'fingerprint', 'v1:other', 'v1:third'],
+    ['strength', bulkTest, 'strength', 'none', 'runs-only'],
+    ['acceptance', bulkTest, 'acceptedIn', 'chg-0000000a', 'chg-0000000b'],
+  ] as const;
+  it.each(states.flatMap(([how, isConfirmed]) => fields.map(([what, ...given]) => [how, what, isConfirmed, given] as const)))('is good as it was before too, and that is the one that a message asks for: of a claim %s, its %s', async (_how, _what, isConfirmed, [target, field, other, third]) => {
+    const record = isConfirmed ? await confirm() : linked;
+    const good = await tieNow(target);
+    await withTie(target, (tie) => ({ ...tie, [field]: other }));
+    await letGo({ targets: [notice] });
+    expect(await problems()).toBe('');
+    await withTie(target, (tie) => ({ ...tie, [field]: third }));
+    const was = (good as unknown as Record<string, string | undefined>)[field];
+    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt' : `put back "${was}"`}`);
+    await withTie(target, (tie) => (was === undefined ? without(field)(tie) : { ...tie, [field]: was }));
+    expect(await tieNow(target)).toEqual(good);
+    expect(await problems()).toBe('');
+    expect((await shown()).status).toBe('in-doubt');
+    // The same after one more, which takes the claim as it is.
+    await letGo({ targets: [whole] });
+    await withTie(target, (tie) => ({ ...tie, [field]: other }));
+    expect(await problems()).toContain(`is tied to ${target} with another ${field} than changes/${record}.yaml`);
+    expect((await shown()).status).toBe('in-doubt');
+  });
+
+  it('is good as link made it when that was after the last one that confirmed the claim, or after it was let go', async () => {
+    await confirm();
+    await letGo({ targets: [price] });
+    code.set(price, { value: 'new' });
+    code.set('src/late.ts', { value: '1' });
+    const { changeFile } = await linkClaim(context, { claim: rule, targets: [price, 'src/late.ts'], actor: agent });
+    for (const target of [price, 'src/late.ts']) await withTie(target, (tie) => ({ ...tie, fingerprint: 'v1:other' }));
+    await letGo({ targets: [notice] });
+    for (const target of [price, 'src/late.ts']) await withTie(target, (tie) => ({ ...tie, fingerprint: 'v1:third' }));
+    expect(await problems()).toContain(`is tied to ${price} with another fingerprint than ${changeFile}: put back "v1:new"`);
+    expect(await problems()).toContain(`is tied to src/late.ts with another fingerprint than ${changeFile}: put back "v1:1"`);
+    await withTie(price, (tie) => ({ ...tie, fingerprint: 'v1:new' }));
+    await withTie('src/late.ts', (tie) => ({ ...tie, fingerprint: 'v1:1' }));
+    expect(await problems()).toBe('');
+    expect((await shown()).status).toBe('in-doubt');
+  });
+
+  it('is good as it was confirmed when it was let go in doubt and somebody puts it back, also a test with its acceptance', async () => {
+    await confirm();
+    const accepted = await tieNow(bulkTest);
+    code.set(price, { value: 'x' });
+    await letGo({ tests: [bulkTest] });
+    const capability = await readCapability(store, pricing);
+    const claims = capability.claims.map((claim) => (claim.id === rule ? { ...claim, tests: [...(claim.tests ?? []), accepted as NonNullable<Claim['tests']>[number]] } : claim));
+    await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims }));
+    expect(await problems()).toBe('');
+    expect((await shown()).status).toBe('in-doubt');
+  });
+
+  it('is only as the last answer has it when that one left the claim good', async () => {
+    await letGo({ targets: [notice] });
+    code.set(price, { value: 'x' });
+    const { changeFile } = await linkClaim({ ...context, store }, { claim: purpose, targets: [price], actor: agent });
+    // Another link of the same code, as another branch would make it.
+    const id = changeFile.slice('changes/'.length, -'.yaml'.length);
+    await store.write('change', id, (await read('change', id)).replace(purpose, rule));
+    await withTie(price, (tie) => ({ ...tie, fingerprint: 'v1:x' }));
+    expect(await problems()).toContain(`claim ${rule} is tied to ${price} with another fingerprint than`);
+  });
+});
+
 // No message leads out of a doubt that is stored.
 describe('the messages about a claim that was left in doubt', () => {
   /** What check and lint say of it, once it is sure that both name the same and that it is shown in doubt. */
@@ -572,21 +659,22 @@ describe('the messages about a claim that was left in doubt', () => {
       expect(await lintNow()).toEqual([`claim ${rule} has another status than changes/${left}.yaml, its last answer: put back "in-doubt"`]);
     });
 
-    it('say to put the claim back when answeredIn is taken out too, and name no more claims than before', async () => {
+    it('say to put the claim back when answeredIn is taken out too, and name the tie that was let go: no answer of the claim says so any more', async () => {
       await writeOver();
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
       const back = 'put the claim back from git as it was. Without that it stays in doubt';
-      // Nothing in the other one tells it from a side of a join that was kept whole.
+      const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was`;
       expect(await lintNow()).toEqual(
         wasConfirmed
           ? [
               `claim ${rule} says who confirmed it or when, and names no answer: ${back}`,
               `claim ${rule} is tied to ${bulkTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
               `claim ${rule} is tied to ${taxTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
+              isLetGo,
             ]
-          : [],
+          : [isLetGo],
       );
-      if (wasConfirmed) expect(await messages()).not.toMatch(leadsOut);
+      expect(await messages()).not.toMatch(leadsOut);
     });
 
     it('say the same of what else was changed by hand, and of a status "confirmed" that names no answer', async () => {

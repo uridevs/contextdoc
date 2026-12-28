@@ -107,9 +107,11 @@ export interface TieNow {
   now?: string;
 }
 
-/** What is shown of one claim and how each of its ties is now, by one look at the code. */
-export async function shownWithItsTies(claim: Claim, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow }> {
-  const found = await lookAt([claim], anchoring);
+type Ties = Pick<Claim, 'anchors' | 'tests'>;
+
+/** What is shown of one claim and how each of its ties is now, by one look at the code. The others are ties that it does not have. */
+export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow }> {
+  const found = await lookAt([claim, others], anchoring);
   const nowOf = (tie: Anchor | TestRef): TieNow => {
     const its = found.get(tie);
     if (its === undefined) throw new Error('a tie was not looked at');
@@ -161,7 +163,7 @@ type Found = { is: 'same' | 'changed'; now: string } | { is: UnresolvedReason; p
 type Looked = [tie: Anchor | TestRef, found: Found];
 
 /** Looks at everything that the claims are tied to. */
-async function lookAt(claims: readonly Claim[], anchoring: Anchoring): Promise<Map<Anchor | TestRef, Found>> {
+async function lookAt(claims: readonly Ties[], anchoring: Anchoring): Promise<Map<Anchor | TestRef, Found>> {
   const asks = claims.flatMap(({ anchors, tests = [] }) => [
     ...anchors.map((tie) => ({ target: tie.target, ask: async (): Promise<Looked> => [tie, await lookAtCode(anchoring, tie)] })),
     ...tests.map((tie) => ({ target: tie.target, ask: async (): Promise<Looked> => [tie, await lookAtTest(anchoring, tie)] })),

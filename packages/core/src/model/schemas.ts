@@ -178,6 +178,9 @@ const linkOp = z
 /** The record of the answer before this one, if there was one: it gives the order without trusting the clocks (ADR-0024). */
 const answerBefore = changeId.exactOptional();
 
+/** The records that were not there, which the question named. If one comes back, nothing is wrong. */
+const lostRecords = z.array(changeId).min(1, someOrNone).exactOptional();
+
 // What a person answered about a claim: the claim as the answer left it, with the value of each tie (ADR-0024).
 const confirmOp = z.strictObject({
   op: z.literal('confirm'),
@@ -195,8 +198,8 @@ const reaffirmOp = z.strictObject({
   ...confirmOp.shape,
   op: z.literal('reaffirm'),
   why: text,
-  /** The records about the claim that were not there, which the question named. */
-  lost: z.array(changeId).min(1, someOrNone).exactOptional(),
+  /** Those about the claim. */
+  lost: lostRecords,
 });
 
 // The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).
@@ -227,6 +230,8 @@ const peopleOp = z.strictObject({
   list: personNames.min(1, 'must have at least one name'),
   add: personNames.min(1, someOrNone).exactOptional(),
   remove: personNames.min(1, someOrNone).exactOptional(),
+  /** Those of the list. */
+  lost: lostRecords,
 });
 
 // The other answers add their operations.

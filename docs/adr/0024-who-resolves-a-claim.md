@@ -28,7 +28,7 @@ Option 1.
 - **If the last ones do not say the same, `check` and `lint` fail** and name who is in one and not in another, until somebody on the list changes it again. So two branches that add different people need one more command after joining them: `people add` with both names. The question of each change shows the whole list as it will be, and who stays out.
 - **It always starts with an answer.** `init` asks the person at the terminal whether they are the first on it. If nobody can answer, `init` makes the store without a list and says so, and `people start` asks the same later. Until then nobody can resolve anything.
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. In the second case it takes only somebody who is in one of the last records, also if another branch removed them. The list is that person alone, until they add others. `init` follows the same rule.
-- **Anyone on it adds or removes others,** one or more at a time. The last one cannot be removed. While the last records do not say the same, somebody who is already on it can be added again, to leave it as it is.
+- **Anyone on it adds or removes others,** one or more at a time. The last one cannot be removed. While the last records do not say the same, or one of the records of the list is not there, somebody who is already on it can be added again, to leave it as it is.
 - **Anyone can read it,** with `people`, which also says what to do when somebody's name in git has changed.
 - Whoever leaves it keeps their name on what they answered.
 
@@ -58,7 +58,7 @@ Two names are the same when they are written the same, capital letters included,
 2. The question starts by saying: "A person has to answer this. If you are an agent, stop and ask them to run it." Then it shows what the command needs, and nothing is cut. As whom you answer and the question itself come last.
 3. Only `y` or `yes` is a yes. Enter, any other text, the end of the input and Ctrl-C change nothing. The program writes the question and takes nothing of what arrives as an answer until nothing comes for a moment. So what was typed before the question does not answer it, but in one case a key gets through. The program knows when a key reaches it, and not when it was pressed, and a connection, such as SSH, can take longer than that moment to show the question and to deliver the key. No option, variable or file answers in place of the person. What will be stored, such as the text or the reason, can come in the command, so an agent can prepare it for a person to run.
 4. **What is stored is what was shown.** After the answer, the claim, its code, its tests, the list, the roles and the name of who answers are read again, with the lock that the write uses. If any of them is not what was on the screen, nothing is saved and the command says to start again.
-5. The exit code is 0 only when the answer was saved: 1 for a no, 2 for a refusal.
+5. The exit code is 0 only when the answer was saved: 1 for a no, 2 for a refusal, 130 for Ctrl-C at the question. Only `init` also ends with 0 after a no or with nobody to ask, because its code says whether the store was made (`docs/architecture.md`, "How a person answers").
 
 In the core this is two steps: one gives the question as data, and the other takes the answer with what was shown. The core checks the list and that nothing changed. Whoever calls it knows whether a person is there. So the panel can use the same two steps, and the tools for agents offer neither.
 
@@ -88,11 +88,12 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 
 ### Every answer has its record
 
-`lint` reads the files of the store, and neither the code nor git. **`check` compares the code, and also names every error that `lint` reports:** it does not end well with any of them. A claim has to be what its last answer left, plus the ties that `link` added. These are errors, and those of the table in the next section:
+`lint` reads the files of the store and not the code, and asks git only to say how to put a file back: what it names and how it ends do not depend on git. **`check` compares the code, and also names every error that `lint` reports:** it does not end well with any of them. When `contextdoc.yaml` cannot be read, `check` is refused: it names that alone, and `lint` names the rest. A claim has to be what its last answer left, plus the ties that `link` added. These are errors, and those of the table in the next section:
 
 | Error | What is read |
 |---|---|
-| A text, a status, a tie, a value, a strength or an acceptance that is not the one of the last answer. A tie that is not in that answer has to be, with its value, in a record of `link` or `claim add` | The claim and the record in `answeredIn` or, if nobody answered, the one of `claim add` |
+| A text, a status, a tie, a value, a strength or an acceptance that is not the one of the last answer. A tie that is not in that answer has to be, with its value, in a record of `link` or `claim add`. After an `unlink`, which takes the claim as it is, a text, or a tie with its value, its strength and its acceptance, can also be the one of before: of the last `confirm`, `reaffirm` or `correct` or, if there is none, of `claim add` and `link`. The status is the one of the `unlink`, so a claim that it left in doubt stays in doubt. | The claim and the record in `answeredIn` or, if nobody answered, the one of `claim add` |
+| A tie that is not there. Going back from the last answer, the first one that has it or let it go counts. If none does, it has to be there when a record of `link` or `claim add` has it, also when an answer that is not on that way let it go | The claim and the record that has the tie |
 | Who confirmed and when, if it is not in the last record that confirms, reaffirms or corrects | The claim and the records behind `answeredIn`, by `after` |
 | An answer from somebody whom no `people` record ever added, back to the last one that confirms, reaffirms or corrects | The same, and all the `people` records, also those from before the roles |
 | Another kind, audience, alternatives, sources or `replaces` (ADR-0026), or another author or date in who wrote it and when. Of the author, the type, the name and the model count, and not an e-mail that an older version stored | The claim and the record of `claim add`, if it is there |
@@ -111,7 +112,7 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 
 **`check`, `show` and `render` ask the same of each claim.** One that is not what its records say is shown as in doubt, and they say why and which command mends it (ADR-0025). So is one that lacks a record without which nobody can tell: its last answer, those behind it back to the last one that confirms, reaffirms or corrects, or `claim add` if nobody has answered. If an older one is missing, the claim is shown as it is, and only `check` and `lint` fail. A record that is there and cannot be read counts here as one that is missing, because nobody knows what it says of the claim.
 
-`reaffirm` and `correct` mend it, because they write the whole claim again, with the kind, the audience, the alternatives, the sources and the `replaces`, and who wrote it and when, of the record of `claim add`, and the question shows what they put back. `retire` does when the error is that a record retires it. Of a tie that is there twice they keep one, with the value of now: the one that covers more code or, of a test, the one that proves less.
+`reaffirm` and `correct` mend it, because they write the whole claim again, with the ties that are missing, with the kind, the audience, the alternatives, the sources and the `replaces`, and who wrote it and when, of the record of `claim add`, and the question shows what they put back. `retire` does when the error is that a record retires it. Of a tie that is there twice they keep one, with the value of now: the one that covers more code or, of a test, the one that proves less.
 
 ### What is missing, and what cannot be read
 
@@ -121,10 +122,10 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 | A record is in a file with another name, such as one that ends in `.yml` | They name it, with the name it must have, and do not end well. It counts like any other | They go on |
 | A record is empty, cannot be opened, is not valid or was written by a newer version | They name it and do not end well | None that stores a name, an owner or an answer runs |
 | A last record of the list is not what its change left, as said above | The same | The same |
-| A record was deleted, and something names it | They name it and do not end well, until the file is back or an answer has it in `lost`. If only a retired claim or its records name it, it is a note | They go on |
+| A record was deleted, and a claim, an answer on the way back from its last one, or a record of the list names it | They name it and do not end well, until the file is back or an answer has it in `lost`. If only a retired claim or its records name it, it is a note | They go on |
 | A record was deleted, and nothing names or needs it | **Nobody sees it** (see below) | They go on |
 | The claim of a record is in no capability, and the record was not discarded | They name both, and do not end well | They go on |
-| Two branches collided, and a person kept one side whole | They end well, unless the side left out retired the claim (ADR-0026) | They go on |
+| Two branches collided, and a person kept one side whole | They end well, unless the side left out retired the claim (ADR-0026) or tied it to something that the other does not have. Then they name that tie, and the claim is in doubt | They go on |
 | ... and chose only in the lines that collide | The claim is in doubt, if the mix with what git joined by itself is not what its last answer left | They go on, and `reaffirm` mends it |
 | The last records of the list do not say the same | They do not end well, as said in "The list" | They go on, but only whoever is in all of them can answer |
 
@@ -136,10 +137,10 @@ The message names the file, and those of its `after` when the changed one may be
 
 Neither `check` nor `lint` sees:
 
-- A tie that was let go once and that somebody puts back or takes out by hand, or a change by hand in the claim and also in its records.
+- A tie that was let go once and that somebody puts back, or takes out by hand before an answer has it again when the answer that let it go is the last one or one behind it, or a change by hand in the claim and also in its records.
 - A last `people` record changed by hand in more than its `list`, or in its `after` or its `anonymize`: not always.
 - A last `people` record that is missing, because somebody deleted it or did not add it to the commit: **whoever it removed can answer again, and if it was the one that turned roles on, names are stored again.** If all are missing, anybody can start the list.
-- Another record that is missing and that nothing names or needs: a `link` whose tie a later answer has or let go, or whose claim is retired, a `hold` that no longer counts, or an answer left out in a conflict. The claim is still shown right, and its history has a hole.
+- Another record that is missing and that nothing names or needs: a `link` whose tie a later answer has or let go, or whose claim is retired, a `hold` that no longer counts, or an answer left out in a conflict, and what only such an answer names. The claim is still shown right, and its history has a hole.
 - A claim moved by hand to another capability, with all that it has: no record says which capability a claim is in, so it keeps its answers. A copy left in the first one is an error, because the claim is there twice.
 
 ### A role in place of the name

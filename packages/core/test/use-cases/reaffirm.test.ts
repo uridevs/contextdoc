@@ -3,9 +3,11 @@ import {
   CommandError,
   addCapability,
   addClaim,
+  askToChangePeople,
   askToConfirm,
   askToReaffirm,
   askToUnlink,
+  changePeople,
   checkClaims,
   confirmClaim,
   createMemoryStore,
@@ -193,15 +195,17 @@ async function stored(): Promise<string> {
   return JSON.stringify(all);
 }
 /** Why it was refused, all in one text, once it is sure that the store is the same byte by byte. */
-async function refused(asking: () => Promise<unknown> = ask): Promise<string> {
+async function refused(asking: () => Promise<unknown> = ask, says = 'Nothing was saved'): Promise<string> {
   const before = await stored();
   const error: unknown = await asking().then(() => undefined, (why: unknown) => why);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  expect(error.message).toContain('Nothing was saved');
+  expect(error.message).toContain(says);
   return [error.message, ...error.problems].join('\n');
 }
 const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${problem}`);
+/** What a refusal says after its first line, which is a line for each thing. */
+const linesOfTheRefusal = async (): Promise<string[]> => (await refused()).split('\n').slice(1);
 async function isInDoubt(): Promise<void> {
   expect((await shown()).status).toBe('in-doubt');
 }
@@ -1038,23 +1042,22 @@ describe('what is refused, with nothing saved', () => {
       const file = await link([notice]);
       await takeOut(notice);
       const [line = ''] = (await shown()).why?.records ?? [];
-      expect(line).toBe(`is not tied to ${notice}, and ${file} has that tie: put it back as it is there`);
+      expect(line).toBe(`is not tied to ${notice}, and ${file} has that tie: put it back as it is there, or let it go with ctxdoc unlink`);
       expect(await refused()).toContain(`it ${line}`);
     });
 
-    it('that was made and let go in the side of a join that was left out, and names the record that has it and the one that let it go', async () => {
+    it.each<[string, () => Promise<unknown>]>([
+      ['unlink', () => letGo({ targets: [notice] })],
+      ['link, and then unlink', async () => { await link([notice]); await letGo({ targets: [notice] }); }],
+    ])('that was made and let go in the side of a join that was left out: it says once what check does, and is over with %s', async (_, wayOut) => {
       await link([price, whole]);
       await confirm();
       const [file, other] = await leftOut(async () => [await link([notice]), await letGo({ targets: [notice] })] as const);
       await letGo({ targets: [whole] });
-      expect(await problems()).toEqual([]);
-      const why = await refused();
-      expect(why).toContain(notice);
-      expect(why).toContain(file);
-      expect(why).toContain(other);
-      // What it says to do.
-      await link([notice]);
-      await letGo({ targets: [notice] });
+      expect(await linesOfTheRefusal()).toEqual([
+        `it is not tied to ${notice}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: put it back as it is there, or let it go with ctxdoc unlink`,
+      ]);
+      await wayOut();
       await reaffirm();
       await isConfirmedBy(pedro);
     });
@@ -1068,10 +1071,26 @@ describe('what is refused, with nothing saved', () => {
       await takeOut(notice);
       code.set(price, 'other');
       await isInDoubt();
+      expect(await linesOfTheRefusal()).toEqual([expect.stringMatching(new RegExp(`^it is not tied to ${notice}, and ${file} has that tie\\. ${half} let it go, .* ctxdoc unlink`))]);
+      await letGo({ targets: [notice] });
+      await reaffirm();
+      await isConfirmedBy(pedro);
+    });
+
+    it('that only an answer of the side that was left out has, because the record of its link is not there: check does not name it', async () => {
+      await link([price, whole]);
+      await confirm();
+      const [linked, has, other] = await leftOut(async () => [await link([notice]), await letGo({ targets: [whole] }), await letGo({ targets: [notice] })] as const);
+      lose(linked);
       expect(await problems()).toEqual([]);
-      const why = await refused();
-      expect(why).toContain(file);
-      expect(why).toContain(half);
+      expect(await linesOfTheRefusal()).toEqual([
+        `it is not tied to ${notice}, and ${has} has that tie. ${other} let go of it, but the claim as it is does not come from that answer. Tie the claim to it again with ctxdoc link and, if it has to go, let go of it then with ctxdoc unlink`,
+      ]);
+      code.set(notice, 'once');
+      await link([notice]);
+      await letGo({ targets: [notice] });
+      await reaffirm();
+      await isConfirmedBy(pedro);
     });
 
     it('that the last answer, which is not there, can have let go of: it says to put that one back', async () => {
@@ -1084,6 +1103,26 @@ describe('what is refused, with nothing saved', () => {
       expect(why).toContain(changeOf(last));
       expect(why).not.toContain('let go of it, but');
       deleted.clear();
+      await reaffirm();
+      await isConfirmedBy(pedro);
+    });
+
+    it.each<[string, There, () => Promise<unknown>]>([
+      ['changed', 'once', () => Promise.resolve()],
+      ['is somewhere else', notThere, async () => { await link([whole]); await letGo({ targets: [notice] }); }],
+    ])('that an answer that is lost for ever can have let go of, when its code %s: what it says to do works', async (_, found, wayOut) => {
+      await link([price]);
+      await confirm();
+      const file = await link([notice]);
+      lose(await letGo({ targets: [notice] }));
+      code.set(notice, found);
+      expect(await linesOfTheRefusal()).toEqual([
+        expect.stringContaining(`If that cannot be done, tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`),
+      ]);
+      await refused(() => link([notice]), 'was not linked');
+      const made = await operationIn(file);
+      await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...((made.op === 'link' ? made.anchors : undefined) ?? [])] }));
+      await wayOut();
       await reaffirm();
       await isConfirmedBy(pedro);
     });
@@ -1270,5 +1309,129 @@ describe('what comes after a reaffirm', () => {
     await store.write('change', 'copy', (await store.read('change', idOf(file))) ?? '');
     expect((await problems()).join()).toContain('has the right name and counts');
     expect((await shown()).status).toBe('confirmed');
+  });
+});
+
+describe('what unlink, link and check say after a reaffirm', () => {
+  const [other, mine] = ['Six or more copies get 10% off.', 'Somebody wrote this.'];
+  const isTied = (target: string, fingerprint: string) => (claim: Claim): Claim => ({ ...claim, anchors: claim.anchors.map((tie) => (tie.target === target ? { ...tie, fingerprint } : tie)) });
+  const test = (change: Partial<NonNullable<Claim['tests']>[number]>) => (claim: Claim): Claim => ({ ...claim, tests: (claim.tests ?? []).map((tie) => ({ ...tie, ...change })) });
+
+  it('what is good after an unlink in doubt is what the reaffirm before it left, and not what the confirm before that one did', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    const first = await confirm();
+    code.set(price, 'other');
+    code.set(bulkTest, '9001');
+    await editClaim((claim) => ({ ...claim, text: other }));
+    const file = await reaffirm();
+    // An unlink takes the claim as it is, with all this.
+    await editClaim((claim) => test({ fingerprint: 'v1:mine', strength: 'runs-only', acceptedIn: 'chg-000000zz' })(isTied(price, 'v1:mine')({ ...claim, text: mine })));
+    await letGo({ targets: [notice] });
+    const left = await claimNow();
+    expect(await problems()).toEqual([]);
+
+    const good = test({ fingerprint: 'v1:9001', strength: 'asserts-real', acceptedIn: changeOf(file) })(isTied(price, 'v1:other')({ ...left, text: other }));
+    for (const its of [good, { ...left, text: other }, isTied(price, 'v1:other')(left)]) {
+      await editClaim(() => its);
+      expect(await problems()).toEqual([]);
+      await isInDoubt();
+    }
+    for (const its of [{ ...good, text }, isTied(price, 'v1:sum')(good), test({ fingerprint: 'v1:9000' })(good), test({ acceptedIn: changeOf(first) })(good), test({ strength: 'runs-only' })(good)]) {
+      await editClaim(() => its);
+      expect(await problems()).toEqual([expect.stringContaining(file)]);
+    }
+  });
+
+  it('what was let go before the reaffirm stays so, and once it is tied and reaffirmed again it has to be there', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    await confirm();
+    await letGo({ targets: [notice], tests: [bulkTest] });
+    await reaffirm();
+    await isConfirmedBy(pedro);
+    await link([notice]);
+    const last = await reaffirm();
+    await takeOut(notice);
+    expect(await problems()).toEqual([expect.stringContaining(`is not tied to ${notice}, and ${last}, its last answer, has that tie: put it back`)]);
+  });
+
+  it('an unlink of the side that was left out does not count against the reaffirm of the one that stays', async () => {
+    await link([price, notice]);
+    await confirm();
+    const half = await leftOut(() => letGo({ targets: [notice] }));
+    const file = await reaffirm();
+    await isConfirmedBy(pedro);
+    await takeOut(notice);
+    expect(await problems()).toEqual([
+      expect.stringContaining(`is not tied to ${notice}, and ${file}, its last answer, has that tie. ${half} let it go, and is not among the answers that the claim goes back to: `),
+    ]);
+  });
+
+  it('nor does a reaffirm of the side that was left out count against the unlink of the one that stays', async () => {
+    await link([price, notice]);
+    await confirm();
+    await leftOut(() => reaffirm());
+    await letGo({ targets: [notice] });
+    await isConfirmedBy(ada);
+  });
+
+  describe('link, while the record of a reaffirm is not there', () => {
+    const untold = (file: string): string => `${notice}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change`;
+
+    it.each([['the last answer', 'has its last answer in'], ['one before it', 'has an answer in']])('takes no new value of what it can have had, when it is %s', async (which, how) => {
+      await link([price, whole]);
+      await confirm();
+      const file = await link([notice]);
+      const gone = await reaffirm();
+      await takeOut(notice);
+      if (which === 'one before it') await letGo({ targets: [whole] });
+      lose(gone);
+      code.set(notice, 'once');
+      const why = (await refused(() => link([notice]), 'was not linked')).split('\n');
+      expect(why).toEqual([expect.any(String), expect.stringContaining(`${rule} ${how} ${changeOf(gone)}`), untold(file)]);
+      // The one that a record has is good, and what no record has is as always.
+      code.set(notice, 'twice');
+      code.set('src/new.ts', '1');
+      await link([notice, 'src/new.ts']);
+    });
+
+    it('says that a reaffirm that is there has it, and not that nobody can tell', async () => {
+      await link([price, notice]);
+      const gone = await confirm();
+      const file = await reaffirm();
+      await takeOut(notice);
+      lose(gone);
+      code.set(notice, 'once');
+      expect(await refused(() => link([notice]), 'was not linked')).toContain(`${file} has that tie of the claim with another value than the one of now, so a new link could hide a change: put it back in the claim as it is there`);
+    });
+  });
+});
+
+describe('a record of the list and one of a claim that are both lost', () => {
+  const list = 'chg-000000a1';
+
+  it('are each stored by the answer that is about it, and by no other', async () => {
+    await link([price]);
+    const gone = await confirm();
+    who = ada;
+    later();
+    await changePeople(context, await askToChangePeople(context, { change: 'add', names: [marta] }));
+    deleted.add((await store.list('change')).filter((id) => id.endsWith(list)).map((id) => `${id}.yaml`)[0] ?? '');
+    lose(gone);
+    const named = async (): Promise<string[]> => {
+      const said = await problems();
+      return [list, changeOf(gone)].filter((change) => said.some((one) => one.includes(change)));
+    };
+    expect(await named()).toEqual([list, changeOf(gone)]);
+
+    expect(await operationIn(await reaffirm())).toMatchObject({ lost: [changeOf(gone)] });
+    expect(await named()).toEqual([list]);
+
+    later();
+    const { changeFile } = await changePeople(context, await askToChangePeople(context, { change: 'add', names: [marta] }));
+    expect(await operationIn(changeFile)).toMatchObject({ lost: [list] });
+    expect(await problems()).toEqual([]);
+    await isConfirmedBy(pedro);
   });
 });
