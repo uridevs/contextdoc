@@ -118,6 +118,11 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
     give({ is: 'continued' });
   };
   process.on('SIGCONT', goOn);
+  // Nothing is read while the terminal goes from lines to raw. macOS tells whoever is reading that something waits before the terminal
+  // is raw, when a key with no Enter is still nothing to read, and says no more until the next key. Whoever starts to read is told of
+  // all that waits. Node stops one turn after the pause.
+  input.pause();
+  await setImmediate();
   // A shell that brings the process back leaves the terminal in lines, where what has no Enter yet can be neither read nor thrown
   // away. Node believes that it is still raw, and does nothing unless it is told that it is not first.
   input.setRawMode(false);
@@ -149,7 +154,7 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
   // It goes on after it was stopped, and something had been typed: that is thrown away too.
   const orTooSoon = (outcome: Outcome): Outcome => (outcome.is === 'continued' && seen > 0 ? { is: 'too-soon' } : outcome);
   input.on('data', read);
-  // Listening is not enough to read again after the pause that ended another question.
+  // Listening is not enough to read again after a pause.
   input.resume();
   try {
     await allIsWritten();

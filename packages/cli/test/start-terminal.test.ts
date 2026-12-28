@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, env, held, noTerminal, noTurn, openTerminal, stoppedByCtrlZ, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, env, fg, fgOnceTyped, firstCheck, held, noTerminal, noTurn, openTerminal, stoppedByCtrlZ, typedAtTheShell, type Opened, type Options } from './real-terminal.js';
 
 // The two questions that start the list of who can answer (ADR-0024, "The list"), with the real program in a real terminal. How an
 // answer is read is the same as in confirm, and confirm-terminal.test.ts has more of it. Everything else is in people.test.ts.
@@ -12,7 +12,6 @@ if (noTerminal !== undefined) process.stderr.write(`start-terminal.test.ts is sk
 
 const pedro = 'Pedro Example';
 const prompt = 'Start the list of who can answer? Only y or yes starts it: ';
-const fg = 'set -m; "$@"; echo "[stopped with $?]"; fg; exit $?';
 let folder: string;
 let program: string;
 let workspace: string;
@@ -22,6 +21,8 @@ beforeAll(async () => {
   if (noTerminal !== undefined) return;
   folder = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-start-terminal-')));
   program = await buildProgram(folder);
+  await makeWorkspace();
+  await firstCheck({ program, workspace, command: ['init'], prompt });
 }, 120_000);
 
 afterAll(async () => {
@@ -30,12 +31,16 @@ afterAll(async () => {
 
 beforeEach(async (context) => {
   context.skip(noTerminal !== undefined, noTerminal);
+  await makeWorkspace();
+});
+
+async function makeWorkspace(): Promise<void> {
   count += 1;
   workspace = join(folder, `project-${String(count)}`);
   await mkdir(workspace);
   execFileSync('git', ['init', '--quiet'], { cwd: workspace, env: env() });
   execFileSync('git', ['config', 'user.name', pedro], { cwd: workspace, env: env() });
-});
+}
 
 afterEach(closeTerminals);
 
@@ -158,6 +163,18 @@ describe.each([
     if (starts) startedWith(await lists());
     else expect(await lists()).toEqual([]);
   });
+
+  it('does not count a y that was typed after the Ctrl-Z, before the program had the terminal again, and only Enter then', async () => {
+    const terminal = open({ through: fgOnceTyped });
+    await terminal.seen(prompt);
+    await typedAtTheShell(terminal, workspace, 'y');
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    const { screen, ...rest } = await terminal.ended;
+    expect(await lists()).toEqual([]);
+    expect(rest).toEqual({ code: no, asItWas: true });
+    expect(screen).toContain(askedAgain);
+  });
 });
 
 it('reads the answer of a second question in the same process', { timeout: 60_000 }, async () => {
@@ -171,4 +188,23 @@ it('reads the answer of a second question in the same process', { timeout: 60_00
   expect(rest).toEqual({ code: 0, asItWas: true });
   expect(screen).toContain('{"is":"typed","text":"n"}');
   expect(screen).toContain('{"is":"typed","text":"y"}');
+});
+
+it('does not count what was typed between two questions of the same process', { timeout: 60_000 }, async () => {
+  const twice = await buildProgram(join(folder, 'between'), join(import.meta.dirname, 'asks-twice.ts'));
+  const goOn = `${workspace}-go-on`;
+  const terminal = openTerminal({ program: twice, workspace, command: [goOn], prompt: 'Second? ' });
+  await terminal.seen('First? ');
+  await terminal.answer('n\r');
+  await terminal.seen('[between]');
+  terminal.type('y');
+  // The terminal is in lines, and shows what is typed.
+  await terminal.seen('[between]y');
+  await writeFile(goOn, '');
+  await terminal.seen('Second? ', 2);
+  await terminal.answer('\r');
+  const { screen, ...rest } = await terminal.ended;
+  expect(screen).toContain('{"is":"typed","text":""}');
+  expect(rest).toEqual({ code: 0, asItWas: true });
+  expect(screen).toContain(askedAgain);
 });
