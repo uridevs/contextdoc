@@ -581,10 +581,26 @@ describe('what somebody changed by hand', () => {
     await confirm(ada, decision);
     await editClaim((claim) => ({ ...claim, kind: 'rule' }), decision);
     await link([], { claim: decision, tests: [{ target: bulkTest, strength: 'asserts-real' }] });
-    expect(await refused(() => ask(decision))).toMatch(new RegExp(`${decision} .* decision.*\n${bulkTest}.*ctxdoc unlink`));
+    expect(await refused(() => ask(decision))).toBe([
+      `${decision} cannot be reaffirmed: its kind goes back to decision, and only a rule or an edge case has tests. Nothing was saved`,
+      bulkTest,
+      `let go first of its test: ctxdoc unlink ${decision} --test "${bulkTest}" --reason "<why>"`,
+    ].join('\n'));
     await letGo({ claim: decision, tests: [bulkTest] });
     await reaffirm(pedro, decision);
     await isConfirmedBy(pedro, decision);
+  });
+
+  it.each([
+    ['a title that a shell reads as another thing', 'test/pricing.test.ts#costs $5 `now`', '"<that test>"'],
+    ['a title with quotes', 'test/pricing.test.ts#says "no"', '"<that test>"'],
+    ['a title of one word', 'test/pricing.test.ts#adds', 'test/pricing.test.ts#adds'],
+  ])('and the command that lets go of a test can be copied as it is: %s', async (_, target, inTheCommand) => {
+    code.set(target, '1');
+    const decision = await add({ kind: 'decision' });
+    await editClaim((claim) => ({ ...claim, kind: 'rule' }), decision);
+    await link([], { claim: decision, tests: [{ target, strength: 'asserts-real' }] });
+    expect(await refused(() => ask(decision))).toContain(`\n${target}\nlet go first of its test: ctxdoc unlink ${decision} --test ${inTheCommand} --reason "<why>"`);
   });
 
   describe('in the text', () => {
@@ -969,7 +985,7 @@ describe('what is refused, with nothing saved', () => {
     it('that is not there, next to other that cannot be read: what cannot be read goes first', async () => {
       code.delete(price);
       code.set(notice, unreadable);
-      expect(await refused()).toMatch(new RegExp(`${notice}: line 2.*\n.*mend that first.*\n${price}: the code is no longer there\n.*ctxdoc link`));
+      expect(await refused()).toMatch(new RegExp(`${notice}: line 2.*\nmend first what cannot be read or compared or, if the claim is not about that code, let go of it: ctxdoc unlink ${rule} ${notice} --reason "<why>"\n${price}: the code is no longer there\n.*ctxdoc link ${rule} and that code, .*ctxdoc unlink ${rule} ${price} --reason "<why>"`));
     });
 
     it('that cannot be tied to any more', async () => {
@@ -1022,6 +1038,23 @@ describe('what is refused, with nothing saved', () => {
       await isConfirmedBy(pedro);
     });
 
+    it('says all the way of a claim that is about no code, and it ends well with no code', async () => {
+      const decision = await add({ kind: 'decision', alternatives: ['A table'] });
+      await link([price], { claim: decision });
+      await confirm(ada, decision);
+      code.set(price, 'other');
+      await letGo({ claim: decision, targets: [price] });
+      expect(await refused(() => ask(decision))).toBe([
+        `${decision} is in doubt and is tied to no code, so there is nothing to compare it with: tie it first to its code, with ctxdoc link ${decision} and that code. Nothing was saved`,
+        `Then, if it is still true: ctxdoc reaffirm ${decision} --reason "<why>". If the claim is about no code, let go of that code after that, with ctxdoc unlink ${decision}, that code and --reason "<why>"`,
+      ].join('\n'));
+      await link([notice], { claim: decision });
+      await reaffirm(pedro, decision);
+      await letGo({ claim: decision, targets: [notice] });
+      expect(await shown(decision)).toMatchObject({ status: 'confirmed', anchors: [], notTied: true });
+      expect(await checkClaims({ store, anchoring })).toMatchObject({ problems: [], toReview: [] });
+    });
+
     it('is refused when the last answer is not there, because nobody knows what it left', async () => {
       const file = await confirm();
       lose(file);
@@ -1050,7 +1083,7 @@ describe('what is refused, with nothing saved', () => {
 
     // Each one gives the tie to notice as a record has it, and no refusal of reaffirm names that tie.
     it.each<[string, string, () => Promise<Anchor[] | undefined>]>([
-      ['one behind its last answer is lost', 'tie it first to its code, with ctxdoc link', async () => {
+      ['one behind its last answer is lost', `tie it first to its code, with ctxdoc link ${rule} and that code`, async () => {
         await confirm();
         const gone = await reaffirm();
         await reaffirm();
@@ -1061,7 +1094,7 @@ describe('what is refused, with nothing saved', () => {
         lose(gone);
         return made.op === 'link' ? made.anchors : undefined;
       }],
-      ['its last answer is lost, with the records of its links', 'or tie the claim to its code with ctxdoc link', async () => {
+      ['its last answer is lost, with the records of its links', `or tie the claim to its code with ctxdoc link ${rule} and that code`, async () => {
         await confirm();
         const linked = [await link([notice]), await link([price])];
         code.set(price, 'other');

@@ -4,6 +4,7 @@ import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
+import type { CodeToMend } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -110,7 +111,7 @@ export interface TieNow {
 type Ties = Pick<Claim, 'anchors' | 'tests'>;
 
 /** What is shown of one claim and how each of its ties is now, by one look at the code. The others are ties that it does not have. */
-export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow }> {
+export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow; toMend: CodeToMend[] }> {
   const found = await lookAt([claim, others], anchoring);
   const nowOf = (tie: Anchor | TestRef): TieNow => {
     const its = found.get(tie);
@@ -128,7 +129,17 @@ export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Rec
         return { is: 'cannot-be-read' };
     }
   };
-  return { shown: shownAs(claim, recorded, found), nowOf };
+  return { shown: shownAs(claim, recorded, found), nowOf, toMend: toMendIn(claim, found) };
+}
+
+/** The code of a claim that nobody can take as it is now: it is not there, or cannot be read or compared. */
+function toMendIn({ anchors }: Claim, found: ReadonlyMap<Anchor | TestRef, Found>): CodeToMend[] {
+  return anchors.flatMap((anchor): CodeToMend[] => {
+    const its = found.get(anchor);
+    const reason = problemOf(anchor, its);
+    if (its === undefined || reason === undefined || its.is === 'changed') return [];
+    return [{ target: anchor.target, problem: reason.problem, is: reason.inDoubt ? 'not-there' : 'cannot-be-read' }];
+  });
 }
 
 /** With nothing found the code was not looked at. */
