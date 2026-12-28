@@ -277,7 +277,7 @@ describe('what a yes does is in the question and in the last line', () => {
       '     5 | }',
     ));
     expect(question(result)).toContain(lines('Nothing that it is tied to has changed.', 'What was let go, of which a yes says nothing:', `  Code let go (has changed): ${price}`));
-    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, without 1 place that was let go and stays out? Only y or yes does it: `);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, not counting 1 place that was let go? Only y or yes does it: `);
     await endsWell();
   });
 
@@ -290,7 +290,7 @@ describe('what a yes does is in the question and in the last line', () => {
     const result = await ask();
     expect(question(result)).toContain(lines('     5 | }', '  Now it is not there.', '', `Test let go (said to prove: asserts-real, has not changed): ${cheaper}`));
     expect(question(result)).toContain(lines('What was let go, of which a yes says nothing:', `  Code let go (is not there): ${price}`, `  Test let go (has not changed): ${cheaper}`));
-    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, without 2 places that were let go and stay out? Only y or yes does it: `);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, not counting 2 places that were let go? Only y or yes does it: `);
   });
 
   it('code that was let go and tied again: its tie has not changed, and the code did', async () => {
@@ -356,7 +356,7 @@ describe('what a yes does is in the question and in the last line', () => {
     const result = await ask();
     expect(question(result)).toContain(lines(`Code (signature, has not changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, the whole piece counted, and now only the signature does. A yes keeps it so.'));
     expect(question(result)).toContain(lines(`Test (said to prove: runs-only, has not changed): ${cheaper}`, '  Before, it was said to prove: asserts-real. A yes keeps what it is said to prove now.'));
-    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, without 1 place that was let go and stays out, accept its test, compare 1 piece of code in another way than before, and keep what 1 test is said to prove, which is not what it was? Only y or yes does all of it: `);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, not counting 1 place that was let go, accept its test, compare 1 piece of code in another way than before, and keep what 1 test is said to prove, which is not what it was? Only y or yes does all of it: `);
   });
 
   it('a test that changed, and one that does not run, which a yes does not accept and check goes on naming', async () => {
@@ -392,7 +392,7 @@ describe('what a yes does is in the question and in the last line', () => {
     await edit(shop, 'up: boolean', 'down: boolean');
     await changePrice();
     const result = await ask();
-    expect(question(result)).toContain(lines(`Code (whole piece, has changed): ${rounded}`, '  Before, as Pedro Example confirmed it on that day: it cannot be shown, because git has no version of this file where that code is as it was then.', '  Now:', '     7 | export function rounded(cents: number, down: boolean): number {'));
+    expect(question(result)).toContain(lines(`Code (whole piece, has changed): ${rounded}`, '  Before, as Pedro Example confirmed it on that day: it cannot be shown: git has no copy of the code as it was then.', '  Now:', '     7 | export function rounded(cents: number, down: boolean): number {'));
     expect(question(result)).toContain(lines('What changed:', `  Code (has changed): ${price}`, `  Code (has changed, with no code of before): ${rounded}`));
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 2 places (1 has no code of before to look at)? Only y or yes does it: `);
   });
@@ -467,7 +467,7 @@ describe('what a yes does is in the question and in the last line', () => {
     await edit(shop, 'LIMIT = 5', 'LIMIT = 6');
     await edit(shop, 'Math.round', 'Math.floor');
     await unlink(limit);
-    expect(prompt(await ask())).toBe(`Say that ${id} is still true with the code of now, which changed in 2 places, without 1 place that was let go and stays out? Only y or yes does it: `);
+    expect(prompt(await ask())).toBe(`Say that ${id} is still true with the code of now, which changed in 2 places, not counting 1 that was let go? Only y or yes does it: `);
   });
 });
 

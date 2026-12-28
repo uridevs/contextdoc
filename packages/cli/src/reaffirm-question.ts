@@ -121,7 +121,8 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
   const others = [
     ...(again === 0 ? [] : [`, with ${counted(again, 'place that changed and is', 'places that changed and are')} again as before`]),
     ...(isNew === 0 ? [] : [`, with ${counted(isNew, 'place', 'places')} that nobody had confirmed`]),
-    ...(letGo === 0 ? [] : [`, without ${counted(letGo, 'place that was let go and stays', 'places that were let go and stay')} out`]),
+    // "In 2 places, not counting 1": the word is there already.
+    ...(letGo === 0 ? [] : [`, not counting ${String(letGo)}${change !== '' ? '' : letGo === 1 ? ' place' : ' places'} that ${letGo === 1 ? 'was' : 'were'} let go`]),
   ].join('');
 
   const parts = code.filter((its) => otherMode(its) !== undefined).length;
@@ -287,7 +288,7 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
     notes.forEach(line);
     code(linesOfCodeFor(found.passages, columns));
   } else {
-    line(`  Before, ${asBefore(before)}: it cannot be shown, because ${[...new Set((found?.because ?? []).map(whyItIsNotFound))].join('; ')}.`);
+    line(`  Before, ${asBefore(before)}: it cannot be shown: ${[...new Set((found?.because ?? []).map(whyItIsNotFound))].join('; ')}.`);
   }
   nowTitled('  Now:');
 }
@@ -313,7 +314,7 @@ const whyNoCode: Readonly<Record<WhyNoValue | Exclude<WhyNoCode['is'], 'git-cann
   'version-not-here': 'git knows of a version of this file that is not in this copy of the repository',
   'version-too-big': 'a version of this file is too big to be read',
   stopped: 'the search came to its limit before it had looked at every version of this file',
-  'in-no-version': 'git has no version of this file where that code is as it was then',
+  'in-no-version': 'git has no copy of the code as it was then',
   'cannot-be-compared': 'the value that was kept of that code has rules that this version of ContextDoc does not have',
 };
 
