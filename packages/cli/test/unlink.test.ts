@@ -236,7 +236,7 @@ describe('the question', () => {
     // The other one: first its code, and then a test.
     expect((await unlink({ code: [order, quantity, discount, percent] })).code).toBe(0);
     const test = await unlink({ tests: [takes] }, { answer: no });
-    expect(whole(test)).toContain('\n  Status now: in-doubt, not tied\n  In doubt: when a tie was let go in changes/');
+    expect(whole(test)).toContain('\n  Status now: in-doubt, not tied\n  In doubt: a tie was let go in changes/');
     expect(whole(test)).toContain(nobody);
     expect(whole(test)).not.toContain('is left tied to no code');
     expect(prompt(test)).toBe(`Let go of 1 test of ${bulk}, and leave it in doubt? Only y or yes does it: `);

@@ -92,48 +92,60 @@ const inPlaces = (count: number): string => `in ${counted(count, 'place', 'place
 export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): string {
   const { claim, text, code, tests, twice, putBack, lost } = question;
   const places = placesOf(question, found);
-  const [changed, mayHave] = [places.filter(hasChanged), places.filter(({ is }) => is === 'not-known')];
+  // A yes says nothing of what was let go, so it is counted apart, whether it changed or not.
+  const [tied, letGo] = [places.filter(({ isLetGo }) => !isLetGo), places.filter(({ isLetGo }) => isLetGo).length];
+  const [changed, mayHave] = [tied.filter(hasChanged), tied.filter(({ is }) => is === 'not-known')];
   const told = [...changed, ...mayHave];
-  const some = (count: number, one: string, more: string): string[] => (count === 0 ? [] : [counted(count, one, more)]);
+  const some = (count: number, words: { one: string; more: string; all: string }): string[] => {
+    if (count === 0) return [];
+    // "1 place (1 is a test)" reads as two places.
+    if (count === told.length) return [count === 1 ? `it ${words.one}` : words.all];
+    return [counted(count, words.one, words.more)];
+  };
   const details = [
-    ...some(told.filter(({ kind }) => kind === 'test').length, 'is a test', 'are tests'),
-    ...some(told.filter(({ isLetGo }) => isLetGo).length, 'was let go', 'were let go'),
-    ...some(told.filter(hasNoCode).length, 'has no code of before to look at', 'have no code of before to look at'),
+    ...some(told.filter(({ kind }) => kind === 'test').length, { one: 'is a test', more: 'are tests', all: 'all are tests' }),
+    ...some(told.filter(hasNoCode).length, { one: 'has no code of before to look at', more: 'have no code of before to look at', all: 'none has code of before to look at' }),
   ];
   const change = [
     ...(changed.length === 0 ? [] : [`changed ${inPlaces(changed.length)}`]),
     ...(mayHave.length === 0 ? [] : [`may have changed ${inPlaces(mayHave.length)}`]),
   ].join(' and ');
-  const same = places.filter(isAsItWas);
-  const letGo = same.filter((place) => place.isLetGo).length;
+  const same = tied.filter(isAsItWas);
   // Of a claim that nobody ever confirmed, that is so of all of it, and the question says it.
-  const isNew = places.some(({ before }) => before.confirmed !== undefined) ? same.filter((place) => !place.isLetGo && isNotConfirmed(place.before)).length : 0;
+  const isNew = places.some(({ before }) => before.confirmed !== undefined) ? same.filter(({ before }) => isNotConfirmed(before)).length : 0;
   const withThese = [
     ...(text === undefined ? [] : [`with a text that ${'because' in text ? 'may not be' : 'is not'} the one of before`]),
-    ...(places.length === 0 ? [] : [`with the code of now${change === '' ? '' : `, which ${change}`}${details.length === 0 ? '' : ` (${details.join(', ')})`}`]),
+    ...(tied.length === 0 ? [] : [`with the code of now${change === '' ? '' : `, which ${change}`}${details.length === 0 ? '' : ` (${details.join(', ')})`}`]),
   ].join(' and ');
-  const again = same.filter((place) => !place.isLetGo && place.is === 'again').length;
+  const again = same.filter(({ is }) => is === 'again').length;
   const others = [
     ...(again === 0 ? [] : [`, with ${counted(again, 'place that changed and is', 'places that changed and are')} again as before`]),
     ...(isNew === 0 ? [] : [`, with ${counted(isNew, 'place', 'places')} that nobody had confirmed`]),
-    ...(letGo === 0 ? [] : [`, without ${counted(letGo, 'place that was let go and has', 'places that were let go and have')} not changed`]),
+    ...(letGo === 0 ? [] : [`, without ${counted(letGo, 'place that was let go and stays', 'places that were let go and stay')} out`]),
   ].join('');
 
   const parts = code.filter((its) => otherMode(its) !== undefined).length;
   const strengths = tests.filter(hasOtherStrength).length;
-  const notAccepted = tests.filter(({ whyNotAccepted }) => whyNotAccepted !== undefined).length;
   return promptOf(
     [
       `Say that ${claim.id} is still true${withThese === '' ? '' : ` ${withThese}`}${others}`,
+      ...testsAccepted(tests),
       ...(parts === 0 ? [] : [`compare ${counted(parts, 'piece', 'pieces')} of code in another way than before`]),
       ...(strengths === 0 ? [] : [`keep what ${counted(strengths, 'test is', 'tests are')} said to prove, which is not what it was`]),
       ...(twice.length === 0 ? [] : [`leave only one tie to ${counted(twice.length, 'place that is', 'places that are')} tied more than once`]),
       ...(putBack.length === 0 ? [] : [`put back ${listed(putBack.map(({ field }) => `its ${partOfClaim[field].many}`))} as ${putBack.length === 1 && !['sources', 'alternatives'].includes(putBack[0]?.field ?? '') ? 'it was' : 'they were'}`]),
       ...(lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`]),
-      ...(notAccepted === 0 ? [] : [`leave ${counted(notAccepted, 'test', 'tests')} not accepted`]),
     ],
     'does it',
   );
+}
+
+function testsAccepted(tests: readonly TestToReaffirm[]): string[] {
+  const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
+  if (all === 0) return [];
+  const its = all === 1 ? 'its test' : `its ${String(all)} tests`;
+  if (accepted === 0) return [`leave ${its} not accepted`];
+  return [accepted === all ? `accept ${its}` : `accept only ${String(accepted)} of ${its}`];
 }
 
 function listed(items: readonly string[]): string {
@@ -162,7 +174,7 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   linesOfText(question).forEach(line);
   line('');
   if (places.some((place) => place.found?.found === true)) {
-    line('Comments and layout are never compared, so in the code of before they may be others.');
+    line('Comments and layout are never compared, so the code of before may have other comments and another layout.');
     line('');
   }
   if (code.length === 0) line('Code: none');
@@ -187,6 +199,8 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim with its text${places.length === 0 ? ' as it is' : ' and its code as they are'} now${whatIsAccepted(tests).replace(/^ and/, ', and')}, with your name, the date and that reason.`);
+  // What check then still names is a test, which leaves no claim in doubt, and it is said with that test.
+  if (status === 'in-doubt') line('After a yes the claim is not in doubt any more.');
   line(answersAs(name));
 }
 
@@ -299,8 +313,8 @@ const whyNoCode: Readonly<Record<WhyNoValue | Exclude<WhyNoCode['is'], 'git-cann
   'version-not-here': 'git knows of a version of this file that is not in this copy of the repository',
   'version-too-big': 'a version of this file is too big to be read',
   stopped: 'the search came to its limit before it had looked at every version of this file',
-  'in-no-version': 'git has no version of this file that gives the value that was kept',
-  'cannot-be-compared': 'the value that was kept has rules that this version of ContextDoc does not have',
+  'in-no-version': 'git has no version of this file where that code is as it was then',
+  'cannot-be-compared': 'the value that was kept of that code has rules that this version of ContextDoc does not have',
 };
 
 function whyItIsNotFound(why: WhyNoCode): string {
@@ -353,11 +367,14 @@ function linesOfLostRecords({ lost }: ReaffirmQuestion): string[] {
   ];
 }
 
-/** One line for each place that changed or was let go: two whole files can push their names off the screen. */
+/** One line for each place that changed and, apart, for each one that was let go: two whole files can push their names off the screen. */
 function linesOfPlaces(places: readonly Place[]): string[] {
-  if (places.length === 0) return [];
-  const told = places.filter((place) => place.isLetGo || !isAsItWas(place));
-  if (told.length === 0) return ['Nothing that it is tied to has changed.'];
-  const title = told.every(({ is }) => is === 'not-known') ? 'What may have changed:' : 'What changed:';
-  return [title, ...told.map((place) => `  ${titleOf(place)} (${inWords[place.is]}${hasNoCode(place) ? ', with no code of before' : ''}): ${place.target}`)];
+  const [tied, letGo] = [places.filter(({ isLetGo }) => !isLetGo), places.filter(({ isLetGo }) => isLetGo)];
+  const told = tied.filter((place) => !isAsItWas(place));
+  const each = (its: readonly Place[]): string[] => its.map((place) => `  ${titleOf(place)} (${inWords[place.is]}${hasNoCode(place) ? ', with no code of before' : ''}): ${place.target}`);
+  return [
+    ...(tied.length > 0 && told.length === 0 ? ['Nothing that it is tied to has changed.'] : []),
+    ...(told.length === 0 ? [] : [told.every(({ is }) => is === 'not-known') ? 'What may have changed:' : 'What changed:', ...each(told)]),
+    ...(letGo.length === 0 ? [] : ['What was let go, of which a yes says nothing:', ...each(letGo)]),
+  ];
 }

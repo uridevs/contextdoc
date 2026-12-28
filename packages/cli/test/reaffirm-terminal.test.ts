@@ -14,7 +14,7 @@ if (noTerminal !== undefined) process.stderr.write(`reaffirm-terminal.test.ts is
 const app = 'fixtures/sample-app';
 const tax = 'clm-00000004';
 // It is longer than the terminal, so it is also proved that it is whole there.
-const prompt = `Say that ${tax} is still true with the code of now, which changed in 1 place (1 has no code of before to look at)? Only y or yes does it: `;
+const prompt = `Say that ${tax} is still true with the code of now, which changed in 1 place (it has no code of before to look at), and accept its test? Only y or yes does both: `;
 const command = ['reaffirm', tax, '--reason', 'It gives the same.'];
 let folder: string;
 let program: string;

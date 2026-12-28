@@ -285,7 +285,7 @@ describe('a claim of which a tie was let go while it was in doubt', () => {
     const { changeFile } = await unlinkClaim(context, question);
     await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
     expect(await inDoubt()).toEqual([bulk]);
-    const why = `when a tie was let go in ${changeFile}, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was`;
+    const why = `a tie was let go in ${changeFile} while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was`;
     const [check, lint] = [await run('check'), await run('lint')];
     expect([check.code, lint.code]).toEqual([1, 0]);
     expect(check.stdout).toContain(`\n  Status: in doubt\n  Records: ${why}\n`);

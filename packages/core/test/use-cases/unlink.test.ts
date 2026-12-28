@@ -178,7 +178,7 @@ async function refused(asking: () => Promise<unknown>): Promise<string> {
   return [error.message, ...error.problems].join('\n');
 }
 
-const stays = /when a tie was let go in changes\/\S+\.yaml, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was/;
+const stays = /a tie was let go in changes\/\S+\.yaml while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was/;
 
 describe('the question', () => {
   it('has the claim, how it is shown and why, each tie that goes and that stays with how it is now and its value, and what a yes leaves', async () => {

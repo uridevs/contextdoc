@@ -154,7 +154,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
 }
 
 function letGoInDoubt(file: string): string {
-  return `when a tie was let go in ${file}, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was`;
+  return `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was`;
 }
 
 /** What there is now where a claim is tied. The words are not chosen here. */
