@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { whyNotOneLine } from './texts.js';
+import { whyNotOneLine, withoutNotSeen } from './texts.js';
 
 // The names of people on the list of who can answer (ADR-0024, "Who somebody is").
 
@@ -22,6 +22,11 @@ export function asOneName(name: string): string {
   return name.normalize('NFC').replace(/\p{Zs}+/gu, ' ').replace(/^ | $/g, '');
 }
 
+/** What is seen of a name, written as a name is. Nothing when it has only characters that are not seen. */
+export function withoutWhatIsNotSeen(name: string): string {
+  return asOneName(withoutNotSeen(name));
+}
+
 /** Names of people, as a set that is written in one way: the same on every machine, whatever its language. */
 export const personNames = z.array(z.string()).superRefine((names, context) => {
   const problem = (message: string, ...path: number[]): void => { context.addIssue({ code: 'custom', message, path }); };
@@ -36,8 +41,8 @@ export const personNames = z.array(z.string()).superRefine((names, context) => {
   });
 });
 
-/** It never repeats the name, which can be an e-mail and end in a log. */
-function whyNotName(name: string): string | undefined {
+/** Why a name cannot be on the list, to be read after what it is. It never repeats the name, which can be an e-mail and end in a log. */
+export function whyNotName(name: string): string | undefined {
   if (asOneName(name) === '') return 'must be a name';
   if (holdsEmail(name)) return 'holds an e-mail, and only names are stored';
   return whyNotOneLine(name) ?? (asOneName(name) === name ? undefined : 'must be written with its accents joined to their letters (Unicode NFC) and with single spaces');

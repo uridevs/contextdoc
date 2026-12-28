@@ -55,6 +55,7 @@ export { addCapability, assertCapabilityId, initStore, readCapability, type NewC
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';
 export { oneInEachLine } from './use-cases/people.js';
+export { askToChangePeople, changePeople, type ChangePeopleQuestion, type PeopleToChange } from './use-cases/change-people.js';
 export { askToStartPeople, startPeople, type StartPeopleQuestion } from './use-cases/start-people.js';
 export { showPeople, type ShownPeople } from './use-cases/show-people.js';
 export type { AnswerContext } from './use-cases/two-steps.js';

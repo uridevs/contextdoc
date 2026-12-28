@@ -150,7 +150,7 @@
           "try": "cp -R fixtures/sample-store try-confirm && node packages/cli/dist/bin.js people start --store try-confirm && node packages/cli/dist/bin.js confirm clm-00000002 --store try-confirm"
         },
         {
-          "text": "Each project has one list of who can answer for its claims. `ctxdoc init` and `ctxdoc people start` start it, after a person says yes in the terminal, and `ctxdoc people` shows it. The list avoids slips and shortcuts, and does not prove who answered: whoever has in git a name that is on it can answer.",
+          "text": "Each project has one list of who can answer for its claims. `ctxdoc init` and `ctxdoc people start` start it with one person. After that, whoever is on it can add people with `ctxdoc people add` and take them out with `ctxdoc people remove`. All of them ask in the terminal, and only a yes saves the change. What somebody confirmed stays confirmed after they leave the list. `ctxdoc people` shows it. The list avoids slips and shortcuts, and does not prove who answered: whoever has in git a name that is on it can answer.",
           "try": "node packages/cli/dist/bin.js people --help"
         },
         {
@@ -177,8 +177,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
-        "`ctxdoc` says which claims are in doubt or not checked, and why, but there is no command yet to reaffirm, correct or retire one.",
-        "The list of who can answer starts with one person, and there is no command yet to change it after that."
+        "`ctxdoc` says which claims are in doubt or not checked, and why, but there is no command yet to reaffirm, correct or retire one."
       ]
     },
     "explain": {
@@ -397,6 +396,10 @@
           {
             "text": "A list of who can answer in each project, and only with a name on it is a claim confirmed",
             "status": "done"
+          },
+          {
+            "text": "Add people to the list of who can answer, and take them out",
+            "status": "done"
           }
         ]
       },
@@ -547,7 +550,7 @@
           "try": "cp -R fixtures/sample-store try-confirm && node packages/cli/dist/bin.js people start --store try-confirm && node packages/cli/dist/bin.js confirm clm-00000002 --store try-confirm"
         },
         {
-          "text": "Cada proyecto tiene una lista de quién puede responder por sus afirmaciones. La empiezan `ctxdoc init` y `ctxdoc people start`, después de que una persona diga que sí en la terminal, y `ctxdoc people` la enseña. La lista evita despistes y atajos, y no demuestra quién respondió: puede responder cualquiera que tenga en git un nombre que esté en ella.",
+          "text": "Cada proyecto tiene una lista de quién puede responder por sus afirmaciones. La empiezan `ctxdoc init` y `ctxdoc people start`, con una sola persona. Después, quien está en ella puede añadir personas con `ctxdoc people add` y quitarlas con `ctxdoc people remove`. Todos preguntan en la terminal, y el cambio solo se guarda con un sí. Lo que alguien confirmó sigue confirmado cuando sale de la lista. `ctxdoc people` la enseña. La lista evita despistes y atajos, y no demuestra quién respondió: puede responder cualquiera que tenga en git un nombre que esté en ella.",
           "try": "node packages/cli/dist/bin.js people --help"
         },
         {
@@ -574,8 +577,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
-        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, pero todavía no hay un comando para reafirmar, corregir o retirar una.",
-        "La lista de quién puede responder empieza con una persona, y todavía no hay un comando para cambiarla después."
+        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, pero todavía no hay un comando para reafirmar, corregir o retirar una."
       ]
     },
     "explain": {
@@ -793,6 +795,10 @@
           },
           {
             "text": "Una lista de quién puede responder en cada proyecto, y solo con un nombre que esté en ella se confirma una afirmación",
+            "status": "done"
+          },
+          {
+            "text": "Añadir personas a la lista de quién puede responder, y quitarlas",
             "status": "done"
           }
         ]

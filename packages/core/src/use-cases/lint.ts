@@ -5,13 +5,15 @@ import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { lastAnswersOf, recordsByClaim, whyNotAsRecorded, type ClaimRecords, type KeptRecord } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
-import { peopleOf, wasEverAdded, whoAnswers, type People } from './people.js';
+import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
 export interface LintProblem {
   /** The document, as a path inside the store: capabilities/order-pricing.yaml. */
   file: string;
   problem: string;
+  /** Whom it is about, when the problem ends by introducing them: each one is read in a line of its own. */
+  names?: readonly string[];
 }
 
 /** A store as far as it can be read, for lint and for check, which name the same problems. */
@@ -61,13 +63,13 @@ export async function readWholeStore(store: Store): Promise<StoreReading> {
   return { ...again, problems: again.problems.filter(({ file, problem }) => seen.has(`${file}\0${problem}`)) };
 }
 
-type Report = (file: string, problem: string) => void;
+type Report = (file: string, problem: string, names?: readonly string[]) => void;
 
 // A file that fails its schema still counts for the checks across files, with what can be read of it.
 async function readOnce(store: Store): Promise<StoreReading> {
   const problems: LintProblem[] = [];
-  const report: Report = (file, problem) => {
-    problems.push({ file, problem });
+  const report: Report = (file, problem, names) => {
+    problems.push({ file, problem, ...(names !== undefined && { names }) });
   };
 
   await checkSettings(store, report);
@@ -149,7 +151,7 @@ export async function readRecorded(store: Store, report: Report = () => undefine
   }
   const recorded: Recorded = { records, byClaim: recordsByClaim(records), ...others, people };
   // While something else is wrong nobody can answer, whatever the last ones say.
-  if (people.differ !== undefined && toMendFirst(recorded).length === 0) report(people.differ.file, people.differ.problem);
+  if (people.differ !== undefined && toMendFirst(recorded).length === 0) report(people.differ.file, people.differ.problem, people.differ.names);
   return recorded;
 }
 
@@ -218,11 +220,10 @@ function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
   const [last, ...others] = lastAnswersOf(claim, byClaim.get(claim.id));
   if (last === undefined || [last, ...others].some(({ actor }) => wasEverAdded(people, actor.name))) return [];
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
-  const who = whoAnswers(people);
   const what =
     files.length > 0
       ? `Nobody can tell until this is mended: ${files.join(' and ')}`
-      : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${who.charAt(0).toUpperCase()}${who.slice(1)}`;
+      : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${whereToSeeWhoAnswers(people)}`;
   return [`was answered by ${last.actor.name}, whom no change record ever added to the list of who can answer. ${what}`];
 }
 

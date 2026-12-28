@@ -141,13 +141,13 @@ describe('twenty commands at once', () => {
   });
 });
 
-describe('two people who start the list at once', () => {
-  const answering = (name: string): ReturnType<typeof start> => start([], { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: name }, startProgram);
+describe('two people who answer at once', () => {
+  const answering = (name: string, ...change: string[]): ReturnType<typeof start> => start(change, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: name }, startProgram);
 
-  it('leave one of them on it and the other refused, twenty times', { timeout: 120_000 }, async () => {
+  it('and start the list leave one of them on it and the other refused, twenty times', { timeout: 120_000 }, async () => {
     const names = ['Marta Example', 'Pedro Example'];
     for (let time = 1; time <= 20; time += 1) {
-      const both = names.map(answering);
+      const both = names.map((name) => answering(name));
       await Promise.all(both.map(({ said }) => said('ready')));
       both.forEach(({ go }) => {
         go();
@@ -164,6 +164,35 @@ describe('two people who start the list at once', () => {
       expect(await run(['lint'])).toMatchObject({ code: 0 });
       await rm(join(workspace, '.contextdoc', 'changes', record));
     }
+  });
+
+  it('and change the list leave one record each time, and the other has to start again, twenty times', { timeout: 120_000 }, async () => {
+    const list = ['Marta Example', 'Pedro Example'];
+    const { name, text } = peopleRecord({ id: 'a1', list });
+    await mkdir(join(workspace, '.contextdoc', 'changes'), { recursive: true });
+    await writeFile(join(workspace, '.contextdoc', 'changes', `${name}.yaml`), text);
+    for (let time = 1; time <= 20; time += 1) {
+      const added = `Ana ${String(time)}`;
+      // Marta removes whom Pedro added the time before, if his was the one that was saved.
+      const last = list.find((one) => one.startsWith('Ana '));
+      const changes = [last === undefined ? ['add', `Luis ${String(time)}`] : ['remove', last], ['add', added]];
+      const both = changes.map((change, index) => answering(index === 0 ? 'Marta Example' : 'Pedro Example', ...change));
+      await Promise.all(both.map(({ said }) => said('ready')));
+      both.forEach(({ go }) => {
+        go();
+      });
+      const ended = await Promise.all(both.map((one) => one.ended));
+
+      expect(ended.map(({ code }) => code).sort(), String(time)).toEqual([0, 2]);
+      expect(ended.find(({ code }) => code === 2)?.stderr).toMatch(/^Nothing was saved, because something is not as it was shown: start again/);
+      expect(await records()).toHaveLength(time + 1);
+      const [what, who = ''] = changes[ended.findIndex(({ code }) => code === 0)] ?? [];
+      if (what === 'add') list.push(who);
+      else list.splice(list.indexOf(who), 1);
+      await expect(lstat(lock())).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await run(['lint'])).toMatchObject({ code: 0 });
+    }
+    expect((JSON.parse((await run(['people', '--json'])).stdout) as { list: unknown }).list).toEqual([...list].sort());
   });
 });
 

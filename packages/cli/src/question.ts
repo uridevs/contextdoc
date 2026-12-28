@@ -1,4 +1,4 @@
-import { documentPath, oneInEachLine, storeLayout, type AnchorMode, type Claim, type ConfirmQuestion, type StartPeopleQuestion, type TestInQuestion } from '@contextdoc/core';
+import { documentPath, oneInEachLine, storeLayout, type AnchorMode, type ChangePeopleQuestion, type Claim, type ConfirmQuestion, type StartPeopleQuestion, type TestInQuestion } from '@contextdoc/core';
 import { linesOfCodeFor } from './lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
@@ -14,6 +14,21 @@ export interface QuestionPrinter {
 // Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
 export const confirmPrompt = (claim: string): string => `Confirm ${claim}? Only y or yes confirms it: `;
 export const startPrompt = 'Start the list of who can answer? Only y or yes starts it: ';
+/** It says how many people, also of those who stay out without being named, because it is what is read, and a name given without quotes is several. */
+export function changePrompt({ change, names, now, out }: ChangePeopleQuestion): string {
+  const others = `, and leave ${String(out.length)} ${out.length === 1 ? 'other' : 'others'} out of it? Only y or yes does both: `;
+  if (change === 'remove') return `Remove ${countOfPeople(names)} from the list of who can answer${out.length === 0 ? '? Only y or yes removes them: ' : others}`;
+  const comeIn = names.filter((one) => !now.includes(one));
+  // While the last records do not say the same, a change that adds nobody can still settle them.
+  if (comeIn.length === 0) return `Settle the list of who can answer as it is shown, and leave ${countOfPeople(out)} out of it? Only y or yes does both: `;
+  return `Add ${countOfPeople(comeIn)} to the list of who can answer${out.length === 0 ? '? Only y or yes adds them: ' : others}`;
+}
+
+const countOfPeople = (names: readonly string[]): string => `${String(names.length)} ${names.length === 1 ? 'person' : 'people'}`;
+
+const whatTheListIs =
+  'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
+const wholeList = 'The whole list of who can answer for the claims, as a yes leaves it:';
 
 const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
 
@@ -69,13 +84,39 @@ export function printStartQuestion({ name, list, out, last, answered }: StartPeo
     oneInEachLine(answered).forEach(line);
     line('');
   }
-  line('The whole list of who can answer for the claims, as a yes leaves it:');
+  line(wholeList);
   oneInEachLine(list).forEach(line);
   if (out.length > 0) line('Not on it, and they are in one of its last records:');
   oneInEachLine(out).forEach(line);
   line('');
-  line('Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.');
+  line(whatTheListIs);
   line('The names are kept in the files of the store, and go into git with them.');
+  line(answersAs(name));
+}
+
+/** All that a person has to see before adding people to the list of who can answer, or taking them out. As whom they answer comes last here too. */
+export function printChangeQuestion({ change, names, name, now, list, takenOutBefore, answered, out, youStayOut, alike, nothingSeen }: ChangePeopleQuestion, line: (line: string) => void): void {
+  const those = (title: string, its: readonly string[]): void => {
+    if (its.length > 0) [title, ...oneInEachLine(its)].forEach(line);
+  };
+  line(forAgents);
+  line('');
+  those(wholeList, list);
+  if (change === 'add') {
+    those('Who comes in:', names.filter((one) => !now.includes(one)));
+    those(`Look well at ${takenOutBefore.length === 1 ? 'this one' : 'these'}, because a change of the list took them out before:`, takenOutBefore);
+    those('Already answered here, and what they answered counts after a yes:', answered);
+    those('Named, and already in all its last records:', names.filter((one) => now.includes(one)));
+  } else {
+    those('Who is taken out:', names);
+  }
+  those('Who stays out because they are not in all its last records, and this command does not name them:', out);
+  alike.forEach((two) => { those('Look well at these two, because only capital letters or characters that are not seen tell them apart:', [two.name, two.like]); });
+  those(`Look well at ${nothingSeen.length === 1 ? 'this one, because nothing of it' : 'these, because nothing of them'} is seen:`, nothingSeen);
+  line('');
+  line(change === 'add' ? whatTheListIs : 'What was confirmed stays confirmed, with the name of whoever did it.');
+  line(`The names stay in the files of ${storeLayout.change.folder}/ and in the history of git, also after somebody leaves the list.`);
+  if (youStayOut) line('You are one of those who go out: after a yes you will not be able to answer any more.');
   line(answersAs(name));
 }
 

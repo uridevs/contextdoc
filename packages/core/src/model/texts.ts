@@ -13,6 +13,11 @@ export function visible(text: string): string {
   return text.replace(notSeen, (character) => `{${codeOf(character)}}`);
 }
 
+/** A text without the characters that visible() marks. */
+export function withoutNotSeen(text: string): string {
+  return text.replace(notSeen, '');
+}
+
 /** A line of code as it is shown: the same, but for its tabs, which stay. */
 export function visibleCode(line: string): string {
   return line.split('\t').map(visible).join('\t');

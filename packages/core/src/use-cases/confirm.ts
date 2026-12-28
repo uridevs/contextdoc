@@ -3,13 +3,11 @@ import { serializeDocument } from '../model/serialize.js';
 import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath, type Store } from '../ports/store.js';
-import { nameToAnswer } from './author.js';
 import { CommandError } from './command-error.js';
 import { afterItsRecord, assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { assertNamesCanBeStored, readRecorded, type Recorded } from './lint.js';
-import { linesOfWhoAnswers } from './people.js';
+import { readRecorded } from './lint.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
-import { questionOf, saveAsShown, type AnswerContext } from './two-steps.js';
+import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
 
 // Confirming a claim, in the two steps of two-steps.ts.
 
@@ -84,15 +82,6 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
   const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
   return { capability, claim, question: { capability: capability.id, claim, code, tests, name, list: recorded.people.list } };
-}
-
-/** As whom the person answers. Whether that name can answer is asked here, and nowhere else: only who is on the list (ADR-0024). */
-function whoCanAnswer(inGit: string | undefined, recorded: Recorded): string {
-  const name = nameToAnswer(inGit);
-  assertNamesCanBeStored(recorded);
-  const { people } = recorded;
-  if (people.list.includes(name)) return name;
-  throw new CommandError(`${name}, the name in git config user.name, is not on the list of who can answer. Nothing was saved`, linesOfWhoAnswers(people));
 }
 
 function assertInferred(shown: ShownClaim): void {
