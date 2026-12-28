@@ -2,7 +2,7 @@ import { testStrengths, type Actor, type Anchor, type Capability, type Claim, ty
 import type { Anchoring, CodeText, TextResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { encodeId } from '../ports/id-source.js';
-import { lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, whyNotTiedToAll, type ClaimRecords, type TieNotKnown } from './as-recorded.js';
+import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, whyNotTiedToAll, type ClaimRecords, type TieNotKnown } from './as-recorded.js';
 import { changeSince, textBefore, tiesBefore, type ChangeSince, type TextBefore, type TieBefore } from './before.js';
 import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
@@ -190,16 +190,18 @@ function whyNotKnown({ target, file, letGoIn, stops }: TieNotKnown): string {
 function assertWasGoodWithNoCode(claim: Claim, its: ClaimRecords | undefined, lost: readonly LostRecord[]): void {
   const { id, answeredIn, status } = claim;
   const notKnown = lost.find(({ change }) => change === answeredIn);
+  // While any answer on the way back is not there, link takes only a value that a record has.
+  const withLink = `with ctxdoc link${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
   if (answeredIn !== undefined && lastAnswersOf(claim, its).length === 0) {
     throw new CommandError(`${id} is in doubt and is tied to no code, and its last answer, in ${answeredIn}, is not there: nobody knows what it left. Nothing was saved`, [
-      `${notKnown?.putBack ?? 'put the claim back from git as it was'}, or tie the claim to its code with ctxdoc link`,
+      `${notKnown?.putBack ?? 'put the claim back from git as it was'}, or tie the claim to its code ${withLink}`,
     ]);
   }
   // Only an answer leaves a claim in doubt, so somebody gave one, also when the claim does not name it.
   const last = answeredIn === undefined && status === 'in-doubt' ? lastByOrder(its?.answers ?? []) : undefined;
   const left = answeredIn !== undefined ? lastAnswersOf(claim, its).map(({ answer }) => answer) : last !== undefined ? [last.answer] : (its?.added ?? []).map((one) => one.claim);
   const wasGood = left.length === 0 ? status !== 'in-doubt' : left.every((one) => one.anchors.length === 0 && (one.status === 'inferred' || one.status === 'confirmed'));
-  if (!wasGood) throw new CommandError(`${id} is in doubt and is tied to no code, so there is nothing to compare it with: tie it first to its code, with ctxdoc link. Nothing was saved`);
+  if (!wasGood) throw new CommandError(`${id} is in doubt and is tied to no code, so there is nothing to compare it with: tie it first to its code, ${withLink}. Nothing was saved`);
 }
 
 /** One tie to each target: the one that `worth` says is worth most and, of several, the first. */

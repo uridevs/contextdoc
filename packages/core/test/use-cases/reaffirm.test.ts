@@ -22,6 +22,7 @@ import {
   serializeDocument,
   showCapability,
   unlinkClaim,
+  type Anchor,
   type Anchoring,
   type ChangeRecord,
   type Claim,
@@ -1022,6 +1023,39 @@ describe('what is refused, with nothing saved', () => {
       await confirm();
       await editClaim((claim) => ({ ...claim, answeredIn: 'chg-00000001' }));
       expect(await refused()).toMatch(/nobody knows what it left.*\nput the claim back from git as it was, or .*ctxdoc link/);
+    });
+
+    // Each one gives the tie to notice as a record has it, and no refusal of reaffirm names that tie.
+    it.each<[string, string, () => Promise<Anchor[] | undefined>]>([
+      ['one behind its last answer is lost', 'tie it first to its code, with ctxdoc link', async () => {
+        await confirm();
+        const gone = await reaffirm();
+        await reaffirm();
+        await link([price]);
+        code.set(price, 'other');
+        await letGo({ targets: [price] });
+        const made = await operationIn(await leftOut(() => link([notice])));
+        lose(gone);
+        return made.op === 'link' ? made.anchors : undefined;
+      }],
+      ['its last answer is lost, with the records of its links', 'or tie the claim to its code with ctxdoc link', async () => {
+        await confirm();
+        const linked = [await link([notice]), await link([price])];
+        code.set(price, 'other');
+        const letGoIn = await operationIn(await letGo({ targets: [notice, price] }));
+        linked.push(await link([whole]), await letGo({ targets: [whole] }));
+        lose(...linked);
+        return letGoIn.op === 'unlink' ? letGoIn.from.anchors?.filter(({ target }) => target === notice) : undefined;
+      }],
+    ])('says what to do when link refuses its code, which changed, because %s: it works', async (_, says, prepare) => {
+      const ties = (await prepare()) ?? [];
+      expect(ties).toHaveLength(1);
+      code.set(notice, 'once');
+      expect(await refused()).toContain(`${says} or, when link refuses it and names the record that has that tie, put it back in the claim as it is there`);
+      expect(await refused(() => link([notice]), 'was not linked')).toMatch(/changes\/\S+ has that tie of the claim/);
+      await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...ties] }));
+      await reaffirm();
+      await isConfirmedBy(pedro);
     });
 
     it('is good when it was let go of its last code while it was good', async () => {
