@@ -9,6 +9,7 @@ import {
   addClaim,
   askToChangePeople,
   askToConfirm,
+  askToReaffirm,
   askToStartPeople,
   askToUnlink,
   assertCapabilityId,
@@ -17,6 +18,7 @@ import {
   checkClaims,
   claimsOfFile,
   codeNotLookedAt,
+  codeOfBefore,
   confirmClaim,
   documentPath,
   holdsEmail,
@@ -29,6 +31,7 @@ import {
   listCapabilities,
   oneInEachLine,
   parseDocument,
+  reaffirmClaim,
   renderStoreViews,
   showCapability,
   showPeople,
@@ -62,6 +65,7 @@ import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath }
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
+import { lookingInGit, printReaffirmQuestion, reaffirmPrompt, tiesToLookFor } from './reaffirm-question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { linesOfWaysOut } from './way-out-lines.js';
 
@@ -145,6 +149,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     if (answer.is === 'typed' && (answer.text === 'y' || answer.text === 'yes')) return true;
     exitCode = answer.is === 'stopped' ? STOPPED : PROBLEMS_FOUND;
     return false;
+  }
+
+  /** Which tests an answer accepted. */
+  function sayTests({ tests = [] }: Claim, change: string): void {
+    tests.forEach(({ target, acceptedIn }) => {
+      out(`  Test ${acceptedIn === change ? 'accepted' : 'not accepted'}: ${target}`);
+    });
   }
 
   function startIsAccepted(terminal: Terminal, question: StartPeopleQuestion, folder: string): Promise<boolean> {
@@ -422,9 +433,38 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       }
       const { claim: confirmed, changeRecord, changeFile } = await confirmClaim(context, question);
       out(`Confirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
-      confirmed.tests?.forEach(({ target, acceptedIn }) => {
-        out(`  Test ${acceptedIn === changeRecord.id ? 'accepted' : 'not accepted'}: ${target}`);
+      sayTests(confirmed, changeRecord.id);
+    });
+
+  program
+    .command('reaffirm')
+    .description('say that a claim in doubt, or a confirmed one, is still true with its text and its code as they are now: shows the claim, each thing that it is tied to, with the code that was confirmed before when it is another and git has it, what was let go since and what a yes puts back, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes does it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the reason, the name in git config user.name and the date')
+    .argument('<claim>', 'the claim id, as show prints it')
+    .requiredOption('--reason <text>', 'why it is still true, in one line, to be kept with the answer. It is needed')
+    .action(async (claimId: string, options: { reason: string }) => {
+      const terminal = whereAPersonIs(environment, 'reaffirm');
+      const store = await openStore();
+      // Before git is read, so that a wrong id is never reported as a problem of git.
+      assertClaimId(claimId);
+      const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
+      const question = await askToReaffirm(context, { claim: claimId, reason: options.reason });
+      const looked = tiesToLookFor(question);
+      if (looked.length > 0) out(lookingInGit);
+      // With the store free: it can last longer than another command waits.
+      const answers = await codeOfBefore(environment.git.past, looked);
+      const found = new Map(looked.flatMap((tie, index) => { const its = answers[index]; return its === undefined ? [] : [[tie, its.code] as const]; }));
+      printReaffirmQuestion(question, found, {
+        line: out,
+        code: (lines) => { environment.stdout(textOfLines(lines)); },
+        columns: terminal.columns('stdout'),
       });
+      if (!(await saidYes(terminal, reaffirmPrompt(question, found)))) {
+        out(`Nothing was saved: ${claimId} is as it was.`);
+        return;
+      }
+      const { claim: confirmed, changeRecord, changeFile } = await reaffirmClaim(context, question);
+      out(`Reaffirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
+      sayTests(confirmed, changeRecord.id);
     });
 
   program

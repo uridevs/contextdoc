@@ -451,6 +451,25 @@ describe('a doubt that is stored', () => {
     await reaffirm();
     await isConfirmedBy(pedro);
   });
+
+  it('says of what is as before that its tie has another value, because then a reason of its status says that it changed', async () => {
+    await link([price, notice]);
+    await linkTest(bulkTest);
+    await linkTest(taxTest);
+    await confirm();
+    expect((await ask()).code.every((its) => !('changedSinceTied' in its))).toBe(true);
+    [[price, 'other'], [bulkTest, '9001']].forEach(([target = '', value = '']) => code.set(target, value));
+    await letGo({ targets: [price], tests: [bulkTest] });
+    await link([price]);
+    await linkTest(bulkTest);
+    expect((await ask()).code.find(({ target }) => target === price)).not.toHaveProperty('changedSinceTied');
+    [[price, 'sum'], [bulkTest, '9000']].forEach(([target = '', value = '']) => code.set(target, value));
+    const { why, code: its, tests } = await ask();
+    expect(why).toContain(`In doubt: ${price}: has changed since it was linked (the whole piece counts)`);
+    const those = [...its, ...tests].map(({ target, change, changedSinceTied }) => [target, change, changedSinceTied]);
+    expect(those).toHaveLength(4);
+    expect(those).toEqual(expect.arrayContaining([[price, 'same', true], [notice, 'same', undefined], [bulkTest, 'same', true], [taxTest, 'same', undefined]]));
+  });
 });
 
 /** The file of the last record with that operation. */
@@ -477,11 +496,15 @@ describe('a test that proves nothing now', () => {
     code.set(bulkTest, there);
     code.set(price, 'other');
     expect((await ask()).tests).toMatchObject([{ target: bulkTest, whyNotAccepted: why, fingerprint: 'v1:9000' }, { target: taxTest }]);
+    // What check names after the yes, and no other.
+    const toBeNamed = (await ask()).tests.flatMap(({ target, staysToReview }) => (staysToReview === true ? [target] : []));
     const file = await reaffirm();
     expect((await claimNow()).tests).toEqual([
       { target: bulkTest, fingerprint: 'v1:9000', strength: 'asserts-real' },
       { target: taxTest, fingerprint: 'v1:9360', strength: 'asserts-real', acceptedIn: changeOf(file) },
     ]);
+    expect((await shown()).why?.tests.map(({ target }) => target) ?? []).toEqual(toBeNamed);
+    expect(toBeNamed).toEqual(typeof there !== 'string' && 'value' in there ? [] : [bulkTest]);
     expect((await shown()).status).toBe('confirmed');
     expect(await problems()).toEqual([]);
   });

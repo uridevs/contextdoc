@@ -1,0 +1,552 @@
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { peopleRecord } from '@contextdoc/core/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
+
+// The command reaffirm with a small project and the real git. The terminal is a false one here: reaffirm-terminal.test.ts has a real one. What
+// can be reaffirmed, and what is stored, is in the tests of the core, and where the code of before is found, in past-files.test.ts.
+
+const [shop, tests, capability] = ['src/shop.ts', 'test/shop.test.ts', '.contextdoc/capabilities/prices.yaml'];
+const [price, limit, rounded] = [`${shop}#price`, `${shop}#LIMIT`, `${shop}#rounded`];
+const [cheaper, whole] = [`${tests}#takes 10 % off`, `${tests}#rounds`];
+const code = `export const LIMIT = 5;
+
+export function price(copies: number): number {
+  return copies >= LIMIT ? copies * 9 : copies * 10;
+}
+
+export function rounded(cents: number): number {
+  return Math.round(cents);
+}
+`;
+const testCode = `import { expect, it } from 'vitest';
+
+it('takes 10 % off', () => {
+  expect(price(5)).toBe(45);
+});
+
+it('rounds', () => {
+  expect(rounded(1.5)).toBe(2);
+});
+`;
+const text = 'Five or more copies get 10% off.';
+const reason = 'It gives the same, written in another way.';
+let workspace: string;
+let id: string;
+const at = (path: string): string => join(workspace, ...path.split('/'));
+const git = (...args: string[]): string => execFileSync('git', args, { cwd: workspace, env: env(), encoding: 'utf8' });
+const commit = (): void => { git('add', '.'); git('commit', '--quiet', '-m', 'More'); };
+
+// Without the git of whoever runs the tests, nor the marks of an agent that runs them.
+const env = (): Record<string, string | undefined> => ({
+  ...process.env,
+  GIT_CONFIG_GLOBAL: join(workspace, 'no-such-config'),
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CEILING_DIRECTORIES: tmpdir(),
+  CLAUDE_CODE_CHILD_SESSION: undefined,
+  CODEX_CI: undefined,
+});
+
+beforeEach(async () => {
+  workspace = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-reaffirm-')));
+  git('init', '--quiet');
+  git('config', 'user.name', 'Pedro Example');
+  git('config', 'user.email', 'pedro@example.com');
+  for (const [path, content] of [[shop, code], [tests, testCode]] as const) {
+    await mkdir(join(at(path), '..'), { recursive: true });
+    await writeFile(at(path), content);
+  }
+  commit();
+  await run(['init'], { terminal: { input: false } });
+  await mkdir(at('.contextdoc/changes'), { recursive: true });
+  const people = peopleRecord({ id: 'a1', list: ['Ada Example', 'Pedro Example'] });
+  await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
+  await done(['capability', 'add', 'prices', '--title', 'Prices', '--summary', 'What a book costs.']);
+  id = await add('rule');
+});
+
+afterEach(async () => {
+  await rm(workspace, { recursive: true, force: true });
+});
+
+interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** What was on the screen when it asked, with the question. None when it did not ask. */
+  asked: string[];
+}
+
+interface Options {
+  answer?: Answer | (() => Promise<Answer>);
+  terminal?: Partial<Terminal>;
+  extra?: Record<string, string>;
+}
+
+const [yes, no]: [Answer, Answer] = [{ is: 'typed', text: 'y' }, { is: 'typed', text: 'n' }];
+
+async function run(args: string[], { answer = yes, terminal, extra = {} }: Options = {}): Promise<Run> {
+  let [stdout, stderr] = ['', ''];
+  const asked: string[] = [];
+  const code = await runCli(args, {
+    ...systemEnvironment(workspace, { ...env(), ...extra }),
+    stdout: (printed) => { stdout += printed; },
+    stderr: (printed) => { stderr += printed; },
+    terminal: {
+      input: true,
+      columns: () => 80,
+      ask: (question) => {
+        asked.push(stdout + question);
+        return typeof answer === 'function' ? answer() : Promise.resolve(answer);
+      },
+      ...terminal,
+    },
+  });
+  return { code, stdout, stderr, asked };
+}
+async function done(args: string[]): Promise<Run> {
+  const result = await run(args);
+  expect(result, args.join(' ')).toMatchObject({ code: 0, stderr: '' });
+  return result;
+}
+async function add(kind: string, ...more: string[]): Promise<string> {
+  const { stdout } = await done(['claim', 'add', 'prices', '--kind', kind, '--audience', 'both', '--text', text, '--source', 'ticket:SHOP-12', ...more]);
+  return /clm-\w{8}/.exec(stdout)?.[0] ?? '';
+}
+const link = (...args: string[]): Promise<Run> => done(['link', id, ...args]);
+const linkTest = (target: string, strength = 'asserts-real'): Promise<Run> => link('--test', `${strength}:${target}`);
+const confirm = (): Promise<Run> => done(['confirm', id]);
+const unlink = (...args: string[]): Promise<Run> => done(['unlink', id, ...args, '--reason', 'It is not about this.']);
+const reaffirm = (options?: Options): Promise<Run> => run(['reaffirm', id, '--reason', reason], options);
+/** The question, with a no. */
+const ask = (): Promise<Run> => reaffirm({ answer: no });
+
+async function stored(): Promise<[string, string][]> {
+  const entries = await readdir(at('.contextdoc'), { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).sort();
+  return Promise.all(files.map(async (file): Promise<[string, string]> => [file, await readFile(file, 'utf8')]));
+}
+async function edit(path: string, from: string | RegExp, to: string): Promise<void> {
+  const before = await readFile(at(path), 'utf8');
+  const after = before.replace(from, () => to);
+  expect(after, `${String(from)} is not in ${path}`).not.toBe(before);
+  await writeFile(at(path), after);
+}
+const changePrice = (to = 'copies * 10 - (copies >= LIMIT ? copies : 0)'): Promise<void> => edit(shop, /return .*LIMIT.*;/, `return ${to};`);
+/** The record of the last operation of that kind. */
+async function recordOf(op: string): Promise<string> {
+  const its = (await stored()).filter(([file, content]) => file.includes('changes') && content.includes(`op: ${op}\n`));
+  return its.at(-1)?.[0] ?? '';
+}
+
+/** What was printed, with each line that goes on put back in its own. */
+const joined = (printed: string): string => printed.replace(/\n {6}(?! *\d* \| )/g, '');
+const question = ({ asked, stderr }: Run): string => {
+  expect({ asked: asked.length, stderr }).toEqual({ asked: 1, stderr: '' });
+  return joined(asked[0] ?? '').replace(/\d{4}-\d\d-\d\d(?!-chg)/g, 'that day');
+};
+const prompt = (result: Run): string => question(result).split('\n').at(-1) ?? '';
+const lines = (...its: string[]): string => `\n${its.join('\n')}\n`;
+/** After a yes it is confirmed, and check ends with that code. */
+async function endsWell(expected = 0): Promise<string> {
+  const saved = await reaffirm();
+  expect(saved).toMatchObject({ code: 0, stderr: '' });
+  expect((await done(['show', 'prices'])).stdout).toContain(`${id} [confirmed]`);
+  const checked = await run(['check']);
+  expect(checked.code, checked.stdout).toBe(expected);
+  return joined(checked.stdout);
+}
+
+describe('the question', () => {
+  it('has the claim, its status, the code of before and of now, the tests, the reason, what changed, and as whom one answers', async () => {
+    await link(price, limit);
+    await linkTest(cheaper);
+    await confirm();
+    await changePrice();
+    const result = await ask();
+    expect(question(result).split('\n')).toEqual([
+      'Looking in git for the code of before. It takes 10 s at the most.',
+      'A person has to answer this. If you are an agent, stop and ask them to run it.',
+      '',
+      `Claim ${id} of capabilities/prices.yaml: ${text}`,
+      '  Kind: rule',
+      '  Audience: both',
+      '  Written by: Pedro Example on that day',
+      '  Source: ticket:SHOP-12',
+      '  Status now: in-doubt',
+      `  In doubt: ${price}: has changed since it was linked (the whole piece counts)`,
+      '  Last confirmed by Pedro Example on that day, which says nothing of its code as it is now',
+      '',
+      'Comments and layout are never compared, so in the code of before they may be others.',
+      '',
+      `Code (whole piece, has changed): ${price}`,
+      '  Before, as Pedro Example confirmed it on that day:',
+      '     3 | export function price(copies: number): number {',
+      '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+      '     5 | }',
+      '  Now:',
+      '     3 | export function price(copies: number): number {',
+      '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
+      '     5 | }',
+      '',
+      `Code (whole piece, has not changed): ${limit}`,
+      '  Now, as Pedro Example confirmed it on that day:',
+      '     1 | export const LIMIT = 5;',
+      '',
+      `Test (said to prove: asserts-real, has not changed): ${cheaper}`,
+      '  Now, as Pedro Example confirmed it on that day:',
+      "     1 | import { expect, it } from 'vitest';",
+      '     2 | ',
+      "     3 | it('takes 10 % off', () => {",
+      '     4 |   expect(price(5)).toBe(45);',
+      '     5 | });',
+      '',
+      `Why it is still true, as it will be kept: ${reason}`,
+      '',
+      'What changed:',
+      `  Code (has changed): ${price}`,
+      'Who can answer:',
+      '  Ada Example',
+      '  Pedro Example',
+      'A yes confirms this claim with its text and its code as they are now, and accepts its test, with your name, the date and that reason.',
+      'You answer as Pedro Example, the name in git config user.name.',
+      `Say that ${id} is still true with the code of now, which changed in 1 place? Only y or yes does it: `,
+    ]);
+  });
+
+  it('of a claim with nothing changed says so, looks for nothing in git, and says nothing of a change in the last line', async () => {
+    await link(price);
+    await confirm();
+    const result = await ask();
+    expect(question(result)).toContain('\nNothing that it is tied to has changed.\nWho can answer:\n');
+    expect(question(result)).not.toMatch(/Looking in git|Comments and layout|What changed/);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now? Only y or yes does it: `);
+  });
+
+  it('says nothing of code when the claim has none', async () => {
+    id = await add('decision', '--alternative', 'A table');
+    await confirm();
+    const result = await ask();
+    expect(question(result)).toContain('\nCode: none\nTests: none\n');
+    expect(question(result)).not.toContain('Nothing that it is tied to');
+    expect(prompt(result)).toBe(`Say that ${id} is still true? Only y or yes does it: `);
+  });
+
+  it('says that nobody has confirmed the code that was tied since', async () => {
+    await link(price);
+    await confirm();
+    await link(rounded);
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Code (whole piece, has not changed): ${rounded}`, '  Nobody has confirmed it yet. Now, as it was first tied:', '     7 | export function rounded(cents: number): number {'));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, with 1 place that nobody had confirmed? Only y or yes does it: `);
+  });
+
+  it('says of a signature that the rest of before may be another, also when it did not change', async () => {
+    await link(price, rounded, '--signature');
+    await confirm();
+    await edit(shop, 'price(copies: number)', 'price(copies: number, title: string)');
+    const result = await ask();
+    const rest = '  Only its signature is known to be the one of before. The rest may be another, that nobody confirmed.';
+    expect(question(result)).toContain(lines(`Code (signature, has changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, as Pedro Example confirmed it on that day:', rest, '     3 | export function price(copies: number): number {'));
+    expect(question(result)).toContain(lines(`Code (signature, has not changed): ${rounded}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Now, as Pedro Example confirmed it on that day:', rest, '     7 | export function rounded(cents: number): number {'));
+  });
+});
+
+describe('what a yes does is in the question and in the last line', () => {
+  it('code that was let go: who did it, when and why, with the code of before and the one of now', async () => {
+    await link(price, rounded);
+    await confirm();
+    await changePrice();
+    await unlink(price);
+    const result = await ask();
+    expect(question(result)).toContain(lines(
+      `Code let go (whole piece, has changed): ${price}`,
+      '  Pedro Example let go of it on that day: It is not about this.',
+      '  A yes does not tie the claim to it again.',
+      '  Before, as Pedro Example confirmed it on that day:',
+      '     3 | export function price(copies: number): number {',
+      '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+      '     5 | }',
+      '  Now:',
+      '     3 | export function price(copies: number): number {',
+      '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
+      '     5 | }',
+    ));
+    expect(question(result)).toContain(lines('What changed:', `  Code let go (has changed): ${price}`));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 1 place (1 was let go)? Only y or yes does it: `);
+    await endsWell();
+  });
+
+  it('code that was let go and is not there, and a test that was let go and did not change', async () => {
+    await link(price, rounded);
+    await linkTest(cheaper);
+    await confirm();
+    await edit(shop, /export function price[^}]*}\n/, '');
+    await unlink(price, '--test', cheaper);
+    const result = await ask();
+    expect(question(result)).toContain(lines('     5 | }', '  Now it is not there.', '', `Test let go (said to prove: asserts-real, has not changed): ${cheaper}`));
+    expect(question(result)).toContain(lines('What changed:', `  Code let go (is not there): ${price}`, `  Test let go (has not changed): ${cheaper}`));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 1 place (1 was let go), without 1 place that was let go and has not changed? Only y or yes does it: `);
+  });
+
+  it('code that was let go and tied again: its tie has not changed, and the code did', async () => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    await unlink(price);
+    await link(price);
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Code (whole piece, has changed): ${price}`, '  Pedro Example let go of it on that day: It is not about this.', '  Before, as Pedro Example confirmed it on that day:'));
+    expect(prompt(result)).toContain('which changed in 1 place? ');
+    await endsWell();
+  });
+
+  it('code that changed and is again as before is told with the reason that says that it changed', async () => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    await unlink(price);
+    await link(price);
+    await writeFile(at(shop), code);
+    const result = await ask();
+    expect(question(result)).toContain(`\n  In doubt: ${price}: has changed since it was linked (the whole piece counts)\n`);
+    expect(question(result)).toContain(lines(`Code (whole piece, changed and is again as before): ${price}`, '  Pedro Example let go of it on that day: It is not about this.', '  It changed after it was linked, and now it is again as Pedro Example confirmed it on that day:', '     3 | export function price(copies: number): number {'));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, with 1 place that changed and is again as before? Only y or yes does it: `);
+    await endsWell();
+  });
+
+  it('a signature that is as before, when the whole piece counts now and it changed', async () => {
+    await link(price, '--signature');
+    await confirm();
+    await unlink(price);
+    await link(price);
+    await changePrice();
+    const result = await ask();
+    expect(question(result)).toContain(lines(
+      `Code (whole piece, has changed): ${price}`,
+      '  Pedro Example let go of it on that day: It is not about this.',
+      '  Before, only the signature counted, and now the whole piece does. A yes keeps it so.',
+      '  The signature is as Pedro Example confirmed it on that day. The rest changed after it was linked, and nobody knows which one was confirmed.',
+      '  Now:',
+    ));
+    expect(question(result)).toContain(lines('What changed:', `  Code (has changed, with no code of before): ${price}`));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 1 place (1 has no code of before to look at), and compare 1 piece of code in another way than before? Only y or yes does both: `);
+    await endsWell();
+  });
+
+  it('a mode and a strength that somebody changed by hand and an unlink then took as good, which no reason names', async () => {
+    await link(price, rounded);
+    await linkTest(cheaper);
+    await confirm();
+    const file = await readFile(at(shop), 'utf8');
+    // The value of its signature, which only the program can give.
+    const other = await add('rule');
+    await done(['link', other, price, '--signature']);
+    const all = await readFile(at(capability), 'utf8');
+    const signature = /mode: signature\n +(fingerprint: \S+)/.exec(all)?.[1] ?? '';
+    const from = all.indexOf(`id: ${id}`);
+    const its = all.slice(from).replace(/mode: body\n( +)fingerprint: \S+/, (_, space: string) => `mode: signature\n${space}${signature}`).replace('strength: asserts-real', 'strength: runs-only');
+    await writeFile(at(capability), all.slice(0, from) + its);
+    await unlink(rounded);
+    expect(await readFile(at(shop), 'utf8')).toBe(file);
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Code (signature, has not changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, the whole piece counted, and now only the signature does. A yes keeps it so.'));
+    expect(question(result)).toContain(lines(`Test (said to prove: runs-only, has not changed): ${cheaper}`, '  Before, it was said to prove: asserts-real. A yes keeps what it is said to prove now.'));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, without 1 place that was let go and has not changed, compare 1 piece of code in another way than before, and keep what 1 test is said to prove, which is not what it was? Only y or yes does all of it: `);
+  });
+
+  it('a test that changed, and one that does not run, which a yes does not accept and check goes on naming', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await linkTest(whole);
+    await confirm();
+    await edit(tests, 'toBe(45)', 'toBe(46)');
+    await edit(tests, "it('rounds'", "it.skip('rounds'");
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Test (said to prove: asserts-real, has changed): ${whole}`, '  A yes does not accept this test: does not run, because of the "skip" in line 7.', '  After a yes, check goes on naming it.', '  Before, as Pedro Example confirmed it on that day:'));
+    expect(question(result)).toContain(' and accepts 1 of its 2 tests, with your name,');
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 2 places (2 are tests), and leave 1 test not accepted? Only y or yes does both: `);
+    expect(await endsWell(1)).toContain(`  Test: ${whole}: `);
+  });
+
+  it('a test that is not there', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await edit(tests, 'takes 10 % off', 'takes some off');
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Test (said to prove: asserts-real, is not there): ${cheaper}`, '  A yes does not accept this test: the test is no longer there.', '  After a yes, check goes on naming it.'));
+    expect(question(result)).toContain(' and does not accept its test, with your name,');
+    expect(await endsWell(1)).toContain(`  Test: ${cheaper}: the test is no longer there`);
+  });
+
+  it('code whose code of before is not found: why, and the one of now', async () => {
+    await edit(shop, 'cents: number', 'cents: number, up: boolean');
+    await link(price, rounded);
+    await confirm();
+    await edit(shop, 'up: boolean', 'down: boolean');
+    await changePrice();
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Code (whole piece, has changed): ${rounded}`, '  Before, as Pedro Example confirmed it on that day: it cannot be shown, because git has no version of this file that gives the value that was kept.', '  Now:', '     7 | export function rounded(cents: number, down: boolean): number {'));
+    expect(question(result)).toContain(lines('What changed:', `  Code (has changed): ${price}`, `  Code (has changed, with no code of before): ${rounded}`));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 2 places (1 has no code of before to look at)? Only y or yes does it: `);
+  });
+
+  it.each([
+    ['another text', async (): Promise<void> => { await edit(capability, text, 'Six or more copies.'); }],
+    ['another text that an unlink then took as good', async (): Promise<void> => { await edit(capability, text, 'Six or more copies.'); await unlink(limit); }],
+  ])('%s, with the one that was confirmed', async (_, change) => {
+    await link(price, limit);
+    await confirm();
+    await change();
+    const result = await ask();
+    expect(question(result)).toContain(`\nClaim ${id} of capabilities/prices.yaml: Six or more copies.\n`);
+    expect(question(result)).toContain(lines('That text is not the one of before. A yes takes it as it is now. Before, as Pedro Example confirmed it on that day, it was:', `  ${text}`));
+    expect(prompt(result)).toContain(`Say that ${id} is still true with a text that is not the one of before and with the code of now`);
+    await endsWell();
+    expect(await readFile(at(capability), 'utf8')).toContain('text: Six or more copies.\n');
+  });
+
+  it('what somebody changed by hand and goes back', async () => {
+    await link(price);
+    await confirm();
+    await edit(capability, 'kind: rule', 'kind: constraint');
+    await edit(capability, 'ref: SHOP-12', 'ref: SHOP-13');
+    const result = await ask();
+    expect(question(result)).toMatch(/\nWhat a yes puts back, as changes\/\S+\.yaml has it:\n {2}Kind: constraint now, and rule after a yes\n {2}Source: ticket:SHOP-13 now, and ticket:SHOP-12 after a yes\n/);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, and put back its kind and its sources as they were? Only y or yes does both: `);
+    await edit(capability, 'ref: SHOP-13', 'ref: SHOP-12');
+    expect(prompt(await ask())).toContain(', and put back its kind as it was? ');
+    await endsWell();
+    expect(await readFile(at(capability), 'utf8')).toMatch(/kind: rule[^]*ref: SHOP-12/);
+  });
+
+  it('a tie that is there twice: which one stays', async () => {
+    await link(price);
+    await confirm();
+    const [tie = ''] = / +- target: src\/shop\.ts#price\n.*\n.*\n/.exec(await readFile(at(capability), 'utf8')) ?? [];
+    await edit(capability, tie, tie + tie);
+    const result = await ask();
+    expect(question(result)).toContain(lines(`Code (whole piece, has not changed): ${price}`, '  The claim is tied to it 2 times. A yes leaves this one, and takes out: whole piece.'));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, and leave only one tie to 1 place that is tied more than once? Only y or yes does both: `);
+    await endsWell();
+  });
+
+  it('a record that is lost: first how to put it back, and that nobody knows what was confirmed', async () => {
+    await link(price);
+    await confirm();
+    const file = await recordOf('confirm');
+    const change = /chg-\w{8}/.exec(file)?.[0] ?? '';
+    await rm(file);
+    const result = await ask();
+    expect(question(result)).toMatch(new RegExp(`\nOne of the records of this claim is not there\\. If it can be found, do not answer yes: press Enter, which saves nothing, and put it back\\.\n {2}${change}: put [^\n]+\nA yes stores that it is lost, and then check and lint do not name it any more\\.\n`));
+    const because = 'the record of an answer is not there or cannot be read';
+    expect(question(result)).toContain(lines(`Code (whole piece, nobody knows whether it changed): ${price}`, `  Nobody knows how it was before, because ${because}.`, '  Now:'));
+    expect(question(result)).toContain(`\nNobody knows whether that text is the one of before, because ${because}. A yes takes it as it is now.\n`);
+    expect(question(result)).toContain(lines('What may have changed:', `  Code (nobody knows whether it changed, with no code of before): ${price}`));
+    expect(prompt(result)).toBe(`Say that ${id} is still true with a text that may not be the one of before and with the code of now, which may have changed in 1 place (1 has no code of before to look at), and store that 1 of its records is lost? Only y or yes does both: `);
+    await endsWell();
+  });
+
+  it('without the record that brought it, says that nobody can compare what no answer changes', async () => {
+    await link(price);
+    await confirm();
+    await rm(await recordOf('add'));
+    expect(question(await ask())).toContain('\nWithout the record that brought the claim, nobody can tell whether its kind, its audience, its alternatives, its sources and who wrote it are as they were.\n');
+  });
+
+  it('several places at once', async () => {
+    await link(price, limit, rounded);
+    await confirm();
+    await changePrice();
+    await edit(shop, 'LIMIT = 5', 'LIMIT = 6');
+    await edit(shop, 'Math.round', 'Math.floor');
+    await unlink(limit);
+    expect(prompt(await ask())).toBe(`Say that ${id} is still true with the code of now, which changed in 3 places (1 was let go)? Only y or yes does it: `);
+  });
+});
+
+describe('the code that is shown', () => {
+  it('has what is not seen marked, in the one of before too, and is cut at the width of the terminal and not before', async () => {
+    const long = Array.from({ length: 30 }, (_, index) => `word${String(index)}`).join(' ');
+    await edit(shop, 'copies >= LIMIT', `/* \u202e\u0007 ${long} */ copies >= LIMIT`);
+    commit();
+    await link(price);
+    await confirm();
+    await changePrice();
+    const [screen = ''] = (await reaffirm({ answer: no, terminal: { columns: () => 40 } })).asked;
+    // eslint-disable-next-line no-control-regex
+    expect(screen).not.toMatch(/[\u202e\u0007]/);
+    const shown = screen.split('\n').slice(0, -1);
+    expect(shown.every((line) => line.length < 40)).toBe(true);
+    expect(shown.map((line) => line.replace(/^ *\d* \| /, '')).join('')).toContain(long);
+  });
+});
+
+describe('who can answer, and what is saved', () => {
+  it('confirms it, says so with its tests, and stores who, when, why and the values of now', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await changePrice();
+    const result = await reaffirm();
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(joined(result.stdout)).toMatch(new RegExp(`\nReaffirmed ${id} of capabilities/prices\\.yaml as Pedro Example through changes/\\S+\\.yaml\n {2}Test accepted: ${cheaper}\n$`));
+    const record = await readFile(await recordOf('reaffirm'), 'utf8');
+    expect(record).toContain(`why: ${reason}\n`);
+    expect((await run(['check'])).code).toBe(0);
+    await changePrice('copies');
+    expect((await run(['check'])).stdout).toContain('Status: in doubt');
+  });
+
+  it.each<[string, Answer, number]>([
+    ['n', no, 1],
+    ['Enter', { is: 'typed', text: '' }, 1],
+    ['Y', { is: 'typed', text: 'Y' }, 1],
+    ['the end of the input', { is: 'ended' }, 1],
+    ['Ctrl-C', { is: 'stopped' }, 130],
+  ])('saves nothing with any other answer, and says so: %s', async (_, answer, expected) => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    const before = await stored();
+    const result = await reaffirm({ answer });
+    expect(result.code).toBe(expected);
+    expect(result.stdout).toMatch(new RegExp(`\nNothing was saved: ${id} is as it was\\.\n$`));
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each<[string, () => Promise<Run>, RegExp]>([
+    ['an agent', () => reaffirm({ extra: { CLAUDE_CODE_CHILD_SESSION: '1' } }), /a person has to answer this, and it was started by an agent/],
+    ['with no terminal', () => reaffirm({ terminal: { input: false } }), /reaffirm asks a question and waits for the answer in a terminal, and its input is not one/],
+    ['somebody who is not on the list', () => { git('config', 'user.name', 'Marta Example'); return reaffirm(); }, /Marta Example, the name in git config user.name, is not on the list/],
+    ['with no reason', () => run(['reaffirm', id]), /--reason/],
+    ['with a blank reason', () => run(['reaffirm', id, '--reason', ' ']), /a reason is needed/],
+    ['with a wrong id', () => run(['reaffirm', 'clm-1', '--reason', reason]), /clm-1/],
+    ['when its code is gone', async () => { await edit(shop, 'function price', 'function cost'); return reaffirm(); }, /cannot be reaffirmed, because some of its code is not there/],
+  ])('refuses %s, asks nothing and leaves the store the same byte by byte', async (_, act, says) => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    const before = await stored();
+    const result = await act();
+    expect(result).toMatchObject({ code: 2, asked: [] });
+    expect(joined(result.stderr)).toMatch(says);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('saves nothing when the code changes while the question is open, and saves when only a commit was made', async () => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    const before = await stored();
+    const late = await reaffirm({ answer: async () => { await changePrice('copies'); return yes; } });
+    expect(late).toMatchObject({ code: 2 });
+    expect(joined(late.stderr)).toContain('something is not as it was shown: start again');
+    expect(await stored()).toEqual(before);
+    expect(await reaffirm({ answer: () => { commit(); return Promise.resolve(yes); } })).toMatchObject({ code: 0 });
+  });
+});

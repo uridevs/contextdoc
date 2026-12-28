@@ -60,12 +60,17 @@ export interface CodeToReaffirm extends CodeInQuestion {
   fingerprint: string;
   /** Against the value of before, and never against the one of its tie. */
   change: ChangeSince;
+  /** Only when it is the same as before and not as its tie has it. A reason of the status says then that it changed. */
+  changedSinceTied?: true;
   before: TieBefore;
 }
 
 export interface TestToReaffirm extends Omit<TestInQuestion, 'changed'> {
   change: ChangeSince;
+  changedSinceTied?: true;
   before: TieBefore;
+  /** Only of one that a yes does not accept, when check goes on naming it after the yes. */
+  staysToReview?: true;
 }
 
 export interface LetGoSince {
@@ -122,13 +127,24 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     if (its === undefined) throw new Error('a tie has nothing of before');
     return its;
   };
+  /** Of a target that is tied more than once, any of its ties. */
+  const otherThanTied = (its: { target: string; change: ChangeSince }, ties: readonly (Anchor | TestRef)[]): { changedSinceTied?: true } =>
+    its.change === 'same' && ties.some((tie) => tie.target === its.target && nowOf(tie).is === 'changed') ? { changedSinceTied: true } : {};
   const anchors = leftOnce(claim.anchors, 'code', ({ mode }) => (mode === 'signature' ? 0 : 1));
   const tests = testsOnce(claim);
   const text = textBefore(claim, recorded);
+  const [codeNow, testsNow] = [
+    await fileByFile(anchors.stay.map((anchor) => ({ target: anchor.target, ask: () => codeToReaffirm(anchoring, anchor, beforeOf(anchor)) }))),
+    await fileByFile(tests.stay.map((test) => ({ target: test.target, ask: async () => ({ test, its: await testToReaffirm(anchoring, test, beforeOf(test)) }) }))),
+  ];
   const question: ReaffirmQuestion = {
     ...{ capability: capability.id, claim, status: shown.status, why: linesOfWhy(shown) },
-    code: await fileByFile(anchors.stay.map((anchor) => ({ target: anchor.target, ask: () => codeToReaffirm(anchoring, anchor, beforeOf(anchor)) }))),
-    tests: await fileByFile(tests.stay.map((test) => ({ target: test.target, ask: () => testToReaffirm(anchoring, test, beforeOf(test)) }))),
+    code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, claim.anchors) })),
+    tests: testsNow.map(({ test, its }) => ({
+      ...{ ...its, ...otherThanTied(its, claim.tests ?? []) },
+      // It keeps the value that it had, so what is wrong with it now still is after a yes.
+      ...(its.whyNotAccepted !== undefined && nowOf(test).is !== 'same' && { staysToReview: true as const }),
+    })),
     letGo: await fileByFile(before.filter(({ isTied }) => !isTied).map((one) => ({ target: one.target, ask: () => letGoSince(anchoring, one) }))),
     ...(('because' in text || text.text !== claim.text) && { text }),
     twice: [...anchors.twice, ...tests.twice],

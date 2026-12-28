@@ -45,7 +45,7 @@ export function changePrompt({ change, names, now, out, lost }: ChangePeopleQues
 }
 
 /** All that a yes does, one thing after another. Alone, the first one says what it does in its own words. */
-function promptOf(does: readonly string[], alone: string): string {
+export function promptOf(does: readonly string[], alone: string): string {
   const [last = '', before] = [does.at(-1), does.slice(0, -1)];
   if (before.length === 0) return `${last}? Only y or yes ${alone}: `;
   return `${before.join(', ')}, and ${last}? Only y or yes ${before.length === 1 ? 'does both' : 'does all of it'}: `;
@@ -72,15 +72,10 @@ const whatTheListIs =
 const wholeList = 'The whole list of who can answer for the claims, as a yes leaves it:';
 const addedByNoneThatIsThere = 'No record that is there says who added these, and what they answered counts:';
 
-const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
+export const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
 
-/**
- * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
- * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
- */
-export function printQuestion({ capability, claim, code, tests, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
-  line(forAgents);
-  line('');
+/** What the claim says, who wrote it and where it comes from. */
+export function printClaim(capability: string, claim: Claim, line: (line: string) => void): void {
   line(`Claim ${claim.id} of ${documentPath('capability', capability)}: ${claim.text}`);
   line(`  Kind: ${claim.kind}`);
   line(`  Audience: ${claim.audience}`);
@@ -90,6 +85,16 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
     line(`  Source: ${type}:${ref}`);
     if (note !== undefined) line(`  Note of that source: ${note}`);
   });
+}
+
+/**
+ * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
+ * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
+ */
+export function printQuestion({ capability, claim, code, tests, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
+  line(forAgents);
+  line('');
+  printClaim(capability, claim, line);
   line('');
   if (code.length === 0) line('Code: none');
   code.forEach(({ target, mode, passages }) => {
@@ -247,11 +252,11 @@ function printLost(lost: readonly LostOfTheList[], folder: string, line: (line: 
   line('');
 }
 
-function answersAs(name: string): string {
+export function answersAs(name: string): string {
   return `You answer as ${name}, the name in git config user.name.`;
 }
 
-function whatItProves(strength: TestStrength | undefined): string {
+export function whatItProves(strength: TestStrength | undefined): string {
   return strength === undefined ? 'nobody said how much it proves' : `said to prove: ${strength}`;
 }
 
@@ -262,7 +267,7 @@ function writtenBy({ provenance: { recordedBy, recordedAt } }: Claim): string {
   return `an agent, ${name}${model === undefined ? '' : ` (${model})`}, ${on}`;
 }
 
-function whatIsAccepted(tests: readonly TestInQuestion[]): string {
+export function whatIsAccepted(tests: readonly Pick<TestInQuestion, 'whyNotAccepted'>[]): string {
   const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
   if (all === 0) return '';
   if (accepted === 0) return all === 1 ? ' and does not accept its test' : ` and accepts none of its ${String(all)} tests`;
