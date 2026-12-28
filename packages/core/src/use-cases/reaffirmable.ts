@@ -2,8 +2,9 @@ import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from
 import { visible } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
 import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, whyNotTiedToAll, type ClaimRecords, type TieNotKnown } from './as-recorded.js';
-import { lostRecordsOf, tiesNotThereOf, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
+import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
+import { whereToSeeWhoAnswers } from './people.js';
 import { recordOfAnswer, type AnswerGiven } from './save-answer.js';
 
 // Whether a claim can be reaffirmed as it is now and, when it cannot, what comes first (ADR-0025, "What an answer does"). Reaffirm refuses what
@@ -34,6 +35,23 @@ export interface ComesFirst {
   message: string;
   lines: string[];
   whatToDo?: string;
+}
+
+/**
+ * What to do about a claim that is shown in doubt, in one line. None when each reason of its doubt says it. With no `toMend`, nobody
+ * has looked at its code.
+ */
+export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined): string | undefined {
+  // Only its reasons say how to end it: no answer takes one.
+  if (claim.status === 'proposed' || claim.status === 'retired') return undefined;
+  const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
+  if (files.length > 0) return `mend first ${files.join(' and ')}: until then nobody can answer`;
+  if (recorded.people.list.length === 0) return `somebody has to be able to answer first. ${whereToSeeWhoAnswers(recorded.people)}`;
+  const first = whatComesFirst(claim, recorded, toMend ?? []);
+  if (first !== undefined) return first.whatToDo;
+  if (toMend === undefined && claim.anchors.length > 0) return 'its code was not looked at. In the git repository of that code, ctxdoc check says what to do';
+  const isLost = lostRecordsOf(claim, recorded).length > 0 ? 'what is missing cannot be put back and ' : '';
+  return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
 }
 
 /** What comes before a reaffirm of a claim that is confirmed or in doubt, or undefined when it can be done. Who asks is not looked at. */
@@ -142,8 +160,7 @@ function recordsFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined 
   // The values of now do not count here: the claim and its record would have the same ones.
   const code = leftOnce(claim.anchors, 'code', worthOfCode).stay;
   const [name = ''] = recorded.people.list;
-  // An id that no record has. The one of the answer is taken only when it is saved.
-  const after = asReaffirmed({ capability: '', claim, code, tests: testsOnce(claim).stay, putBack, lost: lostRecordsOf(claim, recorded), reason: '', name }, encodeId('chg', [0, 0, 0, 0, 0]), recordedAt);
+  const after = asReaffirmed({ capability: '', claim, code, tests: testsOnce(claim).stay, putBack, lost: lostRecordsOf(claim, recorded), reason: '', name }, idOfNone, recordedAt);
   const then = recordedWith(recorded, after);
   const left = [...whyNotWhatIsRecorded(after.claim, then), ...whatIsMissingOf(after.claim, then)];
   if (left.length === 0) return undefined;
@@ -152,6 +169,9 @@ function recordsFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined 
   const now = [...whyNotWhatIsRecorded(claim, recorded), ...whatIsMissingOf(claim, recorded)];
   return { message: `${id} cannot be reaffirmed until this is mended. Nothing was saved`, lines: left.map((reason) => `it ${now.find((one) => what(one) === what(reason)) ?? reason}`) };
 }
+
+/** An id that no record has, for an answer that is not saved: its own is taken only when it is. */
+export const idOfNone = encodeId('chg', [0, 0, 0, 0, 0]);
 
 /** What the records of that claim would say with one more answer about it, which is not saved. Only for that claim. */
 export function recordedWith(recorded: Recorded, answer: AnswerGiven): Recorded {

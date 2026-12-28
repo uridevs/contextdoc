@@ -8,7 +8,7 @@ import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js'
 import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
 import { asReaffirmed, leftOnce, testsOnce, whatComesFirst, whatGoesBack, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
-import { fileByFile, linesOfWhy, namesNoTest, orCannotBeRead, shownWithItsTies, type ShownClaim, type ShownStatus } from './shown.js';
+import { fileByFile, linesOfReasons, linesOfWhy, namesNoTest, orCannotBeRead, shownWithItsTies, type ShownClaim, type ShownStatus } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer } from './two-steps.js';
 import { assertReason } from './unlink.js';
 
@@ -122,7 +122,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     await fileByFile(tests.stay.map((test) => ({ target: test.target, ask: async () => ({ test, its: await testToReaffirm(anchoring, test, beforeOf(test)) }) }))),
   ];
   const question: ReaffirmQuestion = {
-    ...{ capability: capability.id, claim, status: shown.status, why: linesOfWhy(shown) },
+    ...{ capability: capability.id, claim, status: shown.status, why: linesOfReasons(shown) },
     code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, claim.anchors) })),
     tests: testsNow.map(({ test, its }) => ({
       ...{ ...its, ...otherThanTied(its, claim.tests ?? []) },

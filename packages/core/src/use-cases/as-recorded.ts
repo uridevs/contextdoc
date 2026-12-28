@@ -353,16 +353,23 @@ function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly 
   const [inDoubt, saysSo] = [claim.status === 'in-doubt' || isLeftInDoubt(its), saysInDoubt(claim, its)];
   // To mend the claim piece by piece would lead out of a doubt that it no longer says, and so would taking out what an answer left.
   const leadsOut = ({ takesOut, notByGit }: Difference): boolean => inDoubt && notByGit !== true && (!saysSo || takesOut === true);
-  return reasons.map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim) : one.mend}`);
+  return reasons.map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`);
 }
 
-function isNotThere({ target, file, in: where, letGoIn }: TieNotThere): Difference {
+function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere): Difference {
+  const files = filesOfTie(ties);
+  const [areSeveral, isLast] = [files.length > 1, where === 'last-answer' ? ', its last answer,' : ''];
   const doesNotCount = letGoIn === undefined ? '' : `. ${letGoIn} let it go, and is not among the answers that the claim goes back to`;
   return {
-    is: `is not tied to ${target}, and ${file}${where === 'last-answer' ? ', its last answer,' : ''} has that tie${doesNotCount}`,
-    mend: 'put it back as it is there, or let it go with ctxdoc unlink',
+    is: `is not tied to ${target}, and ${areSeveral ? `${files.join(' and ')}${isLast} have that tie, not with the same values` : `${file}${isLast} has that tie`}${doesNotCount}`,
+    mend: `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`,
     inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was',
   };
+}
+
+/** The records that have a tie, one for each way in which they have it: the first is the one that counts for what is let go. */
+export function filesOfTie(ties: TieNotThere['ties']): string[] {
+  return [...new Set(ties.filter(({ tie }, index) => ties.findIndex((one) => same(one.tie, tie)) === index).map(({ file }) => file))];
 }
 
 function differences(claim: Claim, its: ClaimRecords): Difference[] {
@@ -371,7 +378,7 @@ function differences(claim: Claim, its: ClaimRecords): Difference[] {
   if (claim.answeredIn === undefined) {
     // Only an answer stores that. Which one, nobody knows, so nothing else of the claim can be compared.
     if (claim.status === 'in-doubt' && added.every((one) => one.claim.status !== 'in-doubt')) {
-      return [{ is: 'is in doubt and names no answer, and only an answer leaves a claim so', mend: putBackTheClaim }];
+      return [{ is: 'is in doubt and names no answer, and only an answer leaves a claim so', mend: putBackTheClaim(claim) }];
     }
     return [
       ...fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['text', 'kind', 'audience', 'status']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)])),
@@ -400,7 +407,11 @@ function tiesOfAnswersBefore(claim: Claim, its: ClaimRecords): RecordedTies[] {
 }
 
 /** Any other thing to do about the status of a claim that has a doubt stored would lead out of it. */
-const putBackTheClaim = 'put the claim back from git as it was. Without that it stays in doubt';
+const putBackTheClaim = (claim: Claim): string => `put the claim back from git as it was. Without that it ${staysInDoubt(claim)}`;
+
+/** Until when, and where to see how it ends: that needs its code, which is not read here. Of one that is proposed no answer says so. */
+export const staysInDoubt = ({ status }: { status?: string | undefined }): string =>
+  `stays in doubt${status === 'proposed' ? '' : ' until a person on the list of who can answer says that it is still true, and ctxdoc check says how'}`;
 
 /** When a record is there several times, a claim that is what one of them says is good. */
 function fewestOf([first = [], ...others]: readonly Difference[][]): Difference[] {
@@ -501,9 +512,10 @@ function whyAnotherText({ text }: Claim, { file, answer }: RecordedAnswer, { ans
   ];
 }
 
-function whyAnotherStatus({ status }: Claim, { file, answer }: RecordedAnswer): Difference[] {
+function whyAnotherStatus(claim: Claim, { file, answer }: RecordedAnswer): Difference[] {
+  const { status } = claim;
   if (status === answer.status) return [];
-  if (status === 'in-doubt') return [{ is: `is in doubt, and ${file}, its last answer, did not leave it so`, mend: putBackTheClaim }];
+  if (status === 'in-doubt') return [{ is: `is in doubt, and ${file}, its last answer, did not leave it so`, mend: putBackTheClaim(claim) }];
   return [{ is: `has another status than ${file}, its last answer`, mend: `put back "${answer.status}"` }];
 }
 

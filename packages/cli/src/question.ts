@@ -170,24 +170,26 @@ function linesOfTestTies({ tests }: TiesInQuestion): string[] {
   return tests.flatMap(({ target, strength, is, onlyIn }) => [`  Test (${whatItProves(strength)}, ${nowInWords[is]}): ${target}`, ...notInTheClaim(onlyIn)]);
 }
 
-function notInTheClaim(file: string | undefined): string[] {
-  return file === undefined ? [] : [`    It is not in the claim, and ${file} has it.`];
+function notInTheClaim(files: readonly string[] = []): string[] {
+  if (files.length === 0) return [];
+  return [`    It is not in the claim, and ${files.join(' and ')} ${files.length === 1 ? 'has it' : 'have it, not with the same values'}.`];
 }
 
 /** What a yes leaves, besides the ties, and what it means. */
-function whatIsLeft({ claim, status, stays, leaves }: UnlinkQuestion): string[] {
+function whatIsLeft({ claim, status, leaves }: UnlinkQuestion): string[] {
   const lines: string[] = [];
   if (leaves.noCode) {
     const mark = isNotTied({ ...claim, anchors: [] }) ? ', and it is shown as "not tied"' : '';
     lines.push(`The claim is left tied to no code: no change in the code will put it in doubt${mark}.`);
   }
   if (leaves.inDoubt) {
+    const until = 'until a person on the list of who can answer says that it is still true';
     lines.push(
       status === 'in-doubt'
-        ? 'The claim is in doubt and stays in doubt, also if the code goes back to what it was.'
-        : 'Some of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so also when that code can be read again.',
+        ? `The claim is in doubt and stays in doubt ${until}, also if the code goes back to what it was.`
+        : `Some of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so ${until}, also when that code can be read again.`,
     );
-    if (stays.code.length === 0) lines.push('Nobody can make it good while it is tied to no code.');
+    if (leaves.whatToDo !== undefined) lines.push(`What to do about it after a yes: ${leaves.whatToDo}`);
   }
   return lines;
 }

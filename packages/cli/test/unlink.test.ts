@@ -151,7 +151,8 @@ describe('the question', () => {
       '',
       `Why, as it will be kept: ${reason}`,
       '',
-      'The claim is in doubt and stays in doubt, also if the code goes back to what it was.',
+      'The claim is in doubt and stays in doubt until a person on the list of who can answer says that it is still true, also if the code goes back to what it was.',
+      `What to do about it after a yes: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason "<why>"`,
       'Who can answer:',
       '  Ada Example',
       '  Pedro Example',
@@ -220,24 +221,24 @@ describe('the question', () => {
   it('says that the claim is left tied to no code, and what that means', async () => {
     const result = await unlink({ id: tax, code: [order] }, { answer: no });
     expect(whole(result)).toContain('\nThe claim is left tied to no code: no change in the code will put it in doubt, and it is shown as "not tied".\n');
-    expect(whole(result)).not.toMatch(/stays in doubt|Nobody can make it good/);
+    expect(whole(result)).not.toMatch(/stays in doubt|What to do/);
     expect(prompt(result)).toBe(`Let go of 1 piece of code of ${tax}, and leave it tied to no code? Only y or yes does it: `);
   });
 
-  it('says that nobody can make good a claim in doubt with no code, also when only its test goes', async () => {
+  it('says what comes first for a claim in doubt with no code, also when only its test goes', async () => {
     await otherQuantity();
     await edit(pricing, 'let subtotalCents = 0', 'let subtotalCents = 1');
     const all = await unlink({ id: tax, code: [order], tests: [taxTest] });
-    const nobody = '\nNobody can make it good while it is tied to no code.\n';
+    const first = (id: string): string => `\nWhat to do about it after a yes: tie it first to its code, with ctxdoc link ${id} and that code. Then, if it is still true: ctxdoc reaffirm ${id} --reason "<why>". If the claim is about no code, let go of that code after that, with ctxdoc unlink ${id}, that code and --reason "<why>"\n`;
     expect(whole(all)).toContain('\nWhat it is still tied to: nothing\n');
-    expect(whole(all)).toContain(nobody);
+    expect(whole(all)).toContain(first(tax));
     expect(prompt(all)).toBe(`Let go of 1 piece of code and 1 test of ${tax}, and leave it in doubt and tied to no code? Only y or yes does it: `);
 
     // The other one: first its code, and then a test.
     expect((await unlink({ code: [order, quantity, discount, percent] })).code).toBe(0);
     const test = await unlink({ tests: [takes] }, { answer: no });
     expect(whole(test)).toContain('\n  Status now: in-doubt, not tied\n  In doubt: a tie was let go in changes/');
-    expect(whole(test)).toContain(nobody);
+    expect(whole(test)).toContain(first(bulk));
     expect(whole(test)).not.toContain('is left tied to no code');
     expect(prompt(test)).toBe(`Let go of 1 test of ${bulk}, and leave it in doubt? Only y or yes does it: `);
   });
@@ -258,7 +259,7 @@ describe('the question', () => {
       '  No change in it counts any more, also one already made in another branch.',
       `  Test (said to prove: asserts-real, has not changed): ${taxTest}`,
     ]);
-    expect(said).toContain('The claim is in doubt and stays in doubt, also if the code goes back to what it was.');
+    expect(said).toContain('The claim is in doubt and stays in doubt until a person on the list of who can answer says that it is still true, also if the code goes back to what it was.');
     expect(whole(asked)).not.toContain('is left tied to no code');
     expect(prompt(asked)).toBe(`Let go of 1 piece of code and 1 test of ${tax}, and leave it in doubt? Only y or yes does it: `);
     expect(asked.code).toBe(0);
@@ -282,7 +283,7 @@ describe('the question', () => {
     const result = await unlink({ code: [percent] }, { answer: no });
     expect(whole(result)).toContain('\n  Status now: not-checked\n');
     expect(whole(result)).toContain(`\n  Code (whole piece, cannot be read or compared): ${percent}\n`);
-    expect(whole(result)).toContain('\nSome of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so also when that code can be read again.\n');
+    expect(whole(result)).toContain('\nSome of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so until a person on the list of who can answer says that it is still true, also when that code can be read again.\n');
     expect(whole(result)).not.toContain('The claim is in doubt and stays');
     expect(prompt(result)).toBe(`Let go of 1 piece of code of ${bulk}, and leave it in doubt? Only y or yes does it: `);
   });

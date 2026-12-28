@@ -498,12 +498,13 @@ describe('something that changes while the question is open', () => {
 
 // Check 7.
 describe('a claim that is not shown as inferred', () => {
-  it('is refused in doubt, with why, and names no command that is not there', async () => {
+  it('is refused in doubt, with why and the command that ends it, and names none that is not there', async () => {
     code.set(price, { value: 'another sum' });
     const why = await refused(() => askToConfirm(context, bulk));
     expect(why).toContain(`${bulk} is in doubt, so it cannot be confirmed. Nothing was saved`);
     expect(why).toContain(`In doubt: ${price}: has changed since it was linked`);
-    expect(why).not.toMatch(/reaffirm|correct|retire|stays in doubt/);
+    expect(why).toContain(`What to do: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason "<why>"`);
+    expect(why).not.toMatch(/correct|retire|stays in doubt/);
   });
 
   it('is refused not checked, with the code and why', async () => {
@@ -650,7 +651,7 @@ describe('what somebody writes by hand', () => {
   it('is an error: the record of the answer, deleted, and it says its name', async () => {
     await confirm();
     instead.set(`change/${answered}.yaml`, undefined);
-    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. If nobody has that record, take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again`);
+    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. Without it the claim stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how`);
   });
 
   const than = `than ${answerFile}, its last answer`;
@@ -811,6 +812,7 @@ describe('a record that is not there', () => {
     expect(linesOfWhy(await shown())).toEqual([
       `In doubt: it refers to change chg-00000001, and changes/${added}.yaml cannot be read: mend that file first`,
       `In doubt: it has its last answer in ${answerFile}, which cannot be read: mend that file first`,
+      `What to do: mend first changes/${added}.yaml and ${answerFile}: until then nobody can answer`,
     ]);
   });
 

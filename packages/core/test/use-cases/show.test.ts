@@ -91,6 +91,9 @@ const withoutRecord = (file: string): Store => ({
   files: async (kind) => (await store.files(kind)).filter(({ name }) => `changes/${name}` !== file),
 });
 
+// This store has no list of who can answer, and that comes before any answer.
+const whatToDo = 'somebody has to be able to answer first. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+
 /** What is said of one claim, once it is sure that check, the two shows of a claim and the counts say the same. */
 async function shown(id: string, from: Store = store): Promise<{ status: ShownClaim['status']; why: ShownClaim['why'] | undefined }> {
   const reading = { store: from, anchoring };
@@ -100,7 +103,7 @@ async function shown(id: string, from: Store = store): Promise<{ status: ShownCl
   const { status, why } = claim;
 
   const review = (await checkClaims(reading)).toReview.find((one) => one.claim === id);
-  expect(review && { status: review.status, why: { records: review.records, code: review.code, tests: review.tests } }).toEqual(why && { status, why });
+  expect(review && { status: review.status, why: { records: review.records, code: review.code, tests: review.tests, ...(review.whatToDo !== undefined && { whatToDo: review.whatToDo }) } }).toEqual(why && { status, why });
   for (const path of new Set([...claim.anchors, ...(claim.tests ?? [])].map(({ target }) => target.split('#', 1)[0] ?? ''))) {
     const ofFile = (await claimsOfFile({ ...reading, files }, path)).flatMap((one) => one.claims).find((one) => one.id === id);
     expect({ status: ofFile?.status, why: ofFile?.why, notTied: ofFile?.notTied }, path).toEqual({ status, why, notTied: claim.notTied });
@@ -117,7 +120,7 @@ describe('what is shown of a claim', () => {
 
   it('is in doubt when one of its ties changed, whatever file it is in, and the others are as they were', async () => {
     code.set(notice, 'three times');
-    expect(await shown(bulk)).toEqual({ status: 'in-doubt', why: { records: [], code: [{ target: notice, problem: changed, inDoubt: true }], tests: [] } });
+    expect(await shown(bulk)).toEqual({ status: 'in-doubt', why: { records: [], code: [{ target: notice, problem: changed, inDoubt: true }], tests: [], whatToDo } });
     expect(await shown(tax)).toEqual({ status: 'inferred', why: undefined });
     expect(await shown(euros)).toEqual({ status: 'inferred', why: undefined });
   });
@@ -135,7 +138,7 @@ describe('what is shown of a claim', () => {
     code.delete(price);
     expect(await shown(tax)).toEqual({
       status: 'in-doubt',
-      why: { records: [], code: [{ target: price, problem: 'the code is no longer there', inDoubt: true }], tests: [] },
+      why: { records: [], code: [{ target: price, problem: 'the code is no longer there', inDoubt: true }], tests: [], whatToDo },
     });
   });
 
@@ -172,6 +175,7 @@ describe('what is shown of a claim', () => {
         records: [],
         code: [{ target: quantity, problem: 'EACCES: permission denied', inDoubt: false }, { target: notice, problem: changed, inDoubt: true }],
         tests: [],
+        whatToDo,
       },
     });
   });
@@ -197,14 +201,14 @@ describe('what is shown of a claim', () => {
   it('is in doubt when its text was changed by hand, also with no code', async () => {
     await edit('capability', 'order-pricing', 'Prices are in euros.', 'Prices are in dollars.');
     const reason = 'has another text than changes/2026-12-17-chg-00000005.yaml, which brought it: put back "Prices are in euros."';
-    expect(await shown(euros)).toEqual({ status: 'in-doubt', why: { records: [reason], code: [], tests: [] } });
+    expect(await shown(euros)).toEqual({ status: 'in-doubt', why: { records: [reason], code: [], tests: [], whatToDo } });
     expect((await shown(tax)).status).toBe('inferred');
   });
 
   it('is in doubt when the record that brought it is not there, or the one of a tie', async () => {
     expect(await shown(bulk, withoutRecord(addedFile))).toEqual({
       status: 'in-doubt',
-      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`], code: [], tests: [] },
+      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`], code: [], tests: [], whatToDo },
     });
     const { status, why } = await shown(bulk, withoutRecord(linkedFile));
     expect(status).toBe('in-doubt');

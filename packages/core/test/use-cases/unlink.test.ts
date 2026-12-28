@@ -199,7 +199,7 @@ describe('the question', () => {
         tests: [{ target: taxTest, strength: 'runs-only', is: 'same', now: 'v1:9360' }],
       },
       reason: why,
-      leaves: { inDoubt: true, noCode: false },
+      leaves: { inDoubt: true, noCode: false, whatToDo: `if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason "<why>"` },
       name: ada,
       list: [ada, pedro],
     } satisfies UnlinkQuestion);
@@ -360,7 +360,7 @@ describe('a claim that was in doubt', () => {
     await letGo({ targets: claim.anchors.slice(0, 1).map(({ target }) => target), tests: claim.anchors.length > 0 ? [] : [bulkTest] });
     expect((await shown()).status).toBe('in-doubt');
     expect(await whyNow()).toContain(`changes/${record}.yaml`);
-    expect(await refused(() => askToConfirm(context, rule))).toContain(`${rule} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`);
+    expect(await refused(() => askToConfirm(context, rule))).toContain(`${rule} is in doubt, so it cannot be confirmed. Nothing was saved`);
   });
 
   it('is in doubt since the first tie let go in doubt, and not since one let go before, when it was good', async () => {
@@ -545,7 +545,7 @@ describe('a tie that was changed by hand before another one was let go', () => {
     expect(await problems()).toBe('');
     await withTie(target, (tie) => ({ ...tie, [field]: third }));
     const was = (good as unknown as Record<string, string | undefined>)[field];
-    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt' : `put back "${was}"`}`);
+    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how' : `put back "${was}"`}`);
     await withTie(target, (tie) => (was === undefined ? without(field)(tie) : { ...tie, [field]: was }));
     expect(await tieNow(target)).toEqual(good);
     expect(await problems()).toBe('');
@@ -662,7 +662,7 @@ describe('the messages about a claim that was left in doubt', () => {
     it('say to put the claim back when answeredIn is taken out too, and name the tie that was let go: no answer of the claim says so any more', async () => {
       await writeOver();
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
-      const back = 'put the claim back from git as it was. Without that it stays in doubt';
+      const back = 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how';
       const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was`;
       expect(await lintNow()).toEqual(
         wasConfirmed
@@ -1016,11 +1016,12 @@ describe('an answer that confirms nothing, among the records', () => {
     expect(await problems()).not.toContain('changes/2026-12-2');
   });
 
-  it('when it is lost and the claim was good, the message does not promise that it can be confirmed again', async () => {
+  it('when it is lost and the claim was good, the message says until when it stays in doubt, and not to confirm it again', async () => {
     const record = await letGo({ targets: [notice] });
     deleted.add(`${record}.yaml`);
     code.set(price, { value: 'x' });
-    expect(await problems()).toContain('put back "inferred" as its status, and confirm it again if nothing else leaves it in doubt');
+    expect(await problems()).toContain('Without it the claim stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how');
+    expect(await problems()).not.toMatch(/inferred|confirm it again/);
   });
 
   it('is not before the first one that confirms a claim', async () => {

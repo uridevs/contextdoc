@@ -500,7 +500,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
       problems.forEach(printProblem);
-      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, letGo, code, tests }) => {
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, letGo, code, tests, whatToDo }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
         if (status === 'in-doubt') out('  Status: in doubt');
         if (status === 'not-checked') out('  Status: not checked');
@@ -513,6 +513,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         tests.forEach(({ target, problem }) => {
           out(`  Test: ${target}: ${problem}`);
         });
+        if (whatToDo !== undefined) out(`  What to do: ${whatToDo}`);
       });
       const claims = `${String(checked)} ${checked === 1 ? 'claim' : 'claims'}`;
       if (toReview.length > 0) {

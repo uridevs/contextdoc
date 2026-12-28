@@ -488,8 +488,8 @@ describe('unlink, on a tie that is not there', () => {
       status: 'in-doubt',
       why: [`In doubt: it ${isNot(notice, file)}`, `In doubt: it ${isNot(bulkTest, other)}`],
       goes: {
-        code: [{ target: price, is: 'same' }, { target: notice, mode: 'body', is: 'changed', now: 'v1:once', onlyIn: file }],
-        tests: [{ target: bulkTest, strength: 'asserts-real', is: 'same', onlyIn: other }],
+        code: [{ target: price, is: 'same' }, { target: notice, mode: 'body', is: 'changed', now: 'v1:once', onlyIn: [file] }],
+        tests: [{ target: bulkTest, strength: 'asserts-real', is: 'same', onlyIn: [other] }],
       },
       stays: { code: [], tests: [] },
       leaves: { inDoubt: true, noCode: true },
@@ -510,7 +510,10 @@ describe('unlink, on a tie that is not there', () => {
   it('does not say that a yes leaves a claim with no code when it already has none', async () => {
     await link([notice]);
     await takeOut(notice);
-    expect((await askToUnlink(context, asked({ targets: [notice] }))).leaves).toEqual({ inDoubt: true, noCode: false });
+    expect((await askToUnlink(context, asked({ targets: [notice] }))).leaves).toEqual({
+      ...{ inDoubt: true, noCode: false },
+      whatToDo: `tie it first to its code, with ctxdoc link ${rule} and that code. Then, if it is still true: ctxdoc reaffirm ${rule} --reason "<why>". If the claim is about no code, let go of that code after that, with ctxdoc unlink ${rule}, that code and --reason "<why>"`,
+    });
   });
 
   it('does the same in a claim that was confirmed and in one that was in doubt, with a test as it was accepted', async () => {
@@ -530,15 +533,15 @@ describe('unlink, on a tie that is not there', () => {
     await nothingIsNamed('in-doubt');
   });
 
-  it('keeps the one of the file that it names when two records of link have other values', async () => {
+  it('names both files when two records of link have other values, and keeps the one of the first', async () => {
     await link([price]);
-    await leftOut(() => link([notice]));
-    deleted.add(nameOf(`changes/${(await store.list('change')).at(-1) ?? ''}.yaml`));
+    let [before, file] = ['', ''];
+    await leftOut(async () => { before = await link([notice]); });
+    deleted.add(nameOf(before));
     code.set(notice, 'once');
-    let file = '';
     await leftOut(async () => { file = await link([notice]); });
     deleted.clear();
-    expect((await askToUnlink(context, asked({ targets: [notice] }))).goes.code).toMatchObject([{ onlyIn: file }]);
+    expect((await askToUnlink(context, asked({ targets: [notice] }))).goes.code).toMatchObject([{ onlyIn: [file, before] }]);
     expect(await operationIn(await letGo({ targets: [notice] }))).toMatchObject({ from: { anchors: [{ fingerprint: 'v1:once' }] } });
   });
 
@@ -557,7 +560,7 @@ describe('unlink, on a tie that is not there', () => {
     const file = await link([price, notice]);
     await confirm();
     deleted.add(nameOf(await letGo({ targets: [notice] })));
-    expect((await problems()).join()).toContain('If nobody has that record, take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status');
+    expect((await problems()).join()).toContain('Without it the claim stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how');
     await editClaim(({ provenance: { recordedBy, recordedAt, changeId, atCommit }, ...before }) => {
       const claim: Claim = { ...before, status: 'inferred', provenance: { recordedBy, recordedAt, changeId, atCommit } };
       delete claim.answeredIn;

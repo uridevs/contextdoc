@@ -18,6 +18,7 @@ import {
   lintStore,
   parseDocument,
   readCapability,
+  renderCapabilityViews,
   reaffirmClaim,
   serializeDocument,
   showCapability,
@@ -144,8 +145,12 @@ const ask = (claim = rule, why = reason): Promise<ReaffirmQuestion> => askToReaf
 async function reaffirm(name = pedro, claim = rule): Promise<string> {
   later();
   who = name;
+  const { status, why } = await shown(claim);
+  if (status === 'in-doubt') expect(why?.whatToDo).toMatch(saysReaffirm(claim));
   return (await reaffirmClaim(context, await ask(claim))).changeFile;
 }
+/** What every command says of a claim in doubt that can be reaffirmed as it is. */
+const saysReaffirm = (claim = rule): RegExp => new RegExp(`^if (what is missing cannot be put back and )?it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${claim} --reason "<why>"$`);
 const idOf = (file: string): string => file.slice('changes/'.length).replace(/\.yaml$/, '');
 const changeOf = (file: string): string => idOf(file).slice('2026-12-26-'.length);
 const lose = (...files: readonly string[]): void => { files.forEach((file) => deleted.add(`${idOf(file)}.yaml`)); };
@@ -202,6 +207,8 @@ async function refused(asking: () => Promise<unknown> = ask, says = 'Nothing was
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
   expect(error.message).toContain(says);
+  // No command says to do what is refused.
+  if (asking === ask && [ada, pedro].some((name) => name === who)) expect((await shown()).why?.whatToDo ?? '').not.toMatch(saysReaffirm());
   return [error.message, ...error.problems].join('\n');
 }
 const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${problem}`);
@@ -1258,6 +1265,148 @@ describe('what is refused, with nothing saved', () => {
       await reaffirm();
       await isConfirmedBy(pedro);
     });
+  });
+});
+
+/** The line that every command says of a claim in doubt, once it is sure that all of them say the same. */
+async function whatToDo(claim = rule): Promise<string | undefined> {
+  const its = (await shown(claim)).why?.whatToDo;
+  const { toReview } = await checkClaims({ store, anchoring });
+  expect(toReview.find((one) => one.claim === claim)?.whatToDo).toBe(its);
+  const views = renderCapabilityViews(await showCapability({ store, anchoring }, pricing)).map(({ text: view }) => view);
+  expect(views.length).toBeGreaterThan(0);
+  for (const view of views) expect(view.includes('What to do: ')).toBe(its !== undefined);
+  expect(linesOfWhy(await shown(claim)).filter((line) => line.startsWith('What to do: '))).toEqual(its === undefined ? [] : [`What to do: ${its}`]);
+  return its;
+}
+
+describe('what to do about a claim in doubt', () => {
+  it('is to reaffirm it when its code changed: check, show, the views and confirm say it, and the question of reaffirm does not', async () => {
+    await link([price]);
+    await confirm();
+    expect(await whatToDo()).toBeUndefined();
+    code.set(price, 'other');
+    const its = await whatToDo();
+    expect(its).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason "<why>"`);
+    const said = await refused(() => askToConfirm(context, rule));
+    expect(said).toContain(`${rule} is in doubt, so it cannot be confirmed. Nothing was saved\n`);
+    expect(said).toContain(`\nWhat to do: ${its ?? ''}`);
+    expect((await ask()).why.join()).not.toContain('What to do');
+    await reaffirm();
+    await isConfirmedBy(pedro);
+  });
+
+  it('is to mend its code first when it is not there or cannot be read, and is said only of a claim in doubt', async () => {
+    await link([price, notice]);
+    await confirm();
+    code.set(price, unreadable);
+    expect((await shown()).status).toBe('not-checked');
+    expect(await whatToDo()).toBeUndefined();
+    code.set(notice, notThere);
+    expect(await whatToDo()).toBe(
+      `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ctxdoc unlink ${rule} ${price} --reason "<why>". Then tie the claim to where the code that is not there is now, with ctxdoc link ${rule} and that code, and then let go of where it was: ctxdoc unlink ${rule} ${notice} --reason "<why>"`,
+    );
+  });
+
+  it('is to run check where its code is, when nobody looked at it', async () => {
+    await link([price]);
+    await confirm();
+    await editClaim((claim) => ({ ...claim, text: 'Six or more copies get 10% off.' }));
+    const [its] = (await showCapability({ store }, pricing)).claims;
+    expect(its?.status).toBe('in-doubt');
+    expect(its?.why?.whatToDo).toBe('its code was not looked at. In the git repository of that code, ctxdoc check says what to do');
+    expect(await whatToDo()).toMatch(saysReaffirm());
+  });
+
+  it('is to mend first a record that cannot be read, and then to have somebody who can answer', async () => {
+    await link([price]);
+    await confirm();
+    code.set(price, 'other');
+    const list = (await store.list('change')).find((id) => id.endsWith('chg-000000a1')) ?? '';
+    const before = (await store.read('change', list)) ?? '';
+    await store.write('change', list, 'contextdoc: 1');
+    expect(await whatToDo()).toBe(`mend first changes/${list}.yaml: until then nobody can answer`);
+    await store.write('change', list, before);
+    deleted.add(`${list}.yaml`);
+    const its = await whatToDo();
+    expect(its).toMatch(/^somebody has to be able to answer first\. Nobody /);
+    expect(its).not.toContain('ctxdoc reaffirm');
+  });
+
+  it('is what its reasons say when they already do, and for one that is proposed', async () => {
+    await link([price]);
+    await confirm();
+    await link([notice]);
+    await takeOut(notice);
+    expect((await shown()).why?.records.join()).toContain('ctxdoc unlink');
+    expect(await whatToDo()).toBeUndefined();
+    await editClaim((claim) => ({ ...claim, status: 'proposed' }));
+    expect((await shown()).status).toBe('in-doubt');
+    expect(await whatToDo()).toBeUndefined();
+  });
+
+  it('is to reaffirm it when its last answer is lost for ever: no message says to confirm it again, which is refused', async () => {
+    await link([price]);
+    lose(await confirm());
+    const its = await whatToDo();
+    expect(its).toMatch(/^if what is missing cannot be put back and it is still true, /);
+    expect(its).toMatch(saysReaffirm());
+    const [said = ''] = await problems();
+    expect(said).toContain('Without it the claim stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how');
+    expect(said).not.toMatch(/confirm it again|put back "inferred"|ctxdoc reaffirm/);
+    await reaffirm();
+    await isConfirmedBy(pedro);
+  });
+
+  it('is said by unlink of the claim as a yes leaves it', async () => {
+    await link([price, notice, whole]);
+    await confirm();
+    const leaves = async (...targets: string[]): Promise<string | undefined> => {
+      const question = await askToUnlink(context, { claim: rule, targets, tests: [], reason: 'It is another.' });
+      expect(question.why.join()).not.toContain('What to do');
+      return question.leaves.whatToDo;
+    };
+    expect(await leaves(notice)).toBeUndefined();
+    code.set(price, notThere);
+    code.set(whole, 'other');
+    expect(await leaves(notice)).toMatch(/^tie the claim to where the code that is not there is now/);
+    expect(await leaves(price)).toMatch(saysReaffirm());
+    expect(await leaves(price, notice, whole)).toMatch(new RegExp(`^tie it first to its code, with ctxdoc link ${rule} and that code\\. Then, if it is still true: ctxdoc reaffirm ${rule} `));
+    const said = await leaves(price);
+    await letGo({ targets: [price] });
+    expect(await whatToDo()).toBe(said);
+    await reaffirm();
+    await isConfirmedBy(pedro);
+  });
+});
+
+describe('two records of link with the same tie and another value', () => {
+  it('are both named, in what is said of the tie that is missing and in the question of unlink', async () => {
+    await link([price]);
+    await confirm();
+    code.set(notice, 'one');
+    const first = await leftOut(() => link([notice]));
+    code.set(notice, 'two');
+    // Each one in its branch, where the record of the other is not there.
+    lose(first);
+    const second = await link([notice]);
+    deleted.clear();
+    await takeOut(notice);
+    expect((await shown()).why?.records).toEqual([
+      `is not tied to ${notice}, and ${second} and ${first} have that tie, not with the same values: put it back as one of them has it, or let it go with ctxdoc unlink`,
+    ]);
+    const { goes } = await askToUnlink(context, { claim: rule, targets: [notice], tests: [], reason: 'It is another.' });
+    expect(goes.code).toMatchObject([{ target: notice, onlyIn: [second, first] }]);
+  });
+
+  it('is one when the value is the same', async () => {
+    await link([price]);
+    await confirm();
+    await leftOut(() => link([notice]));
+    const second = await link([notice]);
+    await takeOut(notice);
+    expect((await shown()).why?.records).toEqual([`is not tied to ${notice}, and ${second} has that tie: put it back as it is there, or let it go with ctxdoc unlink`]);
+    expect((await askToUnlink(context, { claim: rule, targets: [notice], tests: [], reason: 'It is another.' })).goes.code).toMatchObject([{ onlyIn: [second] }]);
   });
 });
 

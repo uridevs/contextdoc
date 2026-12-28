@@ -3,7 +3,7 @@ import { changeId, claimId, isAnswerOp, type Capability, type ChangeRecord, type
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, tiesNotThere, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
+import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -135,7 +135,7 @@ async function readOnce(store: Store): Promise<StoreReading> {
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
-      const why = whole === undefined ? whyNoRecord({ provenance }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt' }) : [...whyNotWhatIsRecorded(whole, recorded), ...whatIsMissingOf(whole, recorded)];
+      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt' }) : [...whyNotWhatIsRecorded(whole, recorded), ...whatIsMissingOf(whole, recorded)];
       why.forEach((reason) => {
         report(file, `claim ${id} ${reason}`);
       });
@@ -291,7 +291,7 @@ function answerIsMissing(change: string, names: Names): string {
   return `has an answer in ${change}, before its last one, which has no change record${howToPutBack({ changeId: change }, names)}`;
 }
 
-/** Whether a claim has a doubt that no answer has resolved, stored in it or only in its records. No message leads out of it. */
+/** Whether a claim has a doubt that no answer has resolved, stored in it or only in its records. No message leads out of it, but for the answer that does. */
 function isKeptInDoubt({ id, status }: Claim, { byClaim }: Recorded): boolean {
   return status === 'in-doubt' || isLeftInDoubt(byClaim.get(id));
 }
@@ -307,11 +307,8 @@ function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
   if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
   const file = recorded.changeFiles.get(answeredIn);
   if (file === undefined) {
-    const lost = { changeId: answeredIn, recordedAt: whenItWasAnswered(claim) };
-    const isMissing = `has its last answer in ${answeredIn}, which has no change record`;
-    // To confirm it again would clear a doubt that nobody resolved.
-    if (isKeptInDoubt(claim, recorded)) return [`${isMissing}${howToPutBack(lost, recorded.names)}. ${staysInDoubt}`];
-    return [`${isMissing}${howToPutBack(lost, recorded.names, answerAgain)}`];
+    const putBack = howToPutBack({ changeId: answeredIn, recordedAt: whenItWasAnswered(claim) }, recorded.names);
+    return [`has its last answer in ${answeredIn}, which has no change record${putBack}. Without it the claim ${staysInDoubt(claim)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
     ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
@@ -328,7 +325,7 @@ function whyNoAnswerBefore(claim: Claim, recorded: Recorded): string[] {
   const back = answersBack(claim, recorded.byClaim.get(claim.id));
   if (back.confirmed || back.stops === undefined) return [];
   const isMissing = !back.stops.inRing && !recorded.changeFiles.has(back.stops.change);
-  return [`${whyTheyStop(back.answers, back.stops, recorded)}${isMissing ? `. ${staysInDoubt}` : ''}`];
+  return [`${whyTheyStop(back.answers, back.stops, recorded)}${isMissing ? `. Without it the claim ${staysInDoubt(claim)}` : ''}`];
 }
 
 function whyTheyStop([last = []]: AnswersBack['answers'], { change, file: from, inRing }: NonNullable<AnswersBack['stops']>, { records, changeFiles, names }: Recorded): string {
@@ -364,11 +361,11 @@ function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
 }
 
 /** `isKept`: whether it has a doubt that no answer has resolved. `saysSo`: whether it is shown in doubt while that record is not there. */
-function whyNoRecord({ provenance }: Pick<CheckedClaim, 'provenance'>, changeFiles: Recorded['changeFiles'], names: Names, { isKept, saysSo }: { isKept: boolean; saysSo: boolean }): string[] {
+function whyNoRecord({ provenance, status }: Pick<CheckedClaim, 'provenance' | 'status'>, changeFiles: Recorded['changeFiles'], names: Names, { isKept, saysSo }: { isKept: boolean; saysSo: boolean }): string[] {
   if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
   const isMissing = `refers to change ${provenance.changeId}, which has no change record`;
   // To add it again would clear a doubt that nobody resolved.
-  if (isKept) return [`${isMissing}${howToPutBack(provenance, names)}${saysSo ? `. ${staysInDoubt}` : ''}`];
+  if (isKept) return [`${isMissing}${howToPutBack(provenance, names)}${saysSo ? `. Without it the claim ${staysInDoubt({ status })}` : ''}`];
   return [`${isMissing}${howToPutBack(provenance, names, addAgain)}`];
 }
 
@@ -575,8 +572,6 @@ function isListed(name: string): boolean {
 
 // What is left to do about a claim when nobody has a record of it any more.
 const addAgain = 'take the claim out and add it again, and delete the records that ctxdoc lint then names for it';
-const staysInDoubt = 'Without it the claim stays in doubt';
-const answerAgain = 'take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again if nothing else leaves it in doubt';
 
 /** To be read after the id of a change that has no record, with what to do when it cannot be put back. */
 function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names, ifNobodyHasIt?: string): string {
@@ -598,7 +593,7 @@ function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], its: ClaimR
   if (those.some(({ record }) => record.status !== 'discarded')) return [];
   const wasDiscarded = `refers to change ${one.record.id}, and ${one.file} was discarded`;
   const putBack = 'put that record back from git as it was';
-  return [claim.status === 'in-doubt' || isLeftInDoubt(its) ? `${wasDiscarded}: ${putBack}. ${staysInDoubt}` : `${wasDiscarded}: take the claim out, or ${putBack}`];
+  return [claim.status === 'in-doubt' || isLeftInDoubt(its) ? `${wasDiscarded}: ${putBack}. Without it the claim stays in doubt` : `${wasDiscarded}: take the claim out, or ${putBack}`];
 }
 
 /** What the checks need of a claim. Only its id is sure to be there when its file fails the schema. */

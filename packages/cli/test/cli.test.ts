@@ -578,6 +578,9 @@ describe('ctxdoc link', () => {
   });
 });
 
+// These stores have no list of who can answer, and that comes before any answer.
+const whatToDo = 'What to do: somebody has to be able to answer first. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+
 describe('ctxdoc link and check, with tests', () => {
   const testFile = (): string => join(workspace, 'test', 'pricing.test.ts');
   const title = 'takes 10 % off: five copies, order #2';
@@ -635,10 +638,10 @@ describe('ctxdoc link and check, with tests', () => {
   it.each([
     [[tests.replace('5, 90', '5, 80'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
     [[tests.replace('toBe(price)', 'toBeDefined()'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
-    [[tests, pricing.replace('< 5', '< 6')], ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)']],
+    [[tests, pricing.replace('< 5', '< 6')], ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', whatToDo]],
     [
       [tests.replace('5, 90', '5, 80'), pricing.replace('< 5', '< 6')],
-      ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', `Test: ${target}: ${changed}`],
+      ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', `Test: ${target}: ${changed}`, whatToDo],
     ],
   ])('check says whether the code or the test changed, and exits 1', async ([test, code], lines) => {
     await link('src/pricing.ts#priceOrder', '--test', `asserts-real:${target}`);
@@ -880,6 +883,7 @@ describe('ctxdoc check', () => {
         `capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`,
         '  Status: in doubt',
         '  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked (the whole piece counts)',
+        `  ${whatToDo}`,
         '1 of 3 claims to review.',
         '',
       ].join('\n'),
@@ -933,6 +937,7 @@ describe('ctxdoc check', () => {
         'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
         '  Status: in doubt',
         '  Code: src/notice.ts#sendNotice: the code is no longer there',
+        `  ${whatToDo}`,
         '1 of 3 claims to review.',
         '',
       ].join('\n'),
@@ -974,6 +979,7 @@ describe('ctxdoc check', () => {
         'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
         '  Status: in doubt',
         '  Code: src/notice.ts#sendNotice: the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone',
+        `  ${whatToDo}`,
         '1 of 3 claims to review.',
         '',
       ].join('\n'),

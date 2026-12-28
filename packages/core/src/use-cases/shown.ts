@@ -4,7 +4,7 @@ import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import type { CodeToMend } from './reaffirmable.js';
+import { whatToDoAbout, type CodeToMend } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -26,6 +26,8 @@ export interface Why {
   code: CodeReason[];
   /** None of them changes what is shown of it (ADR-0025). */
   tests: Reason[];
+  /** What to do about a claim in doubt, to be read by itself. Not there when its reasons already say it. */
+  whatToDo?: string;
 }
 
 /** `not-checked` is never stored: it is a claim with code that could not be read or compared, or was not looked at. */
@@ -50,8 +52,14 @@ export function isNotTied({ kind, anchors }: Claim): boolean {
   return anchors.length === 0 && kind !== 'purpose';
 }
 
-/** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
+/** The reasons as a person reads them, one for each line, in the order in which every command gives them, and what to do. */
 export function linesOfWhy(claim: ShownClaim): string[] {
+  const whatToDo = claim.why?.whatToDo;
+  return [...linesOfReasons(claim), ...(whatToDo === undefined ? [] : [`What to do: ${whatToDo}`])];
+}
+
+/** Without what to do, for a question: whoever answers it is already doing something. */
+export function linesOfReasons(claim: ShownClaim): string[] {
   const last = lastConfirmed(claim);
   const { records, letGo, code, tests }: Why = claim.why ?? { records: [], code: [], tests: [] };
   return [
@@ -154,12 +162,13 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
+  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, found === undefined ? undefined : toMendIn(claim, found)) : undefined;
   return {
     ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
     ...(isNotTied(claim) && { notTied: true as const }),
-    ...((since !== undefined || records.length + code.length + tests.length > 0) && {
-      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests },
+    ...((since !== undefined || whatToDo !== undefined || records.length + code.length + tests.length > 0) && {
+      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests, ...(whatToDo !== undefined && { whatToDo }) },
     }),
   };
 }
