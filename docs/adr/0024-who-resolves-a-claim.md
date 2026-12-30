@@ -106,7 +106,7 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 - The first one has nothing before it: its `list` is its `add`. It is the same for `people start` after a join, because nobody was in all of them.
 - The one that turns roles on has `anonymize`, and none of its `after` has it. Its `list` is its `add` too, because the list starts again.
 - A record that comes after one with roles has `anonymize` too. If not, it is not what its change left.
-- If a record of its `after` is not there, this is not looked at, and nobody is stopped for it.
+- If a record of its `after` is not there, this is not looked at, and nobody is stopped for it. Then whoever is in its `list` or in its `remove` counts as added, because they were on the list by then. So a list changed by hand there can make an old answer count.
 
 **Of a retired claim, the only error is that no record retires it.** Any other difference is a note of `lint`, which does not fail: what it is tied to counts for nothing any more, and no command could mend it. So **a missing record that only a retired claim or its records name is a note.**
 
