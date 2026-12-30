@@ -1283,6 +1283,30 @@ async function whatToDo(claim = rule): Promise<string | undefined> {
   return its;
 }
 
+describe('which refusal comes first, and what a proposed claim is promised', () => {
+  it('ties a claim with no code to its code before it lets go of the tests that its kind cannot have', async () => {
+    await link([price]);
+    await linkTest(bulkTest);
+    await confirm();
+    code.set(price, 'other');
+    await letGo({ targets: [price] });
+    await editRecord(added, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'add' ? { ...one, claim: { ...one.claim, kind: 'purpose' } } : one)) }));
+
+    const why = await refused();
+    expect(why).toContain('is tied to no code, so there is nothing to compare it with');
+    expect(why).not.toContain('its kind goes back');
+  });
+
+  it('does not say until when a proposed claim stays in doubt: no answer is for it', async () => {
+    await link([price]);
+    lose(await confirm());
+    await editClaim((claim) => ({ ...claim, status: 'proposed' }));
+
+    const [line = ''] = (await problems()).filter((one) => one.includes('has its last answer in'));
+    expect(line).toMatch(/Without it the claim stays in doubt$/);
+  });
+});
+
 describe('what to do about a claim in doubt', () => {
   it('is to reaffirm it when its code changed: check, show, the views and confirm say it, and the question of reaffirm does not', async () => {
     await link([price]);

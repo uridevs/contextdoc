@@ -553,6 +553,16 @@ describe('who can answer, and what is saved', () => {
   });
 });
 
+describe('the last line with no code of before at all', () => {
+  it('says that none has it, when there are several places', async () => {
+    const other = 'src/never.ts';
+    await writeFile(at(other), 'export const one = 1;\nexport const two = 2;\n');
+    await link(`${other}#one`, `${other}#two`);
+    await writeFile(at(other), 'export const one = 3;\nexport const two = 4;\n');
+    expect(prompt(await ask())).toContain('which changed in 2 places (none has code of before to look at)');
+  });
+});
+
 // What the reviews of part C found.
 
 describe('a command is never cut at the width of the terminal', () => {
