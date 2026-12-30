@@ -20,6 +20,7 @@ import {
   type WhyNoValue,
 } from '@contextdoc/core';
 import { linesOfCodeFor } from './lines.js';
+import { andStoresLost, linesOfLostRecords } from './lost-lines.js';
 import { answersAs, forAgents, modeNames, printClaim, promptOf, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
 
 // The question of reaffirm (ADR-0025, "What an answer does" and "The code of before"). Whether something changed is said against what the
@@ -142,7 +143,7 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
       ...(strengths === 0 ? [] : [`keep what ${counted(strengths, 'test is', 'tests are')} said to prove, which is not what it was`]),
       ...(twice.length === 0 ? [] : [`leave only one tie to ${counted(twice.length, 'place that is', 'places that are')} tied more than once`]),
       ...(putBack.length === 0 ? [] : [`put back ${listed(putBack.map(({ field }) => `its ${partOfClaim[field].many}`))} as ${putBack.length === 1 && !['sources', 'alternatives'].includes(putBack[0]?.field ?? '') ? 'it was' : 'they were'}`]),
-      ...(lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`]),
+      ...andStoresLost(lost),
     ],
     'does it',
   );
@@ -200,7 +201,7 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
     line('');
   });
   linesPutBack(putBack).forEach(line);
-  linesOfLostRecords(question).forEach(line);
+  linesOfLostRecords(question.lost).forEach(line);
   line(`Why it is still true, as it will be kept: ${reason}`);
   line('');
   linesOfPlaces(places).forEach(line);
@@ -387,18 +388,6 @@ function valueInWords(one: PutBack, when: 'now' | 'before'): string {
     default:
       return one[when];
   }
-}
-
-function linesOfLostRecords({ lost }: ReaffirmQuestion): string[] {
-  if (lost.length === 0) return [];
-  const [isOne, it] = lost.length === 1 ? [true, 'it'] : [false, 'them'];
-  return [
-    `${isOne ? 'One of the records of this claim is' : `${String(lost.length)} of the records of this claim are`} not there. If ${isOne ? 'it' : 'they'} can be found, do not answer yes: press Enter, which saves nothing, and put ${it} back.`,
-    ...lost.map(({ change, putBack }) => `  ${change}: ${putBack}`),
-    ...(lost.some(({ is }) => is === 'add') ? ['Without the record that brought the claim, nobody can tell whether its kind, its audience, its alternatives, its sources and who wrote it are as they were.'] : []),
-    `A yes stores that ${isOne ? 'it is' : 'they are'} lost, and then check and lint do not name ${it} any more.`,
-    '',
-  ];
 }
 
 /** One line for each place that changed and, apart, for each one that was let go: two whole files can push their names off the screen. */

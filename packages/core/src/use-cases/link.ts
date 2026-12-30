@@ -4,12 +4,12 @@ import { whyNotOneLine } from '../model/texts.js';
 import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
-import { tiesNotTold, type TieNotThere } from './as-recorded.js';
+import { everyAnswerBack, saidToBeLost, tiesNotTold, type TieNotThere } from './as-recorded.js';
 import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
-import { assertNamesCanBeStored, readRecorded, tiesNotThereOf, whyNotEveryAnswer } from './lint.js';
+import { assertNamesCanBeStored, readRecorded, tiesNotThereOf, whyNotEveryAnswer, type Recorded } from './lint.js';
 
 export interface LinkContext extends ClaimContext {
   anchoring: Anchoring;
@@ -215,7 +215,18 @@ async function findClaimToLink(
   const recorded = await readRecorded(context.store);
   assertNamesCanBeStored(recorded);
   const { claim } = found;
-  return { ...found, notThere: [...tiesNotThereOf(claim, recorded), ...tiesNotTold(claim, recorded.byClaim.get(id))], whyUntold: whyNotEveryAnswer(claim, recorded) };
+  const untold = isSaidToBeLost(claim, recorded) ? [] : tiesNotTold(claim, recorded.byClaim.get(id));
+  return { ...found, notThere: [...tiesNotThereOf(claim, recorded), ...untold], whyUntold: whyNotEveryAnswer(claim, recorded) };
+}
+
+/**
+ * Whether an answer says that the record where the way back stops is lost (ADR-0024): nobody will ever tell what was answered
+ * there, and a person has answered about the claim as it is. One that is there and says another thing is not lost.
+ */
+function isSaidToBeLost(claim: Claim, { byClaim, changeFiles }: Recorded): boolean {
+  const its = byClaim.get(claim.id);
+  const { stops } = everyAnswerBack(claim, its);
+  return stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) && saidToBeLost(claim, its).has(stops.change);
 }
 
 export async function findClaim({ store }: Pick<ClaimContext, 'store'>, id: string): Promise<{ capability: Capability; claim: Claim }> {

@@ -1840,3 +1840,123 @@ describe('a record of the list and one of a claim that are both lost', () => {
     await isConfirmedBy(pedro);
   });
 });
+
+describe('records that are lost, in confirm', () => {
+  const askIt = (): ReturnType<typeof askToConfirm> => askToConfirm(context, rule);
+  /** A claim that nobody has confirmed, with an answer, and without the record that brought it. */
+  async function unanswered(): Promise<string> {
+    await link([price, notice]);
+    const file = await letGo({ targets: [notice] });
+    lose(added);
+    return file;
+  }
+
+  it('are named in the question and stored, and then nothing names them, also when they come back', async () => {
+    const file = await unanswered();
+    expect((await askIt()).lost).toEqual([{ change: 'chg-00000001', is: 'add', putBack: `put back ${added}, for example from git` }]);
+    const answered = await confirm();
+    expect(await operationIn(answered)).toMatchObject({ op: 'confirm', after: changeOf(file), lost: ['chg-00000001'] });
+    await isConfirmedBy(ada);
+    expect(await problems()).toEqual([]);
+    deleted.clear();
+    await isConfirmedBy(ada);
+    expect(await problems()).toEqual([]);
+  });
+
+  it('are none when every record is there, and nothing is stored', async () => {
+    await link([price]);
+    expect((await askIt()).lost).toEqual([]);
+    expect(await operationIn(await confirm())).not.toHaveProperty('lost');
+  });
+
+  it('cannot be an answer of a claim that can be confirmed: with one lost it is in doubt', async () => {
+    await link([price, notice, whole]);
+    const first = await letGo({ targets: [notice] });
+    await letGo({ targets: [whole] });
+    lose(first);
+    expect(await refused(askIt)).toContain('is in doubt, so it cannot be confirmed');
+  });
+
+  it.each<[string, () => void]>([
+    ['is lost', () => { lose(added); }],
+    ['comes back', () => { deleted.clear(); }],
+  ])('are asked again when one %s while the question is open: a yes saves nothing', async (name, happens) => {
+    await link([price, notice]);
+    await letGo({ targets: [notice] });
+    if (name === 'comes back') lose(added);
+    const question = await askIt();
+    happens();
+    later();
+    await refused(() => confirmClaim(context, question), 'start again');
+  });
+});
+
+describe('link, once an answer says that a record is lost', () => {
+  /** Confirmed and good, with a tie that an answer behind the last confirm let go. */
+  async function letGoBehind(tie: 'code' | 'test' = 'code'): Promise<{ gone: string; again: () => Promise<string> }> {
+    await link([price]);
+    if (tie === 'code') await link([notice]);
+    else await linkTest(bulkTest);
+    const gone = await letGo(tie === 'code' ? { targets: [notice] } : { tests: [bulkTest] });
+    await confirm();
+    code.set(tie === 'code' ? notice : bulkTest, 'once');
+    return { gone, again: () => (tie === 'code' ? link([notice]) : linkTest(bulkTest)) };
+  }
+  const relinked = async (again: () => Promise<string>): Promise<void> => {
+    await again();
+    const { anchors, tests = [] } = await claimNow();
+    expect([...anchors, ...tests].map(({ target }) => target)).toHaveLength(2);
+  };
+
+  it.each(['code', 'test'] as const)('ties its %s again, with the value of now: before that answer it is refused', async (tie) => {
+    const { gone, again } = await letGoBehind(tie);
+    lose(gone);
+    expect(await refused(again, 'was not linked')).toContain('nobody can tell whether it was let go');
+    const answered = await reaffirm();
+    expect(await operationIn(answered)).toMatchObject({ lost: [changeOf(gone)] });
+    expect(await problems()).toEqual([]);
+    await relinked(again);
+    expect(await problems()).toEqual([]);
+  });
+
+  it('also when the same loss is stored twice, with several records lost, and when they come back', async () => {
+    const { gone, again } = await letGoBehind();
+    lose(added, gone);
+    await reaffirm();
+    const second = await reaffirm(ada);
+    expect(await operationIn(second)).toMatchObject({ lost: ['chg-00000001', changeOf(gone)] });
+    expect(await problems()).toEqual([]);
+    await relinked(again);
+    deleted.clear();
+    expect(await problems()).toEqual([]);
+  });
+
+  it('is refused while the answers have only other records as lost', async () => {
+    const { gone, again } = await letGoBehind();
+    lose(added);
+    await reaffirm();
+    lose(gone);
+    expect(await refused(again, 'was not linked')).toContain('nobody can tell whether it was let go');
+  });
+
+  it('is refused when the record that was said to be lost is there, and is not an answer about the claim', async () => {
+    const { gone, again } = await letGoBehind();
+    lose(gone);
+    await reaffirm();
+    deleted.clear();
+    await editRecord(gone, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'unlink' ? { ...one, claim: 'clm-00000099' } : one)) }));
+    expect(await refused(again, 'was not linked')).toContain('nobody can tell whether it was let go');
+  });
+
+  it('is so too when the answer that says it is a confirm', async () => {
+    await link([price, notice]);
+    const gone = await letGo({ targets: [notice] });
+    const answered = await confirm();
+    lose(gone);
+    code.set(notice, 'once');
+    expect(await refused(() => link([notice]), 'was not linked')).toContain('nobody can tell');
+    // No confirm can say it of an answer: the claim would be in doubt. So the record is made by hand, as a join can leave it.
+    await editRecord(answered, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'confirm' ? { ...one, lost: [changeOf(gone)] } : one)) }));
+    await link([notice]);
+  });
+});

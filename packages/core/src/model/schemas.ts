@@ -191,6 +191,8 @@ const confirmOp = z.strictObject({
   text,
   anchors: z.array(anchor),
   tests: z.array(testRef).exactOptional(),
+  /** Those about the claim. */
+  lost: lostRecords,
 });
 
 /** Says that a claim is still true, with the code of now (ADR-0025). */
@@ -198,8 +200,6 @@ const reaffirmOp = z.strictObject({
   ...confirmOp.shape,
   op: z.literal('reaffirm'),
   why: text,
-  /** Those about the claim. */
-  lost: lostRecords,
 });
 
 // The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).

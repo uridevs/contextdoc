@@ -3,7 +3,8 @@ import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { readWithRecords } from './lint.js';
+import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
+import { storedAsLost } from './lost.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -22,6 +23,8 @@ export interface ConfirmQuestion {
   claim: Claim;
   code: CodeInQuestion[];
   tests: TestInQuestion[];
+  /** The records about the claim that are not there, which a yes stores as lost (ADR-0024). */
+  lost: LostRecord[];
   /** As whom the person answers. */
   name: string;
   /** Who can answer. If it is another one when the answer comes, nothing is saved. */
@@ -79,6 +82,7 @@ export function confirmClaim(context: ConfirmContext, shown: ConfirmQuestion): P
         ...{ op: 'confirm', claim: id, recordedAt },
         ...(answeredIn !== undefined && { after: answeredIn }),
         ...{ status: 'confirmed', text, anchors, ...(tests !== undefined && { tests }) },
+        ...storedAsLost(question.lost),
       },
     });
   });
@@ -96,7 +100,7 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   assertInferred(shown);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
   const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
-  return { capability, claim, question: { capability: capability.id, claim, code, tests, name, list: recorded.people.list } };
+  return { capability, claim, question: { capability: capability.id, claim, code, tests, lost: lostRecordsOf(claim, recorded), name, list: recorded.people.list } };
 }
 
 function assertInferred(shown: ShownClaim): void {

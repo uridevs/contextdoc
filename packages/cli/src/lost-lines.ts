@@ -1,4 +1,4 @@
-import type { LostOfTheList } from '@contextdoc/core';
+import type { LostOfTheList, LostRecord } from '@contextdoc/core';
 import type { Line } from './lines.js';
 import { chosen, gitAt } from './way-out-lines.js';
 
@@ -20,8 +20,21 @@ export function linesOfLost(lost: readonly LostOfTheList[], folder: string): Lin
   ];
 }
 
+/** The same of the records about a claim, in the question of an answer. */
+export function linesOfLostRecords(lost: readonly LostRecord[]): string[] {
+  if (lost.length === 0) return [];
+  const [isOne, it] = lost.length === 1 ? [true, 'it'] : [false, 'them'];
+  return [
+    `${isOne ? 'One of the records of this claim is' : `${String(lost.length)} of the records of this claim are`} not there. If ${isOne ? 'it' : 'they'} can be found, do not answer yes: press Enter, which saves nothing, and put ${it} back.`,
+    ...lost.map(({ change, putBack }) => `  ${change}: ${putBack}`),
+    ...(lost.some(({ is }) => is === 'add') ? ['Without the record that brought the claim, nobody can tell whether its kind, its audience, its alternatives, its sources and who wrote it are as they were.'] : []),
+    `A yes stores that ${isOne ? 'it is' : 'they are'} lost, and then check and lint do not name ${it} any more.`,
+    '',
+  ];
+}
+
 /** The end of the last line of a question, which says all that a yes does. */
-export function andStoresLost(lost: readonly LostOfTheList[]): string[] {
+export function andStoresLost(lost: readonly unknown[]): string[] {
   return lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`];
 }
 

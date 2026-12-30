@@ -183,6 +183,7 @@ describe('the question', () => {
         { target: bulkTest, strength: 'asserts-real', fingerprint: 'v1:9000', changed: false, passages: [{ line: 3, text: '9000\n// ' }] },
         { target: taxTest, strength: 'runs-only', fingerprint: 'v1:9360', changed: false, passages: [{ line: 3, text: '9360\n// ' }] },
       ],
+      lost: [],
       name: 'Pedro Example',
       list: ['Pedro Example'],
     } satisfies ConfirmQuestion);

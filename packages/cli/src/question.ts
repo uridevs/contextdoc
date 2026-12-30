@@ -17,7 +17,7 @@ import {
   type UnlinkQuestion,
 } from '@contextdoc/core';
 import { linesOfCodeFor, type Line } from './lines.js';
-import { andStoresLost, linesOfLost } from './lost-lines.js';
+import { andStoresLost, linesOfLost, linesOfLostRecords } from './lost-lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
 export const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
@@ -30,7 +30,8 @@ export interface QuestionPrinter {
 }
 
 // Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
-export const confirmPrompt = (claim: string): string => `Confirm ${claim}? Only y or yes confirms it: `;
+export const confirmPrompt = ({ claim: { id }, lost }: ConfirmQuestion): string =>
+  lost.length === 0 ? `Confirm ${id}? Only y or yes confirms it: ` : promptOf([`Confirm ${id}`, ...andStoresLost(lost)], 'confirms it');
 export const startPrompt = ({ lost }: StartPeopleQuestion): string => promptOf(['Start the list of who can answer', ...andStoresLost(lost)], 'starts it');
 /** It says how many people, also of those who stay out without being named, because it is what is read, and a name given without quotes is several. */
 export function changePrompt({ change, names, now, out, lost }: ChangePeopleQuestion): string {
@@ -91,7 +92,7 @@ export function printClaim(capability: string, claim: Claim, line: (line: string
  * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
  * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
  */
-export function printQuestion({ capability, claim, code, tests, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
+export function printQuestion({ capability, claim, code, tests, lost, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
   line(forAgents);
   line('');
   printClaim(capability, claim, line);
@@ -112,6 +113,7 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
     codeOut(linesOfCodeFor(passages, columns));
     line('');
   });
+  linesOfLostRecords(lost).forEach(line);
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim${whatIsAccepted(tests)}, with your name and the date.`);
