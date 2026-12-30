@@ -4,7 +4,7 @@ import type { Gap, PastFiles, SearchLimit } from '../ports/past-files.js';
 import { answersBack, confirms, everyAnswerBack, type ClaimRecords, type RecordedAnswer } from './as-recorded.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
-import type { Recorded } from './lint.js';
+import { lostRecordsOf, type Recorded } from './lint.js';
 import { orCannotBeRead, rulesOf } from './shown.js';
 
 // "Before" is what the last answer that confirms left (ADR-0025, "The code of before"). Its value is in the records. The code
@@ -88,10 +88,12 @@ export function textBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
 }
 
 /** The value of before of everything that a claim is tied to, and then of what was let go since: first the code and then the tests. */
-export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>): TieBefore[] {
-  const its: ClaimRecords = byClaim.get(claim.id) ?? noRecords;
+export function tiesBefore(claim: Claim, recorded: Recorded): TieBefore[] {
+  const its: ClaimRecords = recorded.byClaim.get(claim.id) ?? noRecords;
   const { confirming, since, nobodyKnows } = whoConfirmed(claim, its);
   const older = everyAnswerBack(claim, its).answers.slice(since.length + 1).flat();
+  // A record that is not there can be the one that accepted a test.
+  const isLost = lostRecordsOf(claim, recorded).length > 0;
 
   function valueOf(target: string, kind: KindOfTie): Pick<TieBefore, 'tie' | 'confirmed' | 'notAccepted'> {
     if (nobodyKnows !== undefined) return { tie: { because: nobodyKnows } };
@@ -102,7 +104,7 @@ export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
     const different = new Set(said.flatMap(({ one: { actor, answer }, ties }) => (ties.length === 0 ? [''] : ties.map((its) => JSON.stringify([actor.name, answer.recordedAt, its])))));
     if (first === undefined || tie === undefined || different.size > 1) return { tie: { because: 'records-differ' } };
     const { file, actor, answer } = first.one;
-    if (kind === 'tests' && !('mode' in tie) && tie.acceptedIn === undefined) return { tie, notAccepted: wasAccepted(tie, its) ? 'by-that-answer' : 'by-nobody' };
+    if (kind === 'tests' && !('mode' in tie) && tie.acceptedIn === undefined) return { tie, notAccepted: isLost || wasAccepted(tie, its) ? 'by-that-answer' : 'by-nobody' };
     return { tie, confirmed: { name: actor.name, recordedAt: answer.recordedAt, file } };
   }
 

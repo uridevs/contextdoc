@@ -792,3 +792,30 @@ describe('the code of before', () => {
     await expect(codeIn(failing)).rejects.toThrow('a bug');
   });
 });
+
+describe('a test whose value the last answer did not accept', () => {
+  /** A confirm that accepts the test, and then an answer that keeps it with that value without accepting it. */
+  async function answeredWithoutAccepting(valueThen: string): Promise<string> {
+    await link([price]);
+    await linkTest(bulkTest);
+    const file = await confirm();
+    code.set(bulkTest, valueThen);
+    const second = await reaffirm();
+    await editRecord(second, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'reaffirm' ? { ...one, tests: (one.tests ?? []).map((tie) => without(tie, 'acceptedIn')) } : one)) }));
+    return file;
+  }
+  const ofTheTest = async (...deleted: readonly string[]): Promise<TieBefore['notAccepted']> => (await before(...deleted)).find(({ kind }) => kind === 'test')?.notAccepted;
+
+  it('was accepted by nobody, when what somebody accepted is another value', async () => {
+    await answeredWithoutAccepting('9001');
+
+    expect(await ofTheTest()).toBe('by-nobody');
+  });
+
+  it('is not said to be accepted by nobody with a record lost, which can be the one that accepted it', async () => {
+    const file = await answeredWithoutAccepting('9000');
+
+    expect(await ofTheTest()).toBe('by-that-answer');
+    expect(await ofTheTest(file)).toBe('by-that-answer');
+  });
+});
