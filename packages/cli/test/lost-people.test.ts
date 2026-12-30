@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { peopleRecord, type PeopleRecordCase } from '@contextdoc/core/testing';
@@ -191,7 +191,7 @@ describe('the commands that the question prints', () => {
   ])('find it and put it back as it was: %s', async (_what, from, its) => {
     const files = await saveAll(three);
     if (its !== '.contextdoc') git('mv', '-k', '.contextdoc', its);
-    if (its !== '.contextdoc') execFileSync('mv', [at('.contextdoc'), at(its)]);
+    if (its !== '.contextdoc') await rename(at('.contextdoc'), at(its));
     commit();
     const lost = at(`${its}/${files[0] ?? ''}`);
     const good = await readFile(lost, 'utf8');
@@ -214,7 +214,8 @@ describe('the commands that the question prints', () => {
     const files = await saveAll(three);
     await lose(files[0] ?? '');
     const odd = at("it's");
-    execFileSync('mv', [at('.contextdoc'), odd]);
+    // Not with mv: on Windows it is a program that reads its own command line, and it can take the ' away.
+    await rename(at('.contextdoc'), odd);
     const { printed } = await run(['people', 'add', pedro, '--store', odd], '');
     expect(commands(printed)).toEqual([]);
     expect(printed).toContain("  Look for chg-000000a1 with git log --all --full-history, in it's/changes, and put it back with git checkout, but not over another file.\n");
