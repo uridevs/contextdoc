@@ -50,7 +50,7 @@ export interface Store {
   write(kind: StoreKind, id: string, text: string): Promise<void>;
   /**
    * Rejects with a CommandError when something else is in the place of a folder, as exclusively does before a change. It is
-   * for whoever asks a person first, so that nobody answers for nothing. It changes nothing and waits for nobody.
+   * for whoever asks a person first, so that nobody answers for nothing, and for check and lint, which do not read every folder. It changes nothing and waits for nobody.
    */
   assertFolders(): Promise<void>;
   /**

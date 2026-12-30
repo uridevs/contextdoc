@@ -48,6 +48,8 @@ export interface NotRead extends LintProblem {
 }
 
 export async function lintStore(store: Store): Promise<LintProblem[]> {
+  // views/ is never read here, and one that leads nowhere would go unsaid.
+  await store.assertFolders();
   return (await readWholeStore(store)).problems;
 }
 

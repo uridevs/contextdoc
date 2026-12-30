@@ -1533,6 +1533,18 @@ describe('a store that cannot be read whole', () => {
     expect(await readdir(workspace)).not.toContain('gone');
   });
 
+  it.each([
+    ['a link that leads nowhere', 'views/ is a symbolic link that leads nowhere', 'views: put back the folder it leads to, or put the folder itself in its place'],
+    ['a file', 'views is not a folder', 'views: take it out of there, and put the folder back in its place, for example from git'],
+  ])('is refused by check and lint when views/ is %s, as by render', async (what, said, todo) => {
+    await rm(store('views'), { recursive: true, force: true });
+    if (what === 'a file') await writeFile(store('views'), 'x\n');
+    else await symlink(join(workspace, 'gone'), store('views'), 'junction');
+    for (const command of [['check'], ['lint'], ['lint', '--json'], ['render']]) {
+      expect(await run(command), command.join(' ')).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: the store cannot be read: ${said}\n  ${todo}\n` });
+    }
+  });
+
   // Latin-1 has one byte for that letter, which is not UTF-8. Read as text, it would be saved as another character.
   const withLatinByte = async (path: string): Promise<Buffer> => {
     const bytes = Buffer.from((await readFile(path, 'utf8')).replace('copies', 'c\u00f3pies'), 'latin1');

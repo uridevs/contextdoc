@@ -37,6 +37,8 @@ export interface CheckResult {
  * so are they when something of the store is missing or cannot be read, which is named too (ADR-0024).
  */
 export async function checkClaims({ store, anchoring }: CheckContext): Promise<CheckResult> {
+  // views/ is never read here, and one that leads nowhere would go unsaid.
+  await store.assertFolders();
   let checked = 0;
   const toReview: ClaimToReview[] = [];
   const { problems, capabilities, notRead, recorded } = await readWholeStore(store);
