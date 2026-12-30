@@ -30,8 +30,8 @@ export interface QuestionPrinter {
 }
 
 // Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
-export const confirmPrompt = ({ claim: { id }, lost }: ConfirmQuestion): string =>
-  lost.length === 0 ? `Confirm ${id}? Only y or yes confirms it: ` : promptOf([`Confirm ${id}`, ...andStoresLost(lost)], 'confirms it');
+export const confirmPrompt = ({ claim: { id }, tests, lost }: ConfirmQuestion): string =>
+  lost.length === 0 ? `Confirm ${id}? Only y or yes confirms it: ` : promptOf([`Confirm ${id}`, ...testsAccepted(tests), ...andStoresLost(lost)], 'confirms it');
 export const startPrompt = ({ lost }: StartPeopleQuestion): string => promptOf(['Start the list of who can answer', ...andStoresLost(lost)], 'starts it');
 /** It says how many people, also of those who stay out without being named, because it is what is read, and a name given without quotes is several. */
 export function changePrompt({ change, names, now, out, lost }: ChangePeopleQuestion): string {
@@ -50,6 +50,15 @@ export function promptOf(does: readonly string[], alone: string): string {
   const [last = '', before] = [does.at(-1), does.slice(0, -1)];
   if (before.length === 0) return `${last}? Only y or yes ${alone}: `;
   return `${before.join(', ')}, and ${last}? Only y or yes ${before.length === 1 ? 'does both' : 'does all of it'}: `;
+}
+
+/** What a yes does with the tests, to be said with the rest that it does. */
+export function testsAccepted(tests: readonly Pick<TestInQuestion, 'whyNotAccepted'>[]): string[] {
+  const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
+  if (all === 0) return [];
+  const its = all === 1 ? 'its test' : `its ${String(all)} tests`;
+  if (accepted === 0) return [`leave ${its} not accepted`];
+  return [accepted === all ? `accept ${its}` : `accept only ${String(accepted)} of ${its}`];
 }
 
 /** It says all that a yes does. */

@@ -18,10 +18,11 @@ import {
   type TieBefore,
   type WhyNoCode,
   type WhyNoValue,
+  unlinkIt,
 } from '@contextdoc/core';
 import { linesOfCodeFor } from './lines.js';
 import { andStoresLost, linesOfLostRecords } from './lost-lines.js';
-import { answersAs, forAgents, modeNames, printClaim, promptOf, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
+import { answersAs, forAgents, modeNames, printClaim, promptOf, testsAccepted, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
 
 // The question of reaffirm (ADR-0025, "What an answer does" and "The code of before"). Whether something changed is said against what the
 // last answer that confirms left, and never against the tie of the claim, which can have been made again since.
@@ -149,14 +150,6 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
   );
 }
 
-function testsAccepted(tests: readonly TestToReaffirm[]): string[] {
-  const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
-  if (all === 0) return [];
-  const its = all === 1 ? 'its test' : `its ${String(all)} tests`;
-  if (accepted === 0) return [`leave ${its} not accepted`];
-  return [accepted === all ? `accept ${its}` : `accept only ${String(accepted)} of ${its}`];
-}
-
 function listed(items: readonly string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
 }
@@ -204,7 +197,7 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   linesOfLostRecords(question.lost).forEach(line);
   line(`Why it is still true, as it will be kept: ${reason}`);
   line('');
-  linesOfPlaces(places).forEach(line);
+  linesOfPlaces(places, claim.id).forEach(line);
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim with its text${places.length === 0 ? ' as it is' : ' and its code as they are'} now${whatIsAccepted(tests).replace(/^ and/, ', and')}, with your name, the date and that reason.`);
@@ -391,7 +384,7 @@ function valueInWords(one: PutBack, when: 'now' | 'before'): string {
 }
 
 /** One line for each place that changed and, apart, for each one that was let go: two whole files can push their names off the screen. */
-function linesOfPlaces(places: readonly Place[]): string[] {
+function linesOfPlaces(places: readonly Place[], claim: string): string[] {
   const [tied, letGo] = [places.filter(({ isLetGo }) => !isLetGo), places.filter(({ isLetGo }) => isLetGo)];
   const told = tied.filter((place) => !isAsItWas(place));
   const each = (its: readonly Place[]): string[] => its.map((place) => `  ${titleOf(place)} (${inWords[place.is]}${hasNoCode(place) ? ', with no code of before' : ''}): ${place.target}`);
@@ -405,7 +398,8 @@ function linesOfPlaces(places: readonly Place[]): string[] {
       : [
           'What is put back, which the claim is not tied to now:',
           ...back.map((place) => `  ${titleOf(place)} (${inWords[place.is]}): ${place.target}`),
-          'If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it with ctxdoc unlink.',
+          // One sentence with every command, each of which is printed in a line of its own.
+          `If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it: ${back.map(({ kind, target }) => unlinkIt(claim, kind === 'code' ? { code: [target] } : { tests: [target] })).join(' ')}`,
         ]),
   ];
 }

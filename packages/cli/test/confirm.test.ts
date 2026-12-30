@@ -538,7 +538,7 @@ describe('a record of the claim that is lost', () => {
     const refused = await confirm({ answer: { is: 'ended' } });
     const change = /chg-\w{8}/.exec(name)?.[0] ?? '';
     expect(whole(refused)).toMatch(new RegExp(`\nOne of the records of this claim is not there\\. If it can be found, do not answer yes: press Enter, which saves nothing, and put it back\\.\n {2}${change}: put [^\n]+\nWithout the record that brought the claim[^\n]+\nA yes stores that it is lost, and then check and lint do not name it any more\\.\n`));
-    expect(whole(refused).split('\n').at(-1)).toBe(`Confirm ${bulk}, and store that 1 of its records is lost? Only y or yes does both: `);
+    expect(whole(refused).split('\n').at(-1)).toBe(`Confirm ${bulk}, accept its 4 tests, and store that 1 of its records is lost? Only y or yes does all of it: `);
 
     expect((await confirm()).code).toBe(0);
     const checked = await run(['lint']);

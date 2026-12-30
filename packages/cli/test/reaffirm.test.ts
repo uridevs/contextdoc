@@ -729,7 +729,8 @@ describe('a tie that the claim lacks', () => {
   const changeIn = (file: string): string => /chg-\w{8}/.exec(file)?.[0] ?? '';
   const inStore = (file: string): string => `changes/${file.split(/[\\/]/).at(-1) ?? ''}`;
   const putBack = 'What is put back, which the claim is not tied to now:';
-  const orElse = 'If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it with ctxdoc unlink.';
+  const orElse = 'If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it: ';
+  const unlinkOf = (named: string): string => `    ctxdoc unlink ${id} ${named} --reason '<why>'`;
 
   it('is shown, before and now, said to be put back on the screen and in the last line, and put back by a yes', async () => {
     await link(price, rounded);
@@ -757,7 +758,8 @@ describe('a tie that the claim lacks', () => {
     ));
     expect(question(result)).toMatch(new RegExp(`\nTest \\(said to prove: asserts-real, [^)]+\\): ${cheaper}\n {2}The claim is not tied to it: ${answer} has it\\. A yes puts it back\\.\n`));
     expect(question(result)).toContain(lines(putBack, `  Code (has changed): ${rounded}`));
-    expect(question(result)).toContain(`${cheaper}\n${orElse}\n`);
+    // Each tie has its command, whole and in a line of its own.
+    expect(question(result)).toContain(`${cheaper}\n${orElse}\n${unlinkOf(rounded)}\n${unlinkOf(`--test '${cheaper}'`)}\n`);
     expect(prompt(result)).toContain(', put back 2 ties that the claim does not have');
     expect(await stored()).toEqual(before);
 
@@ -805,6 +807,40 @@ describe('a tie that the claim lacks', () => {
     await link(`${shop}#roundedUp`);
     await unlink(rounded);
     await endsWell();
+  });
+
+  it('that two records have in two ways names both', async () => {
+    await link(price);
+    await confirm();
+    const side = await readFile(at(capability), 'utf8');
+    await link(rounded, '--signature');
+    const first = (await stored()).find(([, content]) => content.includes('op: link') && content.includes(rounded)) ?? ['', ''];
+    await writeFile(at(capability), side);
+    // Another branch, which did not have that record.
+    await rm(first[0]);
+    await link(rounded);
+    const second = (await stored()).find(([, content]) => content.includes('op: link') && content.includes(rounded))?.[0] ?? '';
+    await writeFile(at(capability), side);
+    await writeFile(...first);
+    const made = [inStore(first[0]), inStore(second)];
+    const asked = question(await ask());
+    const said = /\n {2}The claim is not tied to it: (\S+) and (\S+) have it, not in the same way\. A yes puts it back\.\n/.exec(asked);
+    expect([said?.[1], said?.[2]].sort()).toEqual(made.sort());
+  });
+
+  it('says that nobody knows when the answers come in a ring', async () => {
+    await link(price, rounded);
+    await linkTest(cheaper);
+    await unlink(rounded);
+    const file = await recordOf('unlink');
+    // The answer comes after itself and says nothing of the test, which the claim does not have either.
+    const record = await readFile(file, 'utf8');
+    const operation = record.replace(/^( +)tests:\n(?:\1[- ] .*\n)+/m, '');
+    expect(operation).not.toBe(record);
+    await writeFile(file, operation.replace(/^( *(?:- )?)op: unlink\n/m, (line, dash: string) => `${line}${' '.repeat(dash.length)}after: ${changeIn(file)}\n`));
+    expect(await readFile(file, 'utf8')).toContain(`after: ${changeIn(file)}`);
+    await edit(capability, /^ +tests:\n(?: +- target: .*\n(?: +[a-zA-Z]+: .*\n)+)/m, '');
+    expect(question(await ask())).toContain('\n  Its answers come one after another in a ring, so nobody knows whether one let go of it.\n');
   });
 
   it('that comes back while it asks: a yes saves nothing', async () => {
