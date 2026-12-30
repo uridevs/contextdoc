@@ -1244,6 +1244,66 @@ delta:
   });
 });
 
+describe('diagnostics for unreadable change records', () => {
+  const file = '2027-01-12-chg-4t7m2x9k.yaml';
+  const path = `changes/${file}`;
+  const short = [
+    'contextdoc: 1', 'id: chg-4t7m2x9k', 'actor:', '  type: agent', '  name: Claude Code',
+  ].join('\n') + '\n';
+  const legacy = short + 'origin: manual\nintent: A change\ndecisions: []\nrules: []\nrefs:\n  commits: []\nfiles: []\nstatus: applied\n';
+  const link = 'delta:\n  - op: link\n    claim: clm-00000001\n    recordedAt: 2027-01-12T17:41:09Z\n    anchors:\n      - target: src/pricing.ts\n        mode: file\n        fingerprint: v1:pricing\n';
+
+  beforeEach(async () => {
+    expect((await run(['init'])).code).toBe(0);
+    await mkdir(store('changes'));
+  });
+
+  it('tells both checks to update for a short record with an unknown operation, not to recover or remove it', async () => {
+    await writeFile(store('changes', file), short + 'delta:\n  - op: reason\n');
+    const before = await everyFile();
+    for (const command of ['lint', 'check']) {
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 1, stderr: '' });
+      expect(result.stdout).toContain(`${path}: has a field or an operation that this version does not know: update ContextDoc to read it\n`);
+      expect(result.stdout).toContain('update ContextDoc, because a newer version wrote it. Leave the file as it is');
+      expect(result.stdout).not.toMatch(/put .*back|take .*out/);
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('does not overlook a present but invalid value beside an unknown operation', async () => {
+    await writeFile(store('changes', file), short + 'refs: null\ndelta:\n  - op: reason\n');
+    for (const command of ['lint', 'check']) {
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 1, stderr: '' });
+      expect(result.stdout).toContain(`${path}: refs: Invalid input: expected object, received null\n`);
+      expect(result.stdout).toContain('cannot be read as a change record: put it back from git as it was');
+      expect(result.stdout).not.toContain('update ContextDoc');
+    }
+  });
+
+  it.each([
+    ['broken legacy record', legacy + link.replace('clm-00000001', 'wrong'), 'delta[0].claim: must be clm- and 8 characters of lowercase Crockford base32'],
+    ['note with no text', short + 'delta:\n  - op: note\n    kind: change\n    capability: order-pricing\n    recordedAt: 2027-01-12T17:41:09Z\n', 'delta[0].text: Invalid input: expected string, received undefined'],
+    ['legacy record with no intent', legacy.replace('intent: A change\n', '') + link, 'intent: Invalid input: expected string, received undefined'],
+  ])('keeps the existing diagnostics for a %s', async (_label, yaml, problem) => {
+    await writeFile(store('changes', file), yaml);
+    const before = await everyFile();
+    for (const command of ['lint', 'check']) {
+      const expected = [
+        `${path}: ${problem}`,
+        `${path}: cannot be read as a change record: put it back from git as it was, or take it out of changes/ if it never was one`,
+        ...(command === 'check' ? ['No claim was checked.', '2 problems in the store, named above.'] : []),
+        'These files stop every command that stores a name, an owner or an answer. What to do with each one:',
+        `  ${path}: the store is in no git repository, so there is nowhere to look for another version of it: no other copy of it was found, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, correct what is wrong in it, and take it out of the store, in .contextdoc, only if it never was a change record.`,
+        'Then run ctxdoc lint again: it can name something that this was hiding.',
+      ];
+      expect(await run([command])).toEqual({ code: 1, stdout: `${expected.join('\n')}\n`, stderr: '' });
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+});
+
 describe('ctxdoc show', () => {
   it('lists the capabilities with their claim counts by status', async () => {
     await initWithCapability();
