@@ -1174,6 +1174,9 @@ delta:
     [[...command, '--text', text, '--why', 'first\nsecond'], 'why: has a line break'],
     [[...withReason, '--alternative', 'other'], '--alternative'],
     [['note', 'change', 'missing', '--text', text, '--why', why], 'ctxdoc capability add'],
+    [['note', 'change', '../unsafe', '--text', text, '--why', why], 'must be a kebab-case slug'],
+    [[...command, '--why', why], "required option '--text <text>' not specified"],
+    [['note', 'change', '--text', text, '--why', why], "missing required argument 'capability'"],
   ] as const)('refuses invalid input without changing the store: %j', async (args, message) => {
     await refused([...args], message);
     if (args[2] === 'missing') await refused([...args], 'order-pricing');
@@ -1183,6 +1186,19 @@ delta:
     await mkdir(store('changes'));
     await writeFile(store('changes', '2027-01-12-chg-00000009.yaml'), '');
     await refused(withReason, 'no name, owner or answer can be stored until this is mended');
+  });
+
+  it('refuses to overwrite a note if its file id is taken', async () => {
+    expect((await run(withReason)).code).toBe(0);
+    await refused([...command, '--text', 'A different note', '--why', why], 'already exists. Nothing was saved: run the command again');
+  });
+
+  it('refuses a person with no author name', async () => {
+    await refused(withReason, 'set git config user.name, or CONTEXTDOC_ACTOR_NAME', { git: { 'user.name': undefined } });
+  });
+
+  it('does not expose writing a decision as a command', async () => {
+    await refused(['note', 'decision', ...withReason.slice(2)], "unknown command 'decision'");
   });
 
   it('counts code points across text and reason, and reads a longer stored note', async () => {
