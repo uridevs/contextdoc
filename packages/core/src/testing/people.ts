@@ -9,12 +9,13 @@ export interface PeopleRecordCase {
   add?: string[];
   remove?: string[];
   after?: string[];
+  lost?: string[];
   by?: string;
   recordedAt?: string;
 }
 
 /** A record of the list of who can answer, as the tool writes it: its id in the store and its text. */
-export function peopleRecord({ id, list, add = list, remove = [], after = [], by = list[0] ?? '', recordedAt = '2026-12-17T08:00:00Z' }: PeopleRecordCase): { name: string; text: string } {
+export function peopleRecord({ id, list, add = list, remove = [], after = [], lost = [], by = list[0] ?? '', recordedAt = '2026-12-17T08:00:00Z' }: PeopleRecordCase): { name: string; text: string } {
   const change = `chg-${id.padStart(8, '0')}`;
   const text = serializeDocument('changeRecord', {
     ...{ contextdoc: 1, id: change, origin: 'manual', actor: { type: 'human', name: by }, intent: intentOfPeople },
@@ -25,6 +26,7 @@ export function peopleRecord({ id, list, add = list, remove = [], after = [], by
         ...(after.length > 0 && { after: after.map((one) => `chg-${one.padStart(8, '0')}`) }),
         ...(add.length > 0 && { add }),
         ...(remove.length > 0 && { remove }),
+        ...(lost.length > 0 && { lost: lost.map((one) => `chg-${one.padStart(8, '0')}`) }),
       },
     ],
     status: 'applied',

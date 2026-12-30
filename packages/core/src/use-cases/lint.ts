@@ -185,14 +185,28 @@ export async function readRecorded(store: Store, report: Report = () => undefine
   const { records, ...others } = readRecords(await store.files('change'), report);
   const people = peopleOf(records);
   people.wrong.forEach(({ file, problem }) => { report(file, problem); });
+  const recorded: Recorded = { records, byClaim: recordsByClaim(records), ...others, people };
   for (const { file, change } of people.missing) {
     // Of one that is there and cannot be read, its own file says what is wrong.
-    if (!others.changeFiles.has(change)) report(file, `comes after change ${change}, which has no change record${howToPutBack({ changeId: change }, others.names, 'leave this file as it is: who can answer does not change without it')}`);
+    if (others.changeFiles.has(change)) continue;
+    const { what, names } = whenItIsLost(recorded);
+    report(file, `comes after change ${change}, which has no change record${howToPutBack({ changeId: change }, others.names, what)}`, names);
   }
-  const recorded: Recorded = { records, byClaim: recordsByClaim(records), ...others, people };
   // While something else is wrong nobody can answer, whatever the last ones say.
   if (people.differ !== undefined && toMendFirst(recorded).length === 0) report(people.differ.file, people.differ.problem, people.differ.names);
   return recorded;
+}
+
+/** What to do when nobody has a record of the list any more, and who can do it, who are the ones that can answer now. */
+function whenItIsLost(recorded: Recorded): { what: string; names?: readonly string[] } {
+  const leaveIt = 'leave this file as it is';
+  const first = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
+  if (first.length > 0) return { what: `${leaveIt}, and mend first ${first.join(' and ')}: until then nobody can answer nor change the list` };
+  const { list, inSome } = recorded.people;
+  if (list.length === 0) {
+    return { what: `${leaveIt}: starting the list again stores that it is lost. Nobody can answer now, and any of these can start it again with ctxdoc people start:`, names: inSome };
+  }
+  return { what: `${leaveIt}: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Name there too whoever would stay out and has to stay on the list. Only these can answer now, and change the list:`, names: list };
 }
 
 /** What stops every command that stores a name, an owner or an answer: any of these can be what says who is on the list (ADR-0024). */

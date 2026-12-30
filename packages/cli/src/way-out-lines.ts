@@ -10,7 +10,7 @@ type Way<Do extends WayOut['do']> = Extract<WayOut, { do: Do }>;
 
 const heading = 'These files stop every command that stores a name, an owner or an answer. What to do with each one:';
 /** What a person changes for the id of the version that they choose. A shell reads it as a word, and git as no id. */
-const chosen = 'PUT_THE_ID_HERE';
+export const chosen = 'PUT_THE_ID_HERE';
 const again = 'Then run ctxdoc lint again: it can name something that this was hiding.';
 
 /** The folder is the one of the store, as the person sees it from where they are. None when there is nothing to do. */
@@ -177,7 +177,8 @@ function placeOf(file: string, folder: string): { git: string; spec: string; pat
   return { git, spec: `':(literal)${posix.basename(file)}'`, path: quoted(posix.join(folder, file)) };
 }
 
-function gitAt(file: string, folder: string): string | undefined {
+/** Git in the folder of a file of the store, or undefined when a shell could read the name of that folder as something else. */
+export function gitAt(file: string, folder: string): string | undefined {
   const its = posix.join(folder, posix.dirname(file));
   // Between single quotes, a shell can still read a backslash as something else.
   return /[\p{Quotation_Mark}`\\]/u.test(its) || visible(its) !== its ? undefined : `git -C ${quoted(its)}`;
