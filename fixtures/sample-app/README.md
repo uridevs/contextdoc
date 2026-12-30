@@ -2,6 +2,8 @@
 
 A small TypeScript library that places book orders. It is the test bench for ContextDoc: anchoring, `check`, and telling strong tests from weak ones. The [sample store](../sample-store) holds the rules below, tied to their code and, all but one, to their tests.
 
+A change in the code of a rule puts it in doubt in that store. When the rule is still true, a person can [say so](../../README.md#say-that-a-claim-is-still-true) with `reaffirm`, on a copy of the store.
+
 It has no dependencies. Its source is under 250 lines, without tests.
 
 ## Capabilities
