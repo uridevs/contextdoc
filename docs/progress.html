@@ -90,7 +90,7 @@
   "updated": "2026-12-27",
   "en": {
     "tagline": "A tool that keeps a team's knowledge about its product true while agents write most of the code.",
-    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, confirm the ones that are right, let go of the code or the test that a claim should not be tied to, and read them back as documents.",
+    "state": "Under construction. ContextDoc cannot be installed yet, but the first command line runs from a clone: you can describe a capability and its rules, with where each rule comes from, tie each one to the code that fulfils it and to its tests, see which ones have code or tests that changed since or are no longer there, ask which ones depend on a file, confirm the ones that are right, say that one whose code changed is still true, let go of the code or the test that a claim should not be tied to, and read them back as documents.",
     "today": {
       "works": [
         {
@@ -154,7 +154,11 @@
           "try": "node packages/cli/dist/bin.js people --help"
         },
         {
-          "text": "`ctxdoc unlink` lets go of code or a test that a claim should not be tied to, such as the rule of a discount that is also tied to the function that sends an e-mail. It shows what is let go of and what stays, and asks a person in the terminal, whose name in git has to be on that list. A yes is kept with the reason. After it, a change in that code does not put the claim in doubt, unless the claim is still tied to the whole file. A claim left with no code is shown as not tied, unless it says what the capability is for. Letting go clears no doubt: a claim that was in doubt, or that had lost that tie, stays in doubt until somebody reviews it, and the command to review it is not there yet.",
+          "text": "`ctxdoc unlink` lets go of code or a test that a claim should not be tied to, such as the rule of a discount that is also tied to the function that sends an e-mail. It shows what is let go of and what stays, and asks a person in the terminal, whose name in git has to be on that list. A yes is kept with the reason. After it, a change in that code does not put the claim in doubt, unless the claim is still tied to the whole file. A claim left with no code is shown as not tied, unless it says what the capability is for. Letting go clears no doubt: a claim that was in doubt, or that had lost that tie, stays in doubt until a person says with `ctxdoc reaffirm` that it is still true.",
+          "try": "node packages/cli/dist/bin.js unlink --help"
+        },
+        {
+          "text": "`ctxdoc reaffirm` lets a person say that a claim in doubt is still true, with why. It shows the code that was confirmed before, when git has it, and the code of now. A yes confirms the claim as it is now, with the name, the date and the reason. It is refused while some of its code is not there or cannot be read. It records what a person said, and does not prove that the claim is true.",
           "try": "node packages/cli/dist/bin.js unlink --help"
         },
         {
@@ -181,7 +185,7 @@
       "notYet": [
         "`ctxdoc` cannot be installed yet: it runs only from a clone of the repository.",
         "On npm only the name `contextdoc` is reserved, with a version that does nothing.",
-        "`ctxdoc` says which claims are in doubt or not checked, and why, but there is no command yet to reaffirm, correct or retire one."
+        "`ctxdoc` says which claims are in doubt or not checked, and why, and a person can reaffirm one, but there is no command yet to correct or retire it."
       ]
     },
     "explain": {
@@ -408,6 +412,10 @@
           {
             "text": "Let go of code or a test that a claim should not be tied to, and see when a claim has lost a tie",
             "status": "done"
+          },
+          {
+            "text": "Say that a claim in doubt is still true, after seeing its code of before and of now",
+            "status": "done"
           }
         ]
       },
@@ -498,7 +506,7 @@
   },
   "es": {
     "tagline": "Una herramienta que mantiene cierto lo que un equipo sabe de su producto cuando la mayor parte del código la escriben agentes.",
-    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces o que ya no están, preguntar cuáles dependen de un fichero, confirmar las que son correctas, soltar de una afirmación el código o el test al que no debería estar atada y leerlas como documentos.",
+    "state": "En construcción. Todavía no se puede instalar, pero la primera línea de comandos funciona desde un clon: puedes describir una capacidad y sus reglas, con el origen de cada una, atar cada una al código que la cumple y a sus tests, ver cuáles tienen código o tests que han cambiado desde entonces o que ya no están, preguntar cuáles dependen de un fichero, confirmar las que son correctas, decir que una cuyo código ha cambiado sigue siendo cierta, soltar de una afirmación el código o el test al que no debería estar atada y leerlas como documentos.",
     "today": {
       "works": [
         {
@@ -562,7 +570,11 @@
           "try": "node packages/cli/dist/bin.js people --help"
         },
         {
-          "text": "`ctxdoc unlink` suelta una afirmación de un código o de un test al que no debería estar atada, como la regla de un descuento que también está atada a la función que envía un correo. Enseña qué se suelta y qué se queda, y pregunta en la terminal a una persona, cuyo nombre en git tiene que estar en esa lista. El sí se guarda con el motivo. Desde entonces, un cambio en ese código no pone en duda la afirmación, salvo que siga atada al fichero entero. Una afirmación que se queda sin código se muestra sin atar, salvo la que dice para qué sirve la capacidad. Soltar no quita ninguna duda: una afirmación que estaba en duda, o que había perdido esa atadura, sigue en duda hasta que alguien la revise, y el comando para revisarla todavía no existe.",
+          "text": "`ctxdoc unlink` suelta una afirmación de un código o de un test al que no debería estar atada, como la regla de un descuento que también está atada a la función que envía un correo. Enseña qué se suelta y qué se queda, y pregunta en la terminal a una persona, cuyo nombre en git tiene que estar en esa lista. El sí se guarda con el motivo. Desde entonces, un cambio en ese código no pone en duda la afirmación, salvo que siga atada al fichero entero. Una afirmación que se queda sin código se muestra sin atar, salvo la que dice para qué sirve la capacidad. Soltar no quita ninguna duda: una afirmación que estaba en duda, o que había perdido esa atadura, sigue en duda hasta que una persona diga con `ctxdoc reaffirm` que sigue siendo cierta.",
+          "try": "node packages/cli/dist/bin.js unlink --help"
+        },
+        {
+          "text": "Con `ctxdoc reaffirm`, una persona dice que una afirmación en duda sigue siendo cierta, y por qué. Enseña el código que se confirmó antes, cuando git lo tiene, y el de ahora. Un sí confirma la afirmación como está ahora, con el nombre, la fecha y el motivo. Se rechaza mientras parte de su código no está o no se puede leer. Deja escrito lo que dijo una persona, y no demuestra que la afirmación sea cierta.",
           "try": "node packages/cli/dist/bin.js unlink --help"
         },
         {
@@ -589,7 +601,7 @@
       "notYet": [
         "Todavía no se puede instalar `ctxdoc`: solo funciona desde un clon del repositorio.",
         "En npm solo está reservado el nombre `contextdoc`, con una versión que no hace nada.",
-        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, pero todavía no hay un comando para reafirmar, corregir o retirar una."
+        "`ctxdoc` dice qué afirmaciones están en duda o sin comprobar, y por qué, y una persona puede reafirmar una, pero todavía no hay un comando para corregirla o retirarla."
       ]
     },
     "explain": {
@@ -815,6 +827,10 @@
           },
           {
             "text": "Soltar una afirmación de un código o de un test al que no debería estar atada, y ver cuándo ha perdido una atadura",
+            "status": "done"
+          },
+          {
+            "text": "Decir que una afirmación en duda sigue siendo cierta, después de ver su código de antes y el de ahora",
             "status": "done"
           }
         ]
