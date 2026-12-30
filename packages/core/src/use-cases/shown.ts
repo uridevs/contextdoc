@@ -4,7 +4,7 @@ import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import { whatToDoAbout, type CodeToMend } from './reaffirmable.js';
+import { tiesPutBack, whatToDoAbout, withItsTies, type CodeToMend } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -105,7 +105,8 @@ function withoutWhoConfirmed(claim: Claim): Claim {
 export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
   const looked = claims.filter(({ status }) => status !== 'retired');
-  const found = anchoring === undefined ? undefined : await lookAt(looked, anchoring);
+  // Also at the code of the ties that they lack: what to do depends on it.
+  const found = anchoring === undefined ? undefined : await lookAt([...looked, ...looked.map((claim) => tiesPutBack(claim, recorded))], anchoring);
   return claims.map((claim) => shownAs(claim, recorded, found));
 }
 
@@ -120,7 +121,7 @@ type Ties = Pick<Claim, 'anchors' | 'tests'>;
 
 /** What is shown of one claim and how each of its ties is now, by one look at the code. The others are ties that it does not have. */
 export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow; toMend: CodeToMend[] }> {
-  const found = await lookAt([claim, others], anchoring);
+  const found = await lookAt([claim, others, tiesPutBack(claim, recorded)], anchoring);
   const nowOf = (tie: Anchor | TestRef): TieNow => {
     const its = found.get(tie);
     if (its === undefined) throw new Error('a tie was not looked at');
@@ -137,7 +138,7 @@ export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Rec
         return { is: 'cannot-be-read' };
     }
   };
-  return { shown: shownAs(claim, recorded, found), nowOf, toMend: toMendIn(claim, found) };
+  return { shown: shownAs(claim, recorded, found), nowOf, toMend: toMendIn(withItsTies(claim, recorded), found) };
 }
 
 /** The code of a claim that nobody can take as it is now: it is not there, or cannot be read or compared. */
@@ -162,7 +163,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
-  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, found === undefined ? undefined : toMendIn(claim, found)) : undefined;
+  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found)) : undefined;
   return {
     ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,

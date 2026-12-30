@@ -723,3 +723,98 @@ describe('the reason', () => {
     expect(await stored()).toEqual(before);
   });
 });
+
+describe('a tie that the claim lacks', () => {
+  const takeOut = (target: string): Promise<void> => edit(capability, new RegExp(` +- target: ${target.replace(/[.#/]/g, '\\$&')}\n(?: +[a-zA-Z]+: .*\n)+`), '');
+  const changeIn = (file: string): string => /chg-\w{8}/.exec(file)?.[0] ?? '';
+  const inStore = (file: string): string => `changes/${file.split(/[\\/]/).at(-1) ?? ''}`;
+  const putBack = 'What is put back, which the claim is not tied to now:';
+  const orElse = 'If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it with ctxdoc unlink.';
+
+  it('is shown, before and now, said to be put back on the screen and in the last line, and put back by a yes', async () => {
+    await link(price, rounded);
+    await linkTest(cheaper);
+    await confirm();
+    const answer = inStore(await recordOf('confirm'));
+    await takeOut(rounded);
+    await takeOut(cheaper);
+    await edit(capability, /^ +tests:\n/m, '');
+    await edit(shop, 'Math.round', 'Math.floor');
+    const before = await stored();
+
+    const result = await ask();
+    expect(question(result)).toContain(lines(
+      `Code (whole piece, has changed): ${rounded}`,
+      `  The claim is not tied to it: ${answer} has it. A yes puts it back.`,
+      '  Before, as Pedro Example confirmed it on that day:',
+      '     7 | export function rounded(cents: number): number {',
+      '     8 |   return Math.round(cents);',
+      '     9 | }',
+      '  Now:',
+      '     7 | export function rounded(cents: number): number {',
+      '     8 |   return Math.floor(cents);',
+      '     9 | }',
+    ));
+    expect(question(result)).toMatch(new RegExp(`\nTest \\(said to prove: asserts-real, [^)]+\\): ${cheaper}\n {2}The claim is not tied to it: ${answer} has it\\. A yes puts it back\\.\n`));
+    expect(question(result)).toContain(lines(putBack, `  Code (has changed): ${rounded}`));
+    expect(question(result)).toContain(`${cheaper}\n${orElse}\n`);
+    expect(prompt(result)).toContain(', put back 2 ties that the claim does not have');
+    expect(await stored()).toEqual(before);
+
+    await endsWell();
+    expect(await readFile(at(capability), 'utf8')).toMatch(/shop\.ts#price[^]*shop\.ts#rounded[^]*takes 10 % off/);
+    await done(['lint']);
+  });
+
+  it('says who may have let it go when that answer is not there, and stores that it is lost', async () => {
+    await link(price, rounded);
+    await confirm();
+    await unlink(rounded);
+    const file = await recordOf('unlink');
+    await rm(file);
+    const result = await ask();
+    expect(question(result)).toContain(`  Whoever answered in ${changeIn(file)} may have let go of it, and that answer is not there.\n`);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with a text that may not be the one of before and with the code of now, which may have changed in 2 places (none has code of before to look at), put back 1 tie that the claim does not have, and store that 1 of its records is lost? Only y or yes does all of it: `);
+    await endsWell();
+    expect(await readFile(await recordOf('reaffirm'), 'utf8')).toContain(changeIn(file));
+    await done(['lint']);
+  });
+
+  it('says which answer let it go when the claim does not come from it', async () => {
+    await link(price, rounded);
+    await confirm();
+    const side = await readFile(at(capability), 'utf8');
+    await unlink(rounded);
+    const letGoIn = inStore(await recordOf('unlink'));
+    await writeFile(at(capability), side);
+    await takeOut(rounded);
+    expect(question(await ask())).toContain(`  ${letGoIn} let go of it, but the claim as it is does not come from that answer.\n`);
+    await endsWell();
+  });
+
+  it('whose code is not there: what it says to do is done as it is written, and ends with the claim confirmed', async () => {
+    await link(price, rounded);
+    await confirm();
+    await unlink(rounded);
+    await rm(await recordOf('unlink'));
+    await edit(shop, 'function rounded', 'function roundedUp');
+    const refused = await reaffirm();
+    expect(refused).toMatchObject({ code: 2, asked: [] });
+    const command = `ctxdoc unlink ${id} ${rounded} --reason '<why>'`;
+    expect(joined(refused.stderr)).toContain(command);
+    await link(`${shop}#roundedUp`);
+    await unlink(rounded);
+    await endsWell();
+  });
+
+  it('that comes back while it asks: a yes saves nothing', async () => {
+    await link(price, rounded);
+    await confirm();
+    const whole = await readFile(at(capability), 'utf8');
+    await takeOut(rounded);
+    const result = await reaffirm({ answer: async () => { await writeFile(at(capability), whole); return yes; } });
+    expect(result).toMatchObject({ code: 2 });
+    expect(result.stderr.replace(/\s+/g, ' ')).toContain('start again');
+    expect(await recordOf('reaffirm')).toBe('');
+  });
+});

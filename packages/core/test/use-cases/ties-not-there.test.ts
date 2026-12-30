@@ -379,7 +379,7 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
   it('so it cannot be confirmed, and what is let go of it leaves it in doubt', async () => {
     const file = await link([price, notice]);
     await takeOut(notice);
-    await expect(askToConfirm(context, rule)).rejects.toMatchObject({ message: `${rule} is in doubt, so it cannot be confirmed. Nothing was saved`, problems: [`In doubt: it ${isNot(notice, file)}`] });
+    await expect(askToConfirm(context, rule)).rejects.toMatchObject({ message: `${rule} is in doubt, so it cannot be confirmed. Nothing was saved`, problems: [`In doubt: it ${isNot(notice, file)}`, expect.stringContaining('ctxdoc reaffirm') as unknown as string] });
     expect(await askToUnlink(context, asked({ targets: [price] }))).toMatchObject({ status: 'in-doubt', why: [`In doubt: it ${isNot(notice, file)}`], leaves: { inDoubt: true } });
   });
 });

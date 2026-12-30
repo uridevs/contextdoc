@@ -6,9 +6,9 @@ import { asCommand } from '../model/texts.js';
 import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
-import type { ClaimRecords } from './as-recorded.js';
+import { filesOfTie, type ClaimRecords } from './as-recorded.js';
 import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
-import { asReaffirmed, leftOnce, testsOnce, whatComesFirst, whatGoesBack, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
+import { asReaffirmed, leftOnce, testsOnce, tiesLacking, whatComesFirst, whatGoesBack, withItsTies, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, linesOfReasons, linesOfWhy, namesNoTest, orCannotBeRead, shownWithItsTies, type ShownClaim, type ShownStatus } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer } from './two-steps.js';
@@ -36,7 +36,7 @@ export interface ReaffirmQuestion {
   status: ShownStatus;
   /** Each reason of that status, as show gives it. */
   why: readonly string[];
-  /** What a yes leaves it tied to. */
+  /** What a yes leaves it tied to, also what it is not tied to now and is put back. */
   code: readonly CodeToReaffirm[];
   tests: readonly TestToReaffirm[];
   /** What was let go since the last answer that confirms, and is not tied now. */
@@ -63,12 +63,27 @@ export interface CodeToReaffirm extends CodeInQuestion {
   /** Only when it is the same as before and not as its tie has it. A reason of the status says then that it changed. */
   changedSinceTied?: true;
   before: TieBefore;
+  /** Only of one that the claim is not tied to: a yes puts it back. */
+  notInClaim?: NotInClaim;
+}
+
+/** What the records say of a tie that the claim does not have. */
+export interface NotInClaim {
+  /** The ones that have it: several when they do not have it in the same way. */
+  files: readonly string[];
+  /** The last one that let go of it, which does not count: it does not lead to the claim as it is. */
+  letGoIn?: string;
+  /** The answer that is not there and can have let go of it. */
+  mayBeLetGoIn?: string;
+  /** Its answers come one after another in a ring, so nobody knows whether one let go of it. */
+  inRing?: true;
 }
 
 export interface TestToReaffirm extends Omit<TestInQuestion, 'changed'> {
   change: ChangeSince;
   changedSinceTied?: true;
   before: TieBefore;
+  notInClaim?: NotInClaim;
   /** Only of one that a yes does not accept, when check goes on naming it after the yes. */
   staysToReview?: true;
 }
@@ -88,13 +103,13 @@ export function askToReaffirm(context: ConfirmContext, input: ReaffirmInput): Pr
 /** The second step, for a yes: the claim is confirmed with the code of now only if everything is as it was shown. */
 export function reaffirmClaim(context: ConfirmContext, shown: ReaffirmQuestion): Promise<SavedAnswer> {
   const input: ReaffirmInput = { claim: shown.claim.id, reason: shown.reason };
-  return saveAsShown(context.store, shown, () => prepare(context, input), ({ capability, question }) =>
-    saveAnswer(context.store, { capability, before: question.claim, ...asReaffirmed(question, context.ids.next('chg'), timestampOf(context.clock)) }),
+  return saveAsShown(context.store, shown, () => prepare(context, input), ({ capability, question, ties }) =>
+    saveAnswer(context.store, { capability, before: question.claim, ...asReaffirmed(question, ties, context.ids.next('chg'), timestampOf(context.clock)) }),
   );
 }
 
 /** Everything that a question has, or why nobody can answer it. Whoever cannot answer is told only that. */
-async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmInput): Promise<{ capability: Capability; question: ReaffirmQuestion }> {
+async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmInput): Promise<{ capability: Capability; question: ReaffirmQuestion; ties: readonly TestRef[] }> {
   const { store, anchoring } = context;
   assertClaimId(id);
   const inGit = await context.nameInGit();
@@ -107,7 +122,16 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
   if (first !== undefined) throw new CommandError(first.message, first.lines);
   const lost = lostRecordsOf(claim, recorded);
 
-  const before = tiesBefore(claim, recorded);
+  const whole = withItsTies(claim, recorded);
+  const lacking = tiesLacking(claim, recorded);
+  const notInClaim = (target: string, kind: 'anchors' | 'tests'): { notInClaim?: NotInClaim } => {
+    const its = lacking.find((one) => one.target === target && one.kind === kind);
+    if (its === undefined) return {};
+    const { ties, letGoIn, stops } = its;
+    const lost = stops !== undefined && (stops.inRing ? { inRing: true as const } : { mayBeLetGoIn: stops.change });
+    return { notInClaim: { files: filesOfTie(ties), ...(letGoIn !== undefined && { letGoIn }), ...lost } };
+  };
+  const before = tiesBefore(whole, recorded);
   const beforeOf = (tie: Anchor | TestRef): TieBefore => {
     const its = before.find(({ target, kind, isTied }) => isTied && target === tie.target && kind === ('mode' in tie ? 'code' : 'test'));
     if (its === undefined) throw new Error('a tie has nothing of before');
@@ -118,8 +142,8 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
   /** Of a target that is tied more than once, any of its ties. */
   const otherThanTied = (its: { target: string; change: ChangeSince }, ties: readonly (Anchor | TestRef)[]): { changedSinceTied?: true } =>
     its.change === 'same' && ties.some((tie) => tie.target === its.target && nowOf(tie).is === 'changed' && made.has(`${tie.target}\n${tie.fingerprint}`)) ? { changedSinceTied: true } : {};
-  const anchors = leftOnce(claim.anchors, 'code', worthOfCode);
-  const tests = testsOnce(claim);
+  const anchors = leftOnce(whole.anchors, 'code', worthOfCode);
+  const tests = testsOnce(whole);
   const text = textBefore(claim, recorded);
   const [codeNow, testsNow] = [
     await fileByFile(anchors.stay.map((anchor) => ({ target: anchor.target, ask: () => codeToReaffirm(anchoring, anchor, beforeOf(anchor)) }))),
@@ -127,9 +151,9 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
   ];
   const question: ReaffirmQuestion = {
     ...{ capability: capability.id, claim, status: shown.status, why: linesOfReasons(shown) },
-    code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, claim.anchors) })),
+    code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, whole.anchors), ...notInClaim(its.target, 'anchors') })),
     tests: testsNow.map(({ test, its }) => ({
-      ...{ ...its, ...otherThanTied(its, claim.tests ?? []) },
+      ...{ ...its, ...otherThanTied(its, whole.tests ?? []), ...notInClaim(its.target, 'tests') },
       // It keeps the value that it had, so what is wrong with it now still is after a yes.
       ...(its.whyNotAccepted !== undefined && nowOf(test).is !== 'same' && { staysToReview: true as const }),
     })),
@@ -139,7 +163,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     putBack: whatGoesBack(claim, recorded.byClaim.get(id)),
     ...{ lost, reason, name, list: recorded.people.list },
   };
-  return { capability, question };
+  return { capability, question, ties: tests.stay };
 }
 
 /** Each value that some record gave to a tie of the claim, with its target. */

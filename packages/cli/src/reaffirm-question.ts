@@ -9,6 +9,7 @@ import {
   type CodeOfBefore,
   type CodeToReaffirm,
   type LetGoSince,
+  type NotInClaim,
   type Passage,
   type PutBack,
   type ReaffirmQuestion,
@@ -32,6 +33,8 @@ interface Place {
   kind: 'code' | 'test';
   target: string;
   isLetGo: boolean;
+  /** Whether the claim is not tied to it, and a yes puts it back. */
+  isPutBack: boolean;
   /** `again`: it changed and is as before. */
   is: ChangeSince | 'again';
   before: TieBefore;
@@ -62,7 +65,7 @@ function placesOf({ code, tests, letGo }: ReaffirmQuestion, found: FoundBefore):
     // Only the signature of before is known, so of a part that counts more now nobody can say that it is the same.
     const onlySignature = change === 'same' && 'mode' in its && modeOf(before) === 'signature' && its.mode !== 'signature';
     const is = 'changedSinceTied' in its ? ('mode' in its && its.mode !== modeOf(before) ? 'changed' : 'again') : onlySignature ? 'not-known' : change;
-    return { kind, target: before.target, isLetGo, is, before, ...(looked !== undefined && { found: looked }) };
+    return { kind, target: before.target, isLetGo, isPutBack: 'notInClaim' in its, is, before, ...(looked !== undefined && { found: looked }) };
   };
   return [...code.map((its) => placeOf(its, 'code', false)), ...tests.map((its) => placeOf(its, 'test', false)), ...letGo.map((its) => placeOf(its, its.before.kind, true))];
 }
@@ -127,11 +130,13 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
     ...(letGo === 0 ? [] : [`, not counting ${String(letGo)}${change !== '' ? '' : letGo === 1 ? ' place' : ' places'} that ${letGo === 1 ? 'was' : 'were'} let go`]),
   ].join('');
 
+  const back = tied.filter(({ isPutBack }) => isPutBack).length;
   const parts = code.filter((its) => otherMode(its) !== undefined).length;
   const strengths = tests.filter(hasOtherStrength).length;
   return promptOf(
     [
       `Say that ${claim.id} is still true${withThese === '' ? '' : ` ${withThese}`}${others}`,
+      ...(back === 0 ? [] : [`put back ${counted(back, 'tie', 'ties')} that the claim does not have`]),
       ...testsAccepted(tests),
       ...(parts === 0 ? [] : [`compare ${counted(parts, 'piece', 'pieces')} of code in another way than before`]),
       ...(strengths === 0 ? [] : [`keep what ${counted(strengths, 'test is', 'tests are')} said to prove, which is not what it was`]),
@@ -219,6 +224,7 @@ function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestio
   const { line } = printer;
   line(`Code (${modeNames[mode]}, ${inWords[place.is]}): ${target}`);
   if (mode === 'signature') line('  Only the signature counts: a later change in the rest of it will not be noticed.');
+  linesOfNotInClaim(its.notInClaim).forEach(line);
   const goes = twice.find((one) => one.kind === 'code' && one.target === target)?.goes ?? [];
   if (goes.length > 0) line(linesOfTwice(goes.map((tie) => modeNames[(tie as Anchor).mode])));
   linesOfLetGo(before).forEach(line);
@@ -244,6 +250,7 @@ function printTest(its: TestToReaffirm, place: Place, { twice }: ReaffirmQuestio
   line(`Test (${whatItProves(strength)}, ${inWords[place.is]}): ${target}`);
   if (whyNotAccepted !== undefined) line(`  A yes does not accept this test: ${whyNotAccepted}.`);
   if (staysToReview === true) line('  After a yes, check goes on naming it.');
+  linesOfNotInClaim(its.notInClaim).forEach(line);
   const goes = twice.find((one) => one.kind === 'test' && one.target === target)?.goes ?? [];
   if (goes.length > 0) line(linesOfTwice(goes.map((tie) => whatItProves((tie as TestRef).strength))));
   linesOfLetGo(before).forEach(line);
@@ -263,6 +270,17 @@ function printLetGo({ before, now }: LetGoSince, place: Place, printer: Question
   line('  A yes does not tie the claim to it again.');
   if (now.ok) printBeforeAndNow(place, now.passages, printer);
   else printBeforeAndNow(place, undefined, printer, now.reason === 'not-there' || now.reason === 'cannot-be-tied' ? 'Now it is not there.' : `Now it cannot be shown: ${now.problem}`);
+}
+
+function linesOfNotInClaim(notInClaim: NotInClaim | undefined): string[] {
+  if (notInClaim === undefined) return [];
+  const { files, letGoIn, mayBeLetGoIn, inRing } = notInClaim;
+  return [
+    `  The claim is not tied to it: ${files.join(' and ')} ${files.length === 1 ? 'has it' : 'have it, not in the same way'}. A yes puts it back.`,
+    ...(letGoIn === undefined ? [] : [`  ${letGoIn} let go of it, but the claim as it is does not come from that answer.`]),
+    ...(mayBeLetGoIn === undefined ? [] : [`  Whoever answered in ${mayBeLetGoIn} may have let go of it, and that answer is not there.`]),
+    ...(inRing === true ? ['  Its answers come one after another in a ring, so nobody knows whether one let go of it.'] : []),
+  ];
 }
 
 const titleOf = ({ kind, isLetGo }: Place): string => `${kind === 'code' ? 'Code' : 'Test'}${isLetGo ? ' let go' : ''}`;
@@ -388,9 +406,17 @@ function linesOfPlaces(places: readonly Place[]): string[] {
   const [tied, letGo] = [places.filter(({ isLetGo }) => !isLetGo), places.filter(({ isLetGo }) => isLetGo)];
   const told = tied.filter((place) => !isAsItWas(place));
   const each = (its: readonly Place[]): string[] => its.map((place) => `  ${titleOf(place)} (${inWords[place.is]}${hasNoCode(place) ? ', with no code of before' : ''}): ${place.target}`);
+  const back = tied.filter(({ isPutBack }) => isPutBack);
   return [
     ...(tied.length > 0 && told.length === 0 ? ['Nothing that it is tied to has changed.'] : []),
     ...(told.length === 0 ? [] : [told.every(({ is }) => is === 'not-known') ? 'What may have changed:' : 'What changed:', ...each(told)]),
     ...(letGo.length === 0 ? [] : ['What was let go, of which a yes says nothing:', ...each(letGo)]),
+    ...(back.length === 0
+      ? []
+      : [
+          'What is put back, which the claim is not tied to now:',
+          ...back.map((place) => `  ${titleOf(place)} (${inWords[place.is]}): ${place.target}`),
+          'If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it with ctxdoc unlink.',
+        ]),
   ];
 }

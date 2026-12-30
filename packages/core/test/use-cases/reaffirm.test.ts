@@ -213,8 +213,6 @@ async function refused(asking: () => Promise<unknown> = ask, says = 'Nothing was
   return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${problem}`);
-/** What a refusal says after its first line, which is a line for each thing. */
-const linesOfTheRefusal = async (): Promise<string[]> => (await refused()).split('\n').slice(1);
 async function isInDoubt(): Promise<void> {
   expect((await shown()).status).toBe('in-doubt');
 }
@@ -766,8 +764,8 @@ describe('a record that is not there', () => {
       lose(file);
       await isInDoubt();
       if (file === second) {
-        // It was the one that let go of a tie, and nobody can know that now.
-        expect(await refused()).toContain(notice);
+        // It was the one that let go of a tie, and nobody can know that now: a yes would put it back.
+        expect((await ask()).code.at(-1)).toMatchObject({ target: notice, notInClaim: { mayBeLetGoIn: change } });
       } else {
         expect((await ask()).lost).toEqual([{ change, is: 'answer', putBack: 'put it back, for example from git but not over another file' }]);
         const last = await reaffirm();
@@ -1135,99 +1133,103 @@ describe('what is refused, with nothing saved', () => {
     });
   });
 
-  describe('when it lacks a tie, until there is a way to put it back', () => {
-    it('that check names: it says the same', async () => {
+  describe('when it lacks a tie', () => {
+    const unlinkOf = (target: string): string => `ctxdoc unlink ${rule} ${target} --reason '<why>'`;
+    const putBack = async (): Promise<unknown[]> => {
+      const { code: its, tests } = await ask();
+      return [...its, ...tests].flatMap(({ target, notInClaim }) => (notInClaim === undefined ? [] : [{ target, ...notInClaim }]));
+    };
+    const tied = async (): Promise<string[]> => {
+      const { anchors, tests = [] } = await claimNow();
+      return [...anchors, ...tests].map(({ target }) => target).sort();
+    };
+    async function putsBack(...those: readonly string[]): Promise<void> {
+      await reaffirm();
+      await isConfirmedBy(pedro);
+      expect(await tied()).toEqual([...those].sort());
+      expect(await problems()).toEqual([]);
+    }
+
+    it('that check names: the question shows it, with its value of before and how it is now, and a yes puts it back', async () => {
       await link([price]);
       await confirm();
       const file = await link([notice]);
       await takeOut(notice);
-      const [line = ''] = (await shown()).why?.records ?? [];
-      expect(line).toBe(`is not tied to ${notice}, and ${file} has that tie: put it back as it is there, or let it go with ctxdoc unlink`);
-      expect(await refused()).toContain(`it ${line}`);
+      code.set(notice, 'once');
+      expect(await putBack()).toEqual([{ target: notice, files: [file] }]);
+      expect((await ask()).code.map(({ target, change, fingerprint, before }) => [target, change, fingerprint, 'fingerprint' in before.tie && before.tie.fingerprint])).toEqual([
+        [price, 'same', 'v1:sum', 'v1:sum'],
+        [notice, 'changed', 'v1:once', 'v1:twice'],
+      ]);
+      await putsBack(price, notice);
     });
 
-    it.each<[string, () => Promise<unknown>]>([
-      ['unlink', () => letGo({ targets: [notice] })],
-      ['link, and then unlink', async () => { await link([notice]); await letGo({ targets: [notice] }); }],
-    ])('that was made and let go in the side of a join that was left out: it says once what check does, and is over with %s', async (_, wayOut) => {
+    it('several, of code and of tests, each with what it was said to prove', async () => {
+      await link([price, notice, whole]);
+      await linkTest(bulkTest);
+      await linkTest(taxTest, 'runs-only');
+      await confirm();
+      await takeOut(notice);
+      await takeOut(whole);
+      await editClaim((claim) => ({ ...claim, tests: claim.tests?.filter(({ target }) => target !== taxTest) ?? [] }));
+      expect(await putBack()).toEqual([notice, whole, taxTest].map((target) => expect.objectContaining({ target }) as unknown));
+      expect((await ask()).tests.at(-1)).toMatchObject({ target: taxTest, strength: 'runs-only' });
+      await putsBack(price, notice, whole, bulkTest, taxTest);
+      expect((await claimNow()).tests?.at(-1)).toMatchObject({ target: taxTest, strength: 'runs-only' });
+    });
+
+    it('that is all the code it has', async () => {
+      await link([price]);
+      await confirm();
+      await takeOut(price);
+      await putsBack(price);
+    });
+
+    it('that was made and let go in the side of a join that was left out', async () => {
       await link([price, whole]);
       await confirm();
       const [file, other] = await leftOut(async () => [await link([notice]), await letGo({ targets: [notice] })] as const);
       await letGo({ targets: [whole] });
-      expect(await linesOfTheRefusal()).toEqual([
-        `it is not tied to ${notice}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: put it back as it is there, or let it go with ctxdoc unlink`,
-      ]);
-      await wayOut();
-      await reaffirm();
-      await isConfirmedBy(pedro);
+      expect(await putBack()).toEqual([{ target: notice, files: [file], letGoIn: other }]);
+      await putsBack(price, notice);
     });
 
     it('that an unlink saved by half let go and somebody took out by hand', async () => {
       await link([price]);
       await confirm();
       const file = await link([notice]);
-      code.set(notice, 'once');
       const half = await leftOut(() => letGo({ targets: [notice] }));
       await takeOut(notice);
-      code.set(price, 'other');
-      await isInDoubt();
-      expect(await linesOfTheRefusal()).toEqual([expect.stringMatching(new RegExp(`^it is not tied to ${notice}, and ${file} has that tie\\. ${half} let it go, .* ctxdoc unlink`))]);
-      await letGo({ targets: [notice] });
-      await reaffirm();
-      await isConfirmedBy(pedro);
+      expect(await putBack()).toEqual([{ target: notice, files: [file], letGoIn: half }]);
+      await putsBack(price, notice);
     });
 
-    it('that only an answer of the side that was left out has, because the record of its link is not there: check does not name it', async () => {
+    it('that only an answer of the side that was left out has, because the record of its link is not there', async () => {
       await link([price, whole]);
       await confirm();
       const [linked, has, other] = await leftOut(async () => [await link([notice]), await letGo({ targets: [whole] }), await letGo({ targets: [notice] })] as const);
       lose(linked);
       expect(await problems()).toEqual([]);
-      expect(await linesOfTheRefusal()).toEqual([
-        `it is not tied to ${notice}, and ${has} has that tie. ${other} let go of it, but the claim as it is does not come from that answer. Tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`,
-      ]);
-      code.set(notice, 'once');
-      await link([notice]);
-      await letGo({ targets: [notice] });
-      await reaffirm();
-      await isConfirmedBy(pedro);
+      expect(await putBack()).toEqual([{ target: notice, files: [has], letGoIn: other }]);
+      await putsBack(price, notice, whole);
     });
 
-    it('that the last answer, which is not there, can have let go of: it says to put that one back', async () => {
-      await link([price, notice]);
-      await confirm();
-      const last = await letGo({ targets: [notice] });
-      lose(last);
-      const why = await refused();
-      expect(why).toContain(`${notice}, and `);
-      expect(why).toContain(changeOf(last));
-      expect(why).not.toContain('let go of it, but');
-      deleted.clear();
-      await reaffirm();
-      await isConfirmedBy(pedro);
-    });
-
-    it.each<[string, There, () => Promise<unknown>]>([
-      ['changed', 'once', () => Promise.resolve()],
-      ['is somewhere else', notThere, async () => { await link([whole]); await letGo({ targets: [notice] }); }],
-    ])('that an answer that is lost for ever can have let go of, when its code %s: what it says to do works', async (_, found, wayOut) => {
+    it.each<[string, There]>([
+      ['is as it was', 'twice'],
+      ['changed', 'once'],
+    ])('that an answer that is lost for ever can have let go of, when its code %s', async (_, found) => {
       await link([price]);
       await confirm();
       const file = await link([notice]);
-      lose(await letGo({ targets: [notice] }));
+      const lost = await letGo({ targets: [notice] });
+      lose(lost);
       code.set(notice, found);
-      expect(await linesOfTheRefusal()).toEqual([
-        expect.stringContaining(`If that cannot be done, tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`),
-      ]);
-      await refused(() => link([notice]), 'was not linked');
-      const made = await operationIn(file);
-      await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...((made.op === 'link' ? made.anchors : undefined) ?? [])] }));
-      await wayOut();
-      await reaffirm();
-      await isConfirmedBy(pedro);
+      expect(await putBack()).toEqual([{ target: notice, files: [file], mayBeLetGoIn: changeOf(lost) }]);
+      await putsBack(price, notice);
+      expect((await operationIn(`changes/2026-12-26-${(await claimNow()).answeredIn ?? ''}.yaml`))).toMatchObject({ lost: [changeOf(lost)] });
     });
 
-    it('that was let go before an answer that is lost, with one that confirms after it: what it says to do works when its code changed', async () => {
+    it('that was let go before an answer that is lost, with one that confirms after it', async () => {
       await link([price]);
       await confirm();
       const file = await link([notice]);
@@ -1236,18 +1238,40 @@ describe('what is refused, with nothing saved', () => {
       await reaffirm();
       lose(gone);
       code.set(notice, 'once');
-      expect(await linesOfTheRefusal()).toEqual([
-        `it is not tied to ${notice}, and ${file} has that tie. ${letGoIn} let go of it, but the claim as it is does not come from that answer. Tie the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`,
-      ]);
-      await refused(() => link([notice]), 'was not linked');
-      const made = await operationIn(file);
-      await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...((made.op === 'link' ? made.anchors : undefined) ?? [])] }));
-      await letGo({ targets: [notice] });
-      await reaffirm();
-      await isConfirmedBy(pedro);
+      expect(await putBack()).toEqual([expect.objectContaining({ target: notice, files: [file], letGoIn })]);
+      await putsBack(price, notice);
     });
 
-    it('of a test too, and when its answers come in a ring', async () => {
+    type Lacks = [string, () => Promise<unknown>];
+    it.each<Lacks>([
+      ['that check names', async () => { await link([notice]); await takeOut(notice); }],
+      ['that an answer that is lost for ever can have let go of', async () => { await link([notice]); lose(await letGo({ targets: [notice] })); }],
+    ])('%s, with code that is not there: it says to tie it to where it is now and to let go of where it was, and both work', async (_, lacks) => {
+      await link([price]);
+      await confirm();
+      await lacks();
+      code.set(notice, notThere);
+      const why = await refused();
+      expect(why).toContain(`${notice}: the code is no longer there`);
+      expect(why).toContain(`with ctxdoc link ${rule} and that code, and then let go of where it was: ${unlinkOf(notice)}`);
+      expect((await shown()).why?.whatToDo).toContain(unlinkOf(notice));
+      await link([whole]);
+      await letGo({ targets: [notice] });
+      await putsBack(price, whole);
+    });
+
+    it('that an answer that is lost can have let go of, with code that cannot be read', async () => {
+      await link([price]);
+      await confirm();
+      await link([notice]);
+      lose(await letGo({ targets: [notice] }));
+      code.set(notice, unreadable);
+      expect(await refused()).toContain(`let go of it: ${unlinkOf(notice)}`);
+      await letGo({ targets: [notice] });
+      await putsBack(price);
+    });
+
+    it('of a test too, when its answers come in a ring', async () => {
       await link([price, notice]);
       await linkTest(bulkTest);
       const file = await letGo({ targets: [notice] });
@@ -1258,15 +1282,47 @@ describe('what is refused, with nothing saved', () => {
         return its;
       }) }));
       await editClaim((claim) => { const its = { ...claim }; delete its.tests; return its; });
-      expect(await refused()).toMatch(new RegExp(`${bulkTest}, and .*in a ring`));
+      expect(await putBack()).toEqual(expect.arrayContaining([expect.objectContaining({ target: bulkTest, inRing: true })]));
+      await reaffirm();
+      expect(await tied()).toContain(bulkTest);
+      expect((await shown()).status).toBe('confirmed');
     });
 
-    it('and not when it was let go on the way back from its last answer', async () => {
+    it('with records that have it in two ways: the one that covers more code and, of a test, the one that proves less', async () => {
+      await link([price]);
+      await confirm();
+      const [linked, proves] = await leftOut(async () => [await link([notice], { signature: true }), await linkTest(bulkTest)] as const);
+      // Another branch made them in the other way, and did not have those records.
+      lose(linked, proves);
+      const [other, less] = [await link([notice]), await linkTest(bulkTest, 'runs-only')];
+      deleted.clear();
+      await takeOut(notice);
+      await editClaim((claim) => { const its = { ...claim }; delete its.tests; return its; });
+      const { code: its, tests } = await ask();
+      expect([its.at(-1)?.mode, [...(its.at(-1)?.notInClaim?.files ?? [])].sort()]).toEqual(['body', [linked, other].sort()]);
+      expect([tests[0]?.strength, [...(tests[0]?.notInClaim?.files ?? [])].sort()]).toEqual(['runs-only', [proves, less].sort()]);
+      await putsBack(price, notice, bulkTest);
+    });
+
+    it('and not one that was let go on the way back from its last answer', async () => {
       await link([price, notice]);
       await letGo({ targets: [notice] });
       await confirm();
-      await reaffirm();
-      await isConfirmedBy(pedro);
+      expect(await putBack()).toEqual([]);
+      await putsBack(price);
+    });
+
+    it.each<Lacks>([
+      ['the tie comes back', () => editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, { target: notice, mode: 'body', fingerprint: 'v1:twice' }] }))],
+      ['another one is taken out', () => takeOut(price)],
+      ['the code of the one that is put back changes', () => Promise.resolve(code.set(notice, 'once'))],
+    ])('saves nothing when, while it asks, %s', async (_, meanwhile) => {
+      await link([price, notice]);
+      await confirm();
+      await takeOut(notice);
+      const question = await ask();
+      await meanwhile();
+      expect(await refused(() => reaffirmClaim(context, question))).toContain('start again');
     });
   });
 });
@@ -1335,7 +1391,7 @@ describe('what to do about a claim in doubt', () => {
     );
   });
 
-  it('does not send to check when check gives no "What to do"', async () => {
+  it('is to reaffirm it when it lacks a tie, also with no answer that the claim names', async () => {
     await link([price, notice]);
     await confirm();
     code.set(price, 'other');
@@ -1345,7 +1401,7 @@ describe('what to do about a claim in doubt', () => {
       delete rest.answeredIn;
       return rest;
     });
-    expect(await whatToDo()).toBeUndefined();
+    expect(await whatToDo()).toMatch(saysReaffirm());
     expect(linesOfWhy(await shown()).join()).not.toContain('check says how');
   });
 
@@ -1362,18 +1418,6 @@ describe('what to do about a claim in doubt', () => {
     expect(leaves.inDoubt).toBe(true);
     expect(leaves.whatToDo).toBeDefined();
     expect(leaves.whatToDo).toBe(await whatToDo());
-  });
-
-  it('says one time what to do with several ties that nobody knows whether it lost', async () => {
-    const other = 'src/other.ts#send';
-    code.set(other, '1');
-    await link([price, whole]);
-    await confirm();
-    const [linked, has, gone] = await leftOut(async () => [await link([notice, other]), await letGo({ targets: [whole] }), await letGo({ targets: [notice, other] })] as const);
-    lose(linked);
-    const facts = [notice, other].map((target) => `it is not tied to ${target}, and ${has} has that tie. ${gone} let go of it, but the claim as it is does not come from that answer`);
-    const todo = 'Tie the claim to each of them again with ctxdoc link or, when link refuses one, put that tie back in the claim as it is there. If one has to go, let go of it then with ctxdoc unlink';
-    expect(await linesOfTheRefusal()).toEqual([...facts, todo]);
   });
 
   it('puts after -- a target that starts with a hyphen, so that the command can be copied', async () => {
@@ -1420,13 +1464,13 @@ describe('what to do about a claim in doubt', () => {
     expect(its).not.toContain('ctxdoc reaffirm');
   });
 
-  it('is what its reasons say when they already do, and for one that is proposed', async () => {
+  it('is to reaffirm it when it lacks a tie that check names, and nothing for one that is proposed', async () => {
     await link([price]);
     await confirm();
     await link([notice]);
     await takeOut(notice);
     expect((await shown()).why?.records.join()).toContain('ctxdoc unlink');
-    expect(await whatToDo()).toBeUndefined();
+    expect(await whatToDo()).toMatch(saysReaffirm());
     await editClaim((claim) => ({ ...claim, status: 'proposed' }));
     expect((await shown()).status).toBe('in-doubt');
     expect(await whatToDo()).toBeUndefined();

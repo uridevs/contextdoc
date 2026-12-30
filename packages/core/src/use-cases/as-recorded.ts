@@ -129,12 +129,14 @@ export interface TieNotThere {
   kind: KindOfTie;
   /** The record that has it: the first answer back from the last one that does or, when none does, the last of link. */
   file: string;
-  /** Which one that is. 'untold' is any of them, for a tie that tiesNotTold gives. */
+  /** Which one that is. 'untold' is any of them, for a tie that tiesNotTold or tiesNotKnown gives. */
   in: 'last-answer' | 'answer' | 'link' | 'untold';
   /** As it can be put back: as that answer has it or, when none does, as any record of link. The one of `file` is the first. */
   ties: readonly { file: string; tie: Anchor | TestRef }[];
   /** The last record that let go of it and is not on the way back from the last answer, so it does not count. */
   letGoIn?: string;
+  /** Where the way back from its last answer stops before one that confirms: what was answered there can have let go of it. */
+  stops?: Pick<NonNullable<AnswersBack['stops']>, 'change' | 'inRing'>;
 }
 
 /**
@@ -167,39 +169,30 @@ export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyR
   });
 }
 
-/** A tie that a record of a claim has and the claim does not, when nobody can tell whether somebody let go of it. */
-export interface TieNotKnown {
-  target: string;
-  /** The record that has it. */
-  file: string;
-  /** The answer that let go of it and does not lead to the claim as it is: it was left out in a conflict, or saved by half. */
-  letGoIn?: string;
-  /** Where the way back from its last answer stops before one that confirms: what was answered there can have let go of it. */
-  stops?: Pick<NonNullable<AnswersBack['stops']>, 'change' | 'inRing'>;
-}
-
 /**
- * The ties of that kind, which tiesNotThere does not give and check does not name. What an answer on the way back says of a tie
- * is known and, when all of those are there, tiesNotThere gives each one that a record of link has.
+ * The ties that a record of a claim has, the claim does not, and tiesNotThere does not give, so check does not name them: nobody
+ * can tell whether somebody let go of them. What an answer on the way back says of a tie is known and, when all of those are
+ * there, tiesNotThere gives each one that a record of link has.
  */
-export function tiesNotKnown(claim: Claim, its: ClaimRecords | undefined): TieNotKnown[] {
+export function tiesNotKnown(claim: Claim, its: ClaimRecords | undefined): TieNotThere[] {
   if (its === undefined) return [];
   const { answers, isWhole } = everyAnswerBack(claim, its);
   const { confirmed, stops } = answersBack(claim, its);
   const others = tiesBesidesAnswers(its);
   const stopsAt = answers.length === 0 && claim.answeredIn !== undefined ? { change: claim.answeredIn, inRing: false } : stops;
   const those = [...its.answers.map(({ file, answer: { anchors, tests = [] } }) => ({ file, anchors, tests })), ...others];
-  return (['anchors', 'tests'] as const).flatMap((kind) => {
-    const recorded = new Map(those.flatMap((one) => one[kind].map(({ target }) => [target, one.file])));
-    return [...recorded].flatMap(([target, file]): TieNotKnown[] => {
+  return (['anchors', 'tests'] as const).flatMap((kind) =>
+    [...new Set(those.flatMap((one) => one[kind].map(({ target }) => target)))].flatMap((target): TieNotThere[] => {
       if (isTo(target, claim[kind]) || lastSaid(target, kind, answers) !== undefined) return [];
       if (isWhole && others.some((one) => isTo(target, one[kind]))) return [];
       const letGo = its.answers.filter(({ answer }) => letsGoOf(target, kind, answer)).at(-1);
       const lost = confirmed ? undefined : stopsAt;
-      if (letGo === undefined && lost === undefined) return [];
-      return [{ target, file, ...(letGo !== undefined && { letGoIn: letGo.file }), ...(lost !== undefined && { stops: { change: lost.change, inRing: lost.inRing } }) }];
-    });
-  });
+      const ties = tiesTo(target, kind, those);
+      const [last] = ties;
+      if (last === undefined || (letGo === undefined && lost === undefined)) return [];
+      return [{ target, kind, file: last.file, in: 'untold', ties, ...(letGo !== undefined && { letGoIn: letGo.file }), ...(lost !== undefined && { stops: { change: lost.change, inRing: lost.inRing } }) }];
+    }),
+  );
 }
 
 /**

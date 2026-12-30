@@ -1,7 +1,7 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
 import { asCommand, visible } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, whyNotTiedToAll, type ClaimRecords, type TieNotKnown } from './as-recorded.js';
+import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, type ClaimRecords, type TieNotThere } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -49,14 +49,40 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   if (recorded.people.list.length === 0) return `somebody has to be able to answer first. ${whereToSeeWhoAnswers(recorded.people)}`;
   const first = whatComesFirst(claim, recorded, toMend ?? []);
   if (first !== undefined) return first.whatToDo;
-  if (toMend === undefined && claim.anchors.length > 0) return 'its code was not looked at. In the git repository of that code, ctxdoc check says what to do';
+  if (toMend === undefined && withItsTies(claim, recorded).anchors.length > 0) return 'its code was not looked at. In the git repository of that code, ctxdoc check says what to do';
   const isLost = lostRecordsOf(claim, recorded).length > 0 ? 'what is missing cannot be put back and ' : '';
   return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
 }
 
 /** What comes before a reaffirm of a claim that is confirmed or in doubt, or undefined when it can be done. Who asks is not looked at. */
 export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[]): ComesFirst | undefined {
-  return codeFirst(claim, toMend) ?? tiesFirst(claim, recorded) ?? codeOfNoneFirst(claim, recorded) ?? recordsFirst(claim, recorded);
+  const whole = withItsTies(claim, recorded);
+  return codeFirst(claim, toMend) ?? codeOfNoneFirst(claim, whole, recorded) ?? recordsFirst(claim, whole, recorded);
+}
+
+/**
+ * The ties that the records of a claim have and it does not, which a yes to reaffirm puts back and unlink lets go of: those that
+ * check names, and those that nobody can tell whether somebody let go of.
+ */
+export function tiesLacking(claim: Claim, recorded: Recorded): TieNotThere[] {
+  return [...tiesNotThereOf(claim, recorded), ...tiesNotKnown(claim, recorded.byClaim.get(claim.id))];
+}
+
+/** Of each of those, the tie that goes back: of several ways in which the records have it, as of a tie that is there twice. */
+export function tiesPutBack(claim: Claim, recorded: Recorded): { anchors: Anchor[]; tests: TestRef[] } {
+  const lacking = tiesLacking(claim, recorded);
+  const each = <T extends Anchor | TestRef>(kind: TieNotThere['kind'], once: (ties: T[]) => readonly T[]): T[] =>
+    lacking.flatMap((one) => (one.kind === kind ? once(one.ties.map(({ tie }) => tie as T)) : []));
+  return {
+    anchors: each<Anchor>('anchors', (ties) => leftOnce(ties, 'code', worthOfCode).stay),
+    tests: each<TestRef>('tests', (tests) => testsOnce({ tests }).stay),
+  };
+}
+
+/** The claim with those ties, after its own: what it is tied to once they are put back. */
+export function withItsTies(claim: Claim, recorded: Recorded): Claim {
+  const { anchors, tests } = tiesPutBack(claim, recorded);
+  return { ...claim, anchors: [...claim.anchors, ...anchors], ...(tests.length > 0 && { tests: [...(claim.tests ?? []), ...tests] }) };
 }
 
 const why = "--reason '<why>'";
@@ -96,46 +122,9 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[]): ComesFirst | u
   };
 }
 
-/** A yes would leave the claim without a tie that it has to have, or that nobody knows whether it has to. */
-function tiesFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined {
-  const its = recorded.byClaim.get(claim.id);
-  const named = whyNotTiedToAll(claim, its, tiesNotThereOf(claim, recorded)).map((reason) => `it ${reason}`);
-  const notKnown = whyNotKnown(tiesNotKnown(claim, its));
-  if (named.length + notKnown.length === 0) return undefined;
-  return {
-    message: `${claim.id} cannot be reaffirmed while it lacks something that it was tied to. Nothing was saved`,
-    lines: [...named, ...notKnown],
-    // Of the others no reason of its doubt says anything.
-    ...(notKnown.length > 0 && { whatToDo: notKnown.join('. ') }),
-  };
-}
-
-/** What is known of each of those ties and, one time, what to do. All in one line when there is only one. */
-function whyNotKnown(ties: readonly TieNotKnown[]): string[] {
-  if (ties.length === 0) return [];
-  const facts = ties.map(({ target, file, letGoIn }) =>
-    [`it is not tied to ${target}, and ${file} has that tie`, ...(letGoIn === undefined ? [] : [`${letGoIn} let go of it, but the claim as it is does not come from that answer`])].join('. '),
-  );
-  const isMissing = [
-    ...new Set(
-      ties.flatMap(({ stops }) => {
-        if (stops === undefined) return [];
-        return stops.inRing
-          ? ['Its answers come one after another in a ring, so nobody knows if one let go of it: put their records back from git as they were']
-          : [`Whoever answered in ${stops.change} may have let go of it, and the claim has no such answer among its records: put that record back, for example from git`];
-      }),
-    ),
-  ];
-  const [them, one] = ties.length === 1 ? ['it', 'it'] : ['each of them', 'one'];
-  // While any answer on the way back is not there, also one behind the one that confirmed it, link takes only a value that a record has.
-  const todo = `${isMissing.length > 0 ? 'If that cannot be done, tie' : 'Tie'} the claim to ${them} again with ctxdoc link or, when link refuses ${one}, put that tie back in the claim as it is there. If ${one} has to go, let go of it then with ctxdoc unlink`;
-  const all = [...facts, ...isMissing, todo];
-  return ties.length === 1 ? [all.join('. ')] : all;
-}
-
 /** A claim that nobody can compare with any code is good only if it was so when it was last answered (ADR-0025). */
-function codeOfNoneFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined {
-  const { id, answeredIn, status, anchors } = claim;
+function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded): ComesFirst | undefined {
+  const { id, answeredIn, status } = claim;
   const its = recorded.byClaim.get(id);
   const isInDoubt = status === 'in-doubt' || whyNotWhatIsRecorded(claim, recorded).length > 0;
   if (anchors.length > 0 || !isInDoubt) return undefined;
@@ -158,8 +147,9 @@ function codeOfNoneFirst(claim: Claim, recorded: Recorded): ComesFirst | undefin
 }
 
 /** Whether a yes would leave the claim as its records say, with its own among them. If not, it would be in doubt again, or check would still name it. */
-function recordsFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined {
-  const { id, tests = [], provenance: { recordedAt } } = claim;
+function recordsFirst(claim: Claim, whole: Claim, recorded: Recorded): ComesFirst | undefined {
+  const { id, provenance: { recordedAt } } = claim;
+  const { tests = [] } = whole;
   const putBack = whatGoesBack(claim, recorded.byClaim.get(id));
   const kind = putBack.flatMap((one) => (one.field === 'kind' ? [one.before] : []))[0] ?? claim.kind;
   if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
@@ -168,9 +158,10 @@ function recordsFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined 
     return { message: `${id} cannot be reaffirmed: its kind goes back to ${kind}, and only a rule or an edge case has tests. Nothing was saved`, lines: [...its, step], whatToDo: step };
   }
   // The values of now do not count here: the claim and its record would have the same ones.
-  const code = leftOnce(claim.anchors, 'code', worthOfCode).stay;
+  const code = leftOnce(whole.anchors, 'code', worthOfCode).stay;
   const [name = ''] = recorded.people.list;
-  const after = asReaffirmed({ capability: '', claim, code, tests: testsOnce(claim).stay, putBack, lost: lostRecordsOf(claim, recorded), reason: '', name }, idOfNone, recordedAt);
+  const kept = testsOnce(whole).stay;
+  const after = asReaffirmed({ capability: '', claim, code, tests: kept, putBack, lost: lostRecordsOf(claim, recorded), reason: '', name }, kept, idOfNone, recordedAt);
   const then = recordedWith(recorded, after);
   const left = [...whyNotWhatIsRecorded(after.claim, then), ...whatIsMissingOf(after.claim, then)];
   if (left.length === 0) return undefined;
@@ -208,7 +199,7 @@ export function leftOnce<T extends Anchor | TestRef>(ties: readonly T[], kind: T
 }
 
 /** Of a test, the one that proves least. One that says nothing of it counts as that one. */
-export function testsOnce({ tests = [] }: Claim): ReturnType<typeof leftOnce<TestRef>> {
+export function testsOnce({ tests = [] }: Pick<Claim, 'tests'>): ReturnType<typeof leftOnce<TestRef>> {
   return leftOnce(tests, 'test', ({ strength }) => (strength === undefined ? 1 : -testStrengths.indexOf(strength)));
 }
 
@@ -243,16 +234,15 @@ export interface TakenByAYes {
   name: string;
 }
 
-/** The claim as a yes to that question leaves it, and what its record says. */
-export function asReaffirmed(question: TakenByAYes, change: string, recordedAt: string): AnswerGiven & { claim: Claim } {
+/** The claim as a yes to that question leaves it, and what its record says. `ties`: the tests as the claim and, of those that are put back, its records have them. */
+export function asReaffirmed(question: TakenByAYes, ties: readonly TestRef[], change: string, recordedAt: string): AnswerGiven & { claim: Claim } {
   const { capability, claim: before, code, tests: asked, putBack, lost, reason, name } = question;
   const { id, answeredIn, text } = before;
   const back = Object.fromEntries(putBack.map((one) => [one.field, one.before])) as Partial<NeverChanged>;
   const { kind = before.kind, audience = before.audience, alternatives = before.alternatives ?? [], sources = before.sources, ...provenance } = back;
   const anchors = code.map(({ target, mode, fingerprint }): Anchor => ({ target, mode, fingerprint }));
-  const stored = testsOnce(before).stay;
   const tests = asked.map(({ target, fingerprint, whyNotAccepted }): TestRef => {
-    const its = { ...stored.find((test) => test.target === target), target, fingerprint };
+    const its = { ...ties.find((test) => test.target === target), target, fingerprint };
     delete its.acceptedIn;
     return whyNotAccepted === undefined ? { ...its, acceptedIn: change } : its;
   });

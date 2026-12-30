@@ -6,8 +6,8 @@ import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { filesOfTie, type KindOfTie, type TieNotThere } from './as-recorded.js';
 import { assertClaimId, findClaim } from './link.js';
-import { readWithRecords, tiesNotThereOf, type Recorded } from './lint.js';
-import { idOfNoneBefore, recordedWith, whatToDoAbout, type CodeToMend } from './reaffirmable.js';
+import { readWithRecords, type Recorded } from './lint.js';
+import { idOfNoneBefore, recordedWith, tiesLacking, whatToDoAbout, type CodeToMend } from './reaffirmable.js';
 import { saveAnswer, type AnswerGiven, type SavedAnswer } from './save-answer.js';
 import { linesOfReasons, shownWithItsTies, type ShownStatus, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -126,7 +126,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   if (claim.status === 'retired') throw new CommandError(`${id} is retired, so nothing that it is tied to counts any more. Nothing was saved`);
-  const lacks = tiesNotThereOf(claim, recorded);
+  const lacks = tiesLacking(claim, recorded);
   assertCanLetGo(capability, claim, lacks, { targets, tests: testTargets, reason });
 
   // The one that is let go of is the one of the file that is named.
