@@ -1919,6 +1919,20 @@ describe('link, once an answer says that a record is lost', () => {
     await reaffirm();
     expect(await problems()).toEqual([]);
   }
+  it('does not take for lost a record that is there, whatever an answer says of it', async () => {
+    await link([price]);
+    const confirmed = await confirm();
+    await reaffirm();
+    lose(confirmed);
+    await reaffirm();
+    // It is back, and it is no longer an answer about this claim: the way back still stops at it.
+    deleted.clear();
+    await editRecord(confirmed, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'confirm' ? { ...one, claim: 'clm-0000000z' } : one)) }));
+    await link([notice]);
+    await takeOut(notice);
+    expect(await named(notice)).toBe(false);
+  });
+
   /** Each step that the refusal of link names, in its order. */
   async function follow(tie: 'code' | 'test', again: () => Promise<string>): Promise<void> {
     const target = tie === 'code' ? notice : bulkTest;
