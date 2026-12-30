@@ -89,8 +89,8 @@ function keysOfNotThere(capabilities: readonly Pick<Capability, 'claims'>[], rec
 }
 
 /** The ties that a claim has to have and does not, as far as these readings can tell. */
-export function tiesNotThereOf(claim: Claim, { byClaim, notRead, notThereBefore }: Recorded): TieNotThere[] {
-  return tiesNotThere(claim, byClaim.get(claim.id), notRead.length === 0).filter(({ target }) => notThereBefore?.has(keyOfTie(claim.id, target)) !== false);
+export function tiesNotThereOf(claim: Claim, { byClaim, changeFiles, notRead, notThereBefore }: Recorded): TieNotThere[] {
+  return tiesNotThere(claim, byClaim.get(claim.id), changeFiles, notRead.length === 0).filter(({ target }) => notThereBefore?.has(keyOfTie(claim.id, target)) !== false);
 }
 
 /** How a claim that is in several capabilities has to be left. The record that brought it has no doubt. */

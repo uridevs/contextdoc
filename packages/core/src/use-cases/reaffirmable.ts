@@ -65,7 +65,12 @@ export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonl
  * check names, and those that nobody can tell whether somebody let go of.
  */
 export function tiesLacking(claim: Claim, recorded: Recorded): TieNotThere[] {
-  return [...tiesNotThereOf(claim, recorded), ...tiesNotKnown(claim, recorded.byClaim.get(claim.id))];
+  return joined(tiesNotThereOf(claim, recorded), tiesNotKnown(claim, recorded.byClaim.get(claim.id)));
+}
+
+/** Those, and of the others the ones that are not among them. */
+export function joined(those: readonly TieNotThere[], others: readonly TieNotThere[]): TieNotThere[] {
+  return [...those, ...others.filter((one) => !those.some(({ target, kind }) => target === one.target && kind === one.kind))];
 }
 
 /** Of each of those, the tie that goes back: of several ways in which the records have it, as of a tie that is there twice. */
@@ -86,13 +91,13 @@ export function withItsTies(claim: Claim, recorded: Recorded): Claim {
 }
 
 const why = "--reason '<why>'";
-const reaffirmIt = (id: string): string => asCommand(`ctxdoc reaffirm ${id} ${why}`);
+export const reaffirmIt = (id: string): string => asCommand(`ctxdoc reaffirm ${id} ${why}`);
 
 /**
  * The command that lets go of those, to be copied. Between single quotes a shell reads nothing but a single quote, so what cannot
  * be seen is all that is left for the person to write. A target that starts with a hyphen would be read as an option, so it goes after --.
  */
-function unlinkIt(id: string, { code = [], tests = [] }: { code?: readonly string[]; tests?: readonly string[] }): string {
+export function unlinkIt(id: string, { code = [], tests = [] }: { code?: readonly string[]; tests?: readonly string[] }): string {
   const quoted = (its: string): string => `'${its.replaceAll("'", String.raw`'\''`)}'`;
   const named = (target: string, inWords: string): string => {
     if (visible(target) !== target) return quoted(inWords);

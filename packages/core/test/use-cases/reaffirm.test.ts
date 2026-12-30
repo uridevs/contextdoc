@@ -23,7 +23,6 @@ import {
   serializeDocument,
   showCapability,
   unlinkClaim,
-  type Anchor,
   type Anchoring,
   type ChangeRecord,
   type Claim,
@@ -1089,33 +1088,34 @@ describe('what is refused, with nothing saved', () => {
       expect(await refused()).toMatch(/nobody knows what it left.*\nput the claim back from git as it was, or .*ctxdoc link/);
     });
 
-    // Each one gives the tie to notice as a record has it, and no refusal of reaffirm names that tie.
-    it.each<[string, string, () => Promise<Anchor[] | undefined>]>([
-      ['one behind its last answer is lost', `tie it first to its code, with ctxdoc link ${rule} and that code`, async () => {
-        await confirm();
-        const gone = await reaffirm();
-        await reaffirm();
-        await link([price]);
-        code.set(price, 'other');
-        await letGo({ targets: [price] });
-        const made = await operationIn(await leftOut(() => link([notice])));
-        lose(gone);
-        return made.op === 'link' ? made.anchors : undefined;
-      }],
-      ['its last answer is lost, with the records of its links', `or tie the claim to its code with ctxdoc link ${rule} and that code`, async () => {
-        await confirm();
-        const linked = [await link([notice]), await link([price])];
-        code.set(price, 'other');
-        const letGoIn = await operationIn(await letGo({ targets: [notice, price] }));
-        linked.push(await link([whole]), await letGo({ targets: [whole] }));
-        lose(...linked);
-        return letGoIn.op === 'unlink' ? letGoIn.from.anchors?.filter(({ target }) => target === notice) : undefined;
-      }],
-    ])('says what to do when link refuses its code, which changed, because %s: it works', async (_, says, prepare) => {
-      const ties = (await prepare()) ?? [];
+    it('shows the tie that only a link has, when one behind its last answer is lost: a yes puts it back', async () => {
+      await confirm();
+      const gone = await reaffirm();
+      await reaffirm();
+      await link([price]);
+      code.set(price, 'other');
+      await letGo({ targets: [price] });
+      await leftOut(() => link([notice]));
+      lose(gone);
+      code.set(notice, 'once');
+      expect(await refused(() => link([notice]), 'was not linked')).toMatch(/changes\/\S+ has that tie of the claim/);
+      expect((await ask()).code.map(({ target, notInClaim }) => [target, notInClaim !== undefined])).toEqual([[notice, true]]);
+      await reaffirm();
+      await isConfirmedBy(pedro);
+    });
+
+    // It gives the tie to notice as a record has it, and no refusal of reaffirm names that tie.
+    it('says what to do when link refuses its code, which changed, because its last answer is lost, with the records of its links: it works', async () => {
+      await confirm();
+      const linked = [await link([notice]), await link([price])];
+      code.set(price, 'other');
+      const letGoIn = await operationIn(await letGo({ targets: [notice, price] }));
+      linked.push(await link([whole]), await letGo({ targets: [whole] }));
+      lose(...linked);
+      const ties = (letGoIn.op === 'unlink' ? letGoIn.from.anchors?.filter(({ target }) => target === notice) : undefined) ?? [];
       expect(ties).toHaveLength(1);
       code.set(notice, 'once');
-      expect(await refused()).toContain(`${says} or, when link refuses it and names the record that has that tie, put it back in the claim as it is there`);
+      expect(await refused()).toContain(`or tie the claim to its code with ctxdoc link ${rule} and that code or, when link refuses it and names the record that has that tie, put it back in the claim as it is there`);
       expect(await refused(() => link([notice]), 'was not linked')).toMatch(/changes\/\S+ has that tie of the claim/);
       await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, ...ties] }));
       await reaffirm();
@@ -1781,7 +1781,7 @@ describe('what unlink, link and check say after a reaffirm', () => {
   });
 
   describe('link, while the record of a reaffirm is not there', () => {
-    const untold = (file: string): string => `${notice}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change`;
+    const untold = (file: string): string => `${notice}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change, or let go of it: ctxdoc unlink ${rule} ${notice} --reason '<why>', then run this link again, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ctxdoc reaffirm ${rule} --reason '<why>'`;
 
     it.each([['the last answer', 'has its last answer in'], ['one before it', 'has an answer in']])('takes no new value of what it can have had, when it is %s', async (which, how) => {
       await link([price, whole]);
@@ -1903,71 +1903,133 @@ describe('records that are lost, in confirm', () => {
 });
 
 describe('link, once an answer says that a record is lost', () => {
-  /** Confirmed and good, with a tie that an answer behind the last confirm let go. */
-  async function letGoBehind(tie: 'code' | 'test' = 'code'): Promise<{ gone: string; again: () => Promise<string> }> {
-    await link([price]);
-    if (tie === 'code') await link([notice]);
-    else await linkTest(bulkTest);
-    const gone = await letGo(tie === 'code' ? { targets: [notice] } : { tests: [bulkTest] });
-    await confirm();
-    code.set(tie === 'code' ? notice : bulkTest, 'once');
-    return { gone, again: () => (tie === 'code' ? link([notice]) : linkTest(bulkTest)) };
-  }
-  const relinked = async (again: () => Promise<string>): Promise<void> => {
-    await again();
+  const unlinkOf = (target: string): string => `ctxdoc unlink ${rule} ${target} --reason '<why>'`;
+  const reaffirmOf = `ctxdoc reaffirm ${rule} --reason '<why>'`;
+  const named = async (target: string): Promise<boolean> => (await problems()).some((one) => one.includes(`is not tied to ${target}`));
+  const targets = async (): Promise<string[]> => {
     const { anchors, tests = [] } = await claimNow();
-    expect([...anchors, ...tests].map(({ target }) => target)).toHaveLength(2);
+    return [...anchors, ...tests].map(({ target }) => target).sort();
   };
-
-  it.each(['code', 'test'] as const)('ties its %s again, with the value of now: before that answer it is refused', async (tie) => {
-    const { gone, again } = await letGoBehind(tie);
-    lose(gone);
-    expect(await refused(again, 'was not linked')).toContain('nobody can tell whether it was let go');
-    const answered = await reaffirm();
-    expect(await operationIn(answered)).toMatchObject({ lost: [changeOf(gone)] });
-    expect(await problems()).toEqual([]);
-    await relinked(again);
-    expect(await problems()).toEqual([]);
-  });
-
-  it('also when the same loss is stored twice, with several records lost, and when they come back', async () => {
-    const { gone, again } = await letGoBehind();
-    lose(added, gone);
+  /** Confirmed and reaffirmed, and the record of the confirm is lost, which a second reaffirm stores. */
+  async function storedLoss(): Promise<void> {
+    await link([price]);
+    const confirmed = await confirm();
     await reaffirm();
-    const second = await reaffirm(ada);
-    expect(await operationIn(second)).toMatchObject({ lost: ['chg-00000001', changeOf(gone)] });
-    expect(await problems()).toEqual([]);
-    await relinked(again);
-    deleted.clear();
-    expect(await problems()).toEqual([]);
-  });
-
-  it('is refused while the answers have only other records as lost', async () => {
-    const { gone, again } = await letGoBehind();
-    lose(added);
+    lose(confirmed);
     await reaffirm();
-    lose(gone);
-    expect(await refused(again, 'was not linked')).toContain('nobody can tell whether it was let go');
-  });
-
-  it('is refused when the record that was said to be lost is there, and is not an answer about the claim', async () => {
-    const { gone, again } = await letGoBehind();
-    lose(gone);
+    expect(await problems()).toEqual([]);
+  }
+  /** Each step that the refusal of link names, in its order. */
+  async function follow(tie: 'code' | 'test', again: () => Promise<string>): Promise<void> {
+    const target = tie === 'code' ? notice : bulkTest;
+    const why = await refused(again, 'was not linked');
+    const unlink = tie === 'code' ? unlinkOf(notice) : `ctxdoc unlink ${rule} --test '${bulkTest}' --reason '<why>'`;
+    expect(why).toContain(unlink);
+    expect(why).toContain('then run this link again');
+    expect(why).toContain(reaffirmOf);
+    await letGo(tie === 'code' ? { targets: [target] } : { tests: [target] });
+    await again();
+    await isInDoubt();
     await reaffirm();
-    deleted.clear();
-    await editRecord(gone, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'unlink' ? { ...one, claim: 'clm-00000099' } : one)) }));
-    expect(await refused(again, 'was not linked')).toContain('nobody can tell whether it was let go');
+    await isConfirmedBy(pedro);
+    expect(await targets()).toEqual([price, target].sort());
+    expect(await problems()).toEqual([]);
+  }
+  const takeOutTie = (tie: 'code' | 'test'): Promise<void> =>
+    tie === 'code' ? takeOut(notice) : editClaim((claim) => { const its = { ...claim }; delete its.tests; return its; });
+
+  it.each(['code', 'test'] as const)('takes no new value for its %s made after that answer: check names it, and the way out is unlink', async (tie) => {
+    await storedLoss();
+    const again = () => (tie === 'code' ? link([notice]) : linkTest(bulkTest));
+    await again();
+    code.set(tie === 'code' ? notice : bulkTest, 'once');
+    await takeOutTie(tie);
+    expect(await named(tie === 'code' ? notice : bulkTest)).toBe(true);
+    await isInDoubt();
+    await follow(tie, again);
   });
 
-  it('is so too when the answer that says it is a confirm', async () => {
-    await link([price, notice]);
-    const gone = await letGo({ targets: [notice] });
-    const answered = await confirm();
-    lose(gone);
+  it('so too of the tie that the side of a join left out, with nobody editing by hand', async () => {
+    await storedLoss();
+    await leftOut(() => link([notice]));
+    await link([whole]);
     code.set(notice, 'once');
-    expect(await refused(() => link([notice]), 'was not linked')).toContain('nobody can tell');
-    // No confirm can say it of an answer: the claim would be in doubt. So the record is made by hand, as a join can leave it.
-    await editRecord(answered, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'confirm' ? { ...one, lost: [changeOf(gone)] } : one)) }));
+    expect(await named(notice)).toBe(true);
+    expect(await refused(() => link([notice]), 'was not linked')).toContain(unlinkOf(notice));
+    await letGo({ targets: [notice] });
     await link([notice]);
+    await reaffirm();
+    expect(await problems()).toEqual([]);
+  });
+
+  it('and of the one that the lost unlink let go, once it is taken out again: what a reaffirm put back', async () => {
+    await link([price]);
+    await link([notice]);
+    const gone = await letGo({ targets: [notice] });
+    await confirm();
+    lose(gone);
+    await reaffirm();
+    expect(await targets()).toEqual([price, notice].sort());
+    await takeOut(notice);
+    code.set(notice, 'once');
+    await follow('code', () => link([notice]));
+  });
+
+  it('lets go of a tie that only an answer from before the loss has, which no link record says, and then links it', async () => {
+    await link([price]);
+    const made = await link([notice]);
+    await confirm();
+    const gone = await letGo({ targets: [notice] });
+    await confirm().catch(() => reaffirm());
+    lose(made, gone);
+    await reaffirm();
+    code.set(notice, 'once');
+    expect(await refused(() => link([notice]), 'was not linked')).toContain(unlinkOf(notice));
+    await letGo({ targets: [notice] });
+    await link([notice]);
+    expect(await targets()).toEqual([price, notice].sort());
+  });
+
+  it('is refused while the answers have only other records as lost, and before any answer says it', async () => {
+    await link([price]);
+    await link([notice]);
+    const gone = await letGo({ targets: [notice] });
+    await confirm();
+    lose(gone);
+    // Good without that record: it is shown as it is, and only the record is named.
+    expect((await shown()).status).toBe('confirmed');
+    expect(await named(notice)).toBe(false);
+    code.set(notice, 'once');
+    expect(await refused(() => link([notice]), 'was not linked')).toContain('nobody can tell whether it was let go');
+  });
+});
+
+describe('a tie that only a link has, with the record of an answer lost', () => {
+  /** Confirmed, reaffirmed and tied to more code, which changes; the record of the confirm and the line of the tie go out. */
+  async function lacks(): Promise<string> {
+    await link([price]);
+    const confirmed = await confirm();
+    await reaffirm();
+    const made = await link([notice]);
+    code.set(notice, 'once');
+    lose(confirmed);
+    await takeOut(notice);
+    return made;
+  }
+
+  it('is shown by the question of reaffirm, and a yes puts it back', async () => {
+    const made = await lacks();
+    expect((await ask()).code.map(({ target, notInClaim }) => [target, notInClaim?.files])).toEqual([[price, undefined], [notice, [made]]]);
+    await reaffirm();
+    expect((await claimNow()).anchors.map(({ target }) => target)).toEqual([price, notice]);
+    expect(await problems()).toEqual([]);
+  });
+
+  it('can be let go with unlink, and then a reaffirm ends it for good', async () => {
+    await lacks();
+    await letGo({ targets: [notice] });
+    await reaffirm();
+    expect((await claimNow()).anchors.map(({ target }) => target)).toEqual([price]);
+    expect(await problems()).toEqual([]);
   });
 });

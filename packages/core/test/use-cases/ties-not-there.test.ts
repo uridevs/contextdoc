@@ -32,7 +32,7 @@ import {
   type UnlinkInput,
   type Unresolved,
 } from '../../src/index.js';
-import { asShown } from '../as-shown.js';
+import { asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "Every answer has its record": a tie that the records of a claim have and the claim does not.
@@ -573,6 +573,10 @@ describe('unlink, on a tie that is not there', () => {
   });
 });
 
+/** The other way out that a refusal of link gives, to the end. */
+const orLetGo = (named: string): string =>
+  `, or let go of it: ctxdoc unlink ${rule} ${named} --reason '<why>', then run this link again, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ctxdoc reaffirm ${rule} --reason '<why>'`;
+
 describe('link, on a tie that is not there', () => {
   const start = `${rule} was not linked`;
   async function refused(linking: () => Promise<unknown>): Promise<readonly string[]> {
@@ -581,10 +585,10 @@ describe('link, on a tie that is not there', () => {
     if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
     expect([await store.list('change'), await store.read('capability', pricing)]).toEqual(before);
     expect(error.message).toBe(start);
-    return error.problems;
+    return error.problems.map(unmarked);
   }
   const hides = (target: string, file: string): string =>
-    `${target}: ${file} has that tie of the claim with another value than the one of now, so a new link could hide a change: put it back in the claim as it is there`;
+    `${target}: ${file} has that tie of the claim with another value than the one of now, so a new link could hide a change: put it back in the claim as it is there${orLetGo(target === bulkTest ? `--test '${bulkTest}'` : target)}`;
 
   it('is refused when its code has changed, with nothing saved, also with others that are good', async () => {
     const file = await link([price, notice]);
@@ -647,8 +651,8 @@ describe('link, on a tie that is not there', () => {
     const other = await link([notice]);
     await takeOut(price);
     await takeOut(notice);
-    expect(await refused(() => link([price]))).toEqual([`${price}: ${file} has that tie of the claim, and what counts there is its signature: give it with --signature`]);
-    expect(await refused(() => link([notice], { signature: true }))).toEqual([`${notice}: ${other} has that tie of the claim, and what counts there is the whole piece: give it without --signature`]);
+    expect(await refused(() => link([price]))).toEqual([`${price}: ${file} has that tie of the claim, and what counts there is its signature: give it with --signature${orLetGo(price)}`]);
+    expect(await refused(() => link([notice], { signature: true }))).toEqual([`${notice}: ${other} has that tie of the claim, and what counts there is the whole piece: give it without --signature${orLetGo(notice)}`]);
     await link([price], { signature: true });
     await link([notice]);
     await nothingIsNamed();
@@ -658,13 +662,13 @@ describe('link, on a tie that is not there', () => {
     await linkTest(bulkTest);
     const file = await confirm();
     await takeOut(bulkTest);
-    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one`]);
+    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one${orLetGo(`--test '${bulkTest}'`)}`]);
   });
 
   it('is refused when only a record of link has the test, with another strength, and says which', async () => {
     const file = await linkTest(bulkTest);
     await takeOut(bulkTest);
-    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one`]);
+    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${file} has that tie of the claim with strength asserts-real: give that one${orLetGo(`--test '${bulkTest}'`)}`]);
     await linkTest(bulkTest);
     await nothingIsNamed();
   });
@@ -676,9 +680,9 @@ describe('link, on a tie that is not there', () => {
     code.set(bulkTest, '1');
     await leftOut(() => linkTest(bulkTest, 'runs-only'));
     deleted.clear();
-    expect(await refused(() => linkTest(bulkTest))).toEqual([expect.stringMatching(/with strength runs-only: give that one$/)]);
+    expect(await refused(() => linkTest(bulkTest))).toEqual([expect.stringMatching(/with strength runs-only: give that one, or let go of it: /)]);
     code.set(bulkTest, '9000');
-    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${first} has that tie of the claim with strength asserts-real: give that one`]);
+    expect(await refused(() => linkTest(bulkTest, 'runs-only'))).toEqual([`${bulkTest}: ${first} has that tie of the claim with strength asserts-real: give that one${orLetGo(`--test '${bulkTest}'`)}`]);
     await linkTest(bulkTest);
     await nothingIsNamed();
   });
@@ -688,12 +692,12 @@ describe('link, on a tie that is not there', () => {
     const id = nameOf(file).replace('.yaml', '');
     await store.write('change', id, ((await store.read('change', id)) ?? '').replace(/\n *strength: asserts-real/, ''));
     await takeOut(bulkTest);
-    expect(await refused(() => linkTest(bulkTest))).toEqual([`${bulkTest}: ${file} has that tie of the claim with no strength: put it back in the claim as it is there`]);
+    expect(await refused(() => linkTest(bulkTest))).toEqual([`${bulkTest}: ${file} has that tie of the claim with no strength: put it back in the claim as it is there${orLetGo(`--test '${bulkTest}'`)}`]);
   });
 
   describe('while the record of an answer is not there', () => {
     const untold = (target: string, file: string): string =>
-      `${target}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change`;
+      `${target}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change${orLetGo(target === bulkTest ? `--test '${bulkTest}'` : target)}`;
     /** The last answer, made after a link of the notice; or one before it. */
     async function lost(which: 'last' | 'before'): Promise<{ file: string; change: string }> {
       const file = await link([price, notice, whole]);
