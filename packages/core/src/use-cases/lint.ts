@@ -117,11 +117,11 @@ async function readOnce(store: Store): Promise<StoreReading> {
   const { changeFiles, byClaim, names } = recorded;
   const capabilities = readCapabilities(capabilityFiles, report);
 
-  const capabilityIds = new Set(capabilities.map(({ rightName }) => rightName));
+  const capabilityNames = new Set([...capabilities.map(({ rightName }) => rightName), ...capabilityFiles.map(({ name }) => name)]);
   for (const { file, record } of recorded.records) {
     if ('status' in record) continue;
     const [{ capability }] = record.delta;
-    if (!capabilityIds.has(`${capability}${storeLayout.capability.extension}`)) {
+    if (!capabilityNames.has(`${capability}${storeLayout.capability.extension}`)) {
       report(file, `notes something in capability ${capability}, which is not there: put back the capability or create it with ctxdoc capability add`);
     }
   }

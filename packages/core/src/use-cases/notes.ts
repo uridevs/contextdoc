@@ -26,7 +26,7 @@ function assertNoteLength({ text, why, alternatives = [] }: NoteInput): void {
 
 export async function writeNote({ store, clock, ids }: ClaimContext, input: NoteInput, given: Actor): Promise<ShownNote> {
   for (const [option, value] of [['--text', input.text], ['--why', input.why]] as const) {
-    if (value !== undefined && value.trim() === '') throw new CommandError(`${option} must not be empty. Nothing was saved: give it a text`);
+    if (value !== undefined && withoutNotSeen(value).trim() === '') throw new CommandError(`${option} must not be empty. Nothing was saved: give it a text`);
   }
   const problems = problemsOfNewTexts({ text: input.text, why: input.why, alternatives: input.alternatives });
   if (problems.length > 0) {
@@ -40,13 +40,19 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
   }
   const { type, name } = authorToStore(given);
   const actor = { type, name };
-  assertCapabilityId(input.capability);
   return store.exclusively(async () => {
     const capabilities = await store.list('capability');
-    if (!capabilities.includes(input.capability)) {
+    const unavailable = (problems?: readonly string[]): CommandError => {
       const available = capabilities.length === 0 ? 'none' : capabilities.join(', ');
-      throw new CommandError(`capability ${input.capability} does not exist. Nothing was saved. Available capabilities: ${available}. Use one of them or create one with ctxdoc capability add`);
+      return new CommandError(`capability ${input.capability} does not exist. Nothing was saved. Available capabilities: ${available}. Use one of them or create one with ctxdoc capability add`, problems);
+    };
+    try {
+      assertCapabilityId(input.capability);
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      throw unavailable(error.problems);
     }
+    if (!capabilities.includes(input.capability)) throw unavailable();
     await readListedCapability(store, input.capability);
     assertNamesCanBeStored(await readRecorded(store));
     const recordedAt = timestampOf(clock);

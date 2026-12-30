@@ -222,7 +222,7 @@ const peopleOp = z.strictObject({
 });
 
 // The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, unlink or people' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, unlink, people or note' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,

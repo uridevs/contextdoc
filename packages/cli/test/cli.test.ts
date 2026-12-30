@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -5,6 +6,7 @@ import { createAnchoring } from '@contextdoc/anchors';
 import { encodeId } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
+import { buildProgram } from './real-terminal.js';
 
 // The real one, unless a test puts another in its place.
 vi.mock(import('@contextdoc/anchors'), { spy: true });
@@ -1194,7 +1196,88 @@ delta:
   });
 
   it('refuses a person with no author name', async () => {
-    await refused(withReason, 'set git config user.name, or CONTEXTDOC_ACTOR_NAME', { git: { 'user.name': undefined } });
+    const options = { git: { 'user.name': undefined } };
+    await refused(withReason, 'an agent gives its name with --agent <name>', options);
+    await refused(bulkRule, 'no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME', options);
+    const legacy = await run(bulkRule, options);
+    expect(legacy.stderr).not.toContain('--agent');
+  });
+
+  it.each(['--agent=Agent Example', '--why=reason', '--text=words'])('refuses %s as a consumed option, for either text or reason', async (value) => {
+    const next = value.split('=')[0] ?? '';
+    await refused([...command, '--text', value, '--why-unknown'], `missing a value for --text before ${next}`, {}, [value]);
+    await refused([...command, '--text', 'x', '--why', value], `missing a value for --why before ${next}`, {}, [value]);
+  });
+
+  it('accepts a text and reason starting with a single hyphen', async () => {
+    const result = await run([...command, '--text', '-5 %', '--why', '-3 %']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('-5 %');
+    expect(result.stdout).toContain('Reason: -3 %');
+  });
+
+  it.each([
+    [[...command, '--text', 'keep', 'privateword', 'anotherword', '--why-unknown'], ['keep', 'privateword', 'anotherword']],
+    [[...command, '--text', text, '--why-unknown=privatevalue'], ['privatevalue']],
+  ] as const)('does not repeat unquoted text or a value given to the boolean flag: %j', async (args, hidden) => {
+    await refused([...args], 'put each text between quotes', {}, [...hidden]);
+  });
+
+  it('refuses an invisible-only text or reason as empty', async () => {
+    await refused([...command, '--text', '\u200b', '--why-unknown'], '--text must not be empty');
+    await refused([...command, '--text', text, '--why', '\u200b'], '--why must not be empty');
+  });
+
+  it.each(['Precio del pedido', 'Order-Pricing'])('lists available capabilities for a malformed id: %s', async (id) => {
+    const args = ['note', 'change', id, '--text', text, '--why', why];
+    await refused(args, 'Available capabilities: order-pricing. Use one of them or create one with ctxdoc capability add');
+  });
+
+  it('explains the required reason, the length limit and the person default in the help', async () => {
+    const result = await run(['note', 'change', '--help']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    for (const words of ['Use either --why or --why-unknown', '2,000 characters together', 'A person leaves --agent out']) {
+      expect(result.stdout).toContain(words);
+    }
+  });
+
+  it('shows only the notes belonging to the requested capability', async () => {
+    expect((await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.'])).code).toBe(0);
+    expect((await run(withReason)).code).toBe(0);
+    expect((await run(['note', 'change', 'billing', '--text', 'Invoice schedule', '--why-unknown'], { replace: later })).code).toBe(0);
+    for (const [id, own, other] of [['order-pricing', text, 'Invoice schedule'], ['billing', 'Invoice schedule', text]]) {
+      const { code, stdout, stderr } = await run(['show', id ?? '']);
+      expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+      expect(stdout).toContain(own);
+      expect(stdout).not.toContain(other);
+    }
+  });
+
+  it('shows the local day of one stored note in two process time zones', async () => {
+    const program = await buildProgram(workspace);
+    expect((await run(withReason, { replace: later })).code).toBe(0);
+    const before = await everyFile();
+    const env = {
+      ...process.env, CLAUDE_CODE_CHILD_SESSION: undefined, CODEX_CI: undefined, CLAUDECODE: undefined, CONTEXTDOC_STORE: undefined,
+    };
+    for (const [TZ, day] of [['UTC', '12 January'], ['Europe/Madrid', '13 January']] as const) {
+      const output = execFileSync(process.execPath, [program, 'show', 'order-pricing'], {
+        cwd: workspace, env: { ...env, TZ }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
+      });
+      expect(output).toContain(`Change, ${day} 2027 — Ada Lovelace`);
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('reports the mismatched capability id without telling the note author to create a duplicate', async () => {
+    expect((await run(withReason)).code).toBe(0);
+    const file = store('capabilities', 'order-pricing.yaml');
+    const yaml = await readFile(file, 'utf8');
+    await writeFile(file, yaml.replace('id: order-pricing', 'id: pricing'));
+    const result = await run(['lint']);
+    expect(result).toMatchObject({ code: 1, stderr: '' });
+    expect(result.stdout).toContain('id pricing is not the file name order-pricing');
+    expect(result.stdout).not.toContain('notes something in capability');
   });
 
   it('does not expose writing a decision as a command', async () => {
