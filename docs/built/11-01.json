@@ -1,0 +1,23 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "People and agents can record what changed in a capability and why, without changing its claims.",
+  "can": [
+    "Record a change with its reason, or say that the reason is unknown.",
+    "Read a capability's notes after its claims, newest first, with their local date and who wrote them."
+  ],
+  "rules": [
+    "A note needs an existing capability, but no source, ticket, code link or answer.",
+    "The text and reason may have up to 2,000 characters together.",
+    "A known agent must give a name, or use unknown if it has no name to give. Its notes are marked not validated."
+  ],
+  "try": [
+    "From the root of a clean clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: pnpm build",
+    "Make a temporary store for this example. The command creates it without asking a question because the input is redirected. Keep using the same shell for the remaining steps. Run: TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null",
+    "Add the order-pricing capability. Run: node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add order-pricing --title \"Precio del pedido\" --summary \"Cómo se calcula el precio de un pedido.\"",
+    "Record a change as Claude Code. The result shows the date, agent name and not validated mark, followed by the change and its reason. Run: node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change order-pricing --text \"El descuento empieza en seis ejemplares\" --why \"con cinco se perdía dinero\" --agent \"Claude Code\"",
+    "Record another change as Pedro Example. The result shows Reason unknown, with no agent mark. Run: (unset CLAUDE_CODE_CHILD_SESSION CODEX_CI CLAUDECODE; CONTEXTDOC_ACTOR_NAME=\"Pedro Example\" node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change order-pricing --text \"El envío es gratis desde 30 euros\" --why-unknown)",
+    "Read the capability. Both notes appear after Claims: none, with their local date, author and reason. Run: node packages/cli/dist/bin.js --store \"$TRY_STORE\" show order-pricing",
+    "Check the store. Lint prints nothing and exits 0. Run: node packages/cli/dist/bin.js --store \"$TRY_STORE\" lint"
+  ]
+}
