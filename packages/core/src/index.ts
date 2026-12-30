@@ -16,7 +16,7 @@ export { testStrengths } from './model/schemas.js';
 export { holdsEmail, intentOfPeople } from './model/person-names.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
-export { jsonOf, problemsOfNewTexts, visible, visibleCode, whyNotOneLine } from './model/texts.js';
+export { asCommand, jsonOf, partsAroundCommands, problemsOfNewTexts, visible, visibleCode, whyNotOneLine } from './model/texts.js';
 export type {
   AnchorPiece,
   AnchorResolution,

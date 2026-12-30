@@ -38,6 +38,7 @@ import {
   type UnlinkInput,
   type Unresolved,
 } from '../../src/index.js';
+import { asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // Story 02-07. ADR-0025, "What an answer does", "Changing a tie does not clear a doubt" and "The code of before"; ADR-0024, "What is kept of an answer".
@@ -163,7 +164,7 @@ async function claimNow(id = rule): Promise<Claim> {
 async function shown(id = rule): Promise<ShownClaim> {
   const claim = (await showCapability({ store, anchoring }, pricing)).claims.find((one) => one.id === id);
   if (claim === undefined) throw new Error(`${id} is not there`);
-  return claim;
+  return asShown(claim);
 }
 async function editClaim(change: (claim: Claim) => Claim, id = rule): Promise<void> {
   const capability = await readCapability(store, pricing);
@@ -209,7 +210,7 @@ async function refused(asking: () => Promise<unknown> = ask, says = 'Nothing was
   expect(error.message).toContain(says);
   // No command says to do what is refused.
   if (asking === ask && [ada, pedro].some((name) => name === who)) expect((await shown()).why?.whatToDo ?? '').not.toMatch(saysReaffirm());
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${problem}`);
 /** What a refusal says after its first line, which is a line for each thing. */
@@ -1273,7 +1274,7 @@ describe('what is refused, with nothing saved', () => {
 /** The line that every command says of a claim in doubt, once it is sure that all of them say the same. */
 async function whatToDo(claim = rule): Promise<string | undefined> {
   const its = (await shown(claim)).why?.whatToDo;
-  const { toReview } = await checkClaims({ store, anchoring });
+  const { toReview } = asShown(await checkClaims({ store, anchoring }));
   expect(toReview.find((one) => one.claim === claim)?.whatToDo).toBe(its);
   const views = renderCapabilityViews(await showCapability({ store, anchoring }, pricing)).map(({ text: view }) => view);
   expect(views.length).toBeGreaterThan(0);
@@ -1332,7 +1333,7 @@ describe('what to do about a claim in doubt', () => {
     await link([price, notice]);
     await loseOne();
     code.set(price, 'changed again');
-    const { leaves } = await askToUnlink(context, { claim: rule, targets: [price], tests: [], reason: 'It is another.' });
+    const { leaves } = asShown(await askToUnlink(context, { claim: rule, targets: [price], tests: [], reason: 'It is another.' }));
     await letGo({ targets: [price] });
     expect(leaves.inDoubt).toBe(true);
     expect(leaves.whatToDo).toBeDefined();
@@ -1426,7 +1427,7 @@ describe('what to do about a claim in doubt', () => {
     const leaves = async (...targets: string[]): Promise<string | undefined> => {
       const question = await askToUnlink(context, { claim: rule, targets, tests: [], reason: 'It is another.' });
       expect(question.why.join()).not.toContain('What to do');
-      return question.leaves.whatToDo;
+      return asShown(question.leaves).whatToDo;
     };
     expect(await leaves(notice)).toBeUndefined();
     code.set(price, notThere);

@@ -2,6 +2,7 @@ import type { Anchor, Capability, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, CodeText, TextResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { changeSince, textBefore, tiesBefore, type ChangeSince, type TextBefore, type TieBefore } from './before.js';
+import { asCommand } from '../model/texts.js';
 import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
@@ -151,7 +152,7 @@ function assertCanBeReaffirmed({ status: stored }: Claim, shown: ShownClaim): vo
   const { id, status } = shown;
   if (stored === 'retired') throw new CommandError(`${id} is retired, so nobody has to say that it is still true. Nothing was saved`);
   if (stored === 'proposed') throw new CommandError(`${id} is proposed, and only a claim that is confirmed or in doubt can be reaffirmed. Nothing was saved`, linesOfWhy(shown));
-  if (status === 'inferred') throw new CommandError(`${id} is inferred, and nobody has confirmed it yet: ctxdoc confirm ${id}. Nothing was saved`);
+  if (status === 'inferred') throw new CommandError(`${id} is inferred, and nobody has confirmed it yet: ${asCommand(`ctxdoc confirm ${id}`)}. Nothing was saved`);
 }
 
 async function codeToReaffirm(anchoring: Anchoring & CodeText, anchor: Anchor, before: TieBefore): Promise<CodeToReaffirm> {

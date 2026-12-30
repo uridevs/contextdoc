@@ -31,6 +31,7 @@ import {
   type UnlinkQuestion,
   type Unresolved,
 } from '../../src/index.js';
+import { asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "What is kept of an answer" and "Every answer has its record"; ADR-0025, "Changing a tie does not clear a doubt".
@@ -159,7 +160,7 @@ async function claimNow(id = rule): Promise<Claim> {
 async function shown(id = rule): Promise<ShownClaim> {
   const claim = (await showCapability({ store, anchoring }, pricing)).claims.find((one) => one.id === id);
   if (claim === undefined) throw new Error(`${id} is not there`);
-  return claim;
+  return asShown(claim);
 }
 const whyNow = async (): Promise<string> => linesOfWhy(await shown()).join('\n');
 
@@ -175,7 +176,7 @@ async function refused(asking: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asking().then(() => undefined, (reason: unknown) => reason);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
 const stays = /a tie was let go in changes\/\S+\.yaml while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was/;
@@ -185,7 +186,7 @@ describe('the question', () => {
     code.set(price, { value: 'another sum' });
     code.delete(bulkTest);
     const before = await stored();
-    expect(await ask({ targets: [notice], tests: [bulkTest] })).toEqual({
+    expect(asShown(await ask({ targets: [notice], tests: [bulkTest] }))).toEqual({
       capability: pricing,
       claim: await claimNow(),
       status: 'in-doubt',

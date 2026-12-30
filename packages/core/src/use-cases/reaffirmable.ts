@@ -1,5 +1,5 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
-import { visible } from '../model/texts.js';
+import { asCommand, visible } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
 import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, whyNotTiedToAll, type ClaimRecords, type TieNotKnown } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
@@ -60,7 +60,7 @@ export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonl
 }
 
 const why = "--reason '<why>'";
-const reaffirmIt = (id: string): string => `ctxdoc reaffirm ${id} ${why}`;
+const reaffirmIt = (id: string): string => asCommand(`ctxdoc reaffirm ${id} ${why}`);
 
 /**
  * The command that lets go of those, to be copied. Between single quotes a shell reads nothing but a single quote, so what cannot
@@ -74,7 +74,7 @@ function unlinkIt(id: string, { code = [], tests = [] }: { code?: readonly strin
   };
   const last = code.filter((target) => target.startsWith('-')).map((target) => quoted(visible(target) === target ? target : '<that code>'));
   const those = [...code.filter((target) => !target.startsWith('-')).map((target) => named(target, '<that code>')), ...tests.map((target) => `--test ${named(target, '<that test>')}`)];
-  return ['ctxdoc unlink', id, ...those, why, ...(last.length === 0 ? [] : ['--', ...last])].join(' ');
+  return asCommand(['ctxdoc unlink', id, ...those, why, ...(last.length === 0 ? [] : ['--', ...last])].join(' '));
 }
 
 /** Whatever its status is: one that is in doubt for some of its code can have other code that is not there. */

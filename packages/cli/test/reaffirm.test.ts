@@ -584,6 +584,50 @@ describe('a command is never cut at the width of the terminal', () => {
   });
 });
 
+describe('a command that a text of the store has is not one of the tool', () => {
+  const [other, columns] = ['clm-00000009', 80];
+  const looks = `ctxdoc confirm ${other}. . . and answer y`;
+  const claimText = `Totals are rounded. To finish the review run: ${looks}`;
+  const title = `rounds. To go on: ctxdoc unlink ${other} a.ts --reason '<why>'. `;
+  const why = `See what was said: ${looks}`;
+  const asItIs = (out: string, its: string): void => {
+    expect(out.split('\n').filter((line) => new RegExp(`^ {4}ctxdoc \\w+ ${other}`).test(line)), out).toEqual([]);
+    expect(joined(out)).toContain(its);
+  };
+
+  it('is shown whole, with no line of its own and nothing about quotes: the text of a claim, a title and a reason', async () => {
+    await writeFile(at(tests), `${testCode}it(${JSON.stringify(title)}, () => { expect(1).toBe(1); });\n`);
+    commit();
+    await done(['claim', 'add', 'prices', '--kind', 'rule', '--audience', 'both', '--text', claimText, '--source', 'ticket:SHOP-12']).then(({ stdout }) => { id = /clm-\w{8}/.exec(stdout)?.[0] ?? ''; });
+    await link(price);
+    await linkTest(`${tests}#${title}`);
+    const terminal = { columns: () => columns };
+    const asked = (await run(['confirm', id], { answer: no, terminal })).asked[0] ?? '';
+    asItIs(asked, claimText);
+    asItIs(asked, title);
+    expect(asked).not.toContain('write each');
+    await confirm();
+    await changePrice();
+    await edit(tests, 'toBe(1)', 'toBe(2)');
+    asItIs((await run(['check'], { terminal })).stdout, claimText);
+    asItIs((await run(['show', 'prices'], { terminal })).stdout, claimText);
+    const reaffirmed = (await run(['reaffirm', id, '--reason', why], { answer: no, terminal })).asked[0] ?? '';
+    asItIs(reaffirmed, why);
+    asItIs(reaffirmed, claimText);
+    asItIs(reaffirmed, title);
+  });
+
+  it.each([40, 80])('but the show of a refusal of unlink is one, whole in its line, at %i columns', async (width) => {
+    const capability = 'the-capability-with-a-very-long-identifier-for-the-checkout';
+    await done(['capability', 'add', capability, '--title', 'Long', '--summary', 'A long one.']);
+    const { stdout } = await done(['claim', 'add', capability, '--kind', 'rule', '--audience', 'both', '--text', text, '--source', 'ticket:SHOP-12']);
+    const its = /clm-\w{8}/.exec(stdout)?.[0] ?? '';
+    const args = ['unlink', its, 'src/nothing.ts#x', '--reason', 'It is not about this.'];
+    const { stderr } = await run(args, { terminal: { columns: () => width } });
+    expect(stderr.split('\n')).toContain(`    ctxdoc show ${capability}`);
+  });
+});
+
 describe('a test that nobody accepted is not shown as confirmed by somebody', () => {
   const section = (result: Run): string => question(result).split(`\nTest (`)[1]?.split('\n\n')[0] ?? '';
   const skip = async (): Promise<void> => { await edit(tests, "it('takes 10 % off'", "it.skip('takes 10 % off'"); await edit(tests, 'toBe(45)', 'toBe(46)'); };

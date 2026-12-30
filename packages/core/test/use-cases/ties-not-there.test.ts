@@ -32,6 +32,7 @@ import {
   type UnlinkInput,
   type Unresolved,
 } from '../../src/index.js';
+import { asShown } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "Every answer has its record": a tie that the records of a claim have and the claim does not.
@@ -510,7 +511,7 @@ describe('unlink, on a tie that is not there', () => {
   it('does not say that a yes leaves a claim with no code when it already has none', async () => {
     await link([notice]);
     await takeOut(notice);
-    expect((await askToUnlink(context, asked({ targets: [notice] }))).leaves).toEqual({
+    expect(asShown((await askToUnlink(context, asked({ targets: [notice] }))).leaves)).toEqual({
       ...{ inDoubt: true, noCode: false },
       whatToDo: `tie it first to its code, with ctxdoc link ${rule} and that code. Then, if it is still true: ctxdoc reaffirm ${rule} --reason '<why>'. If the claim is about no code, let go of that code after that, with ctxdoc unlink ${rule}, that code and --reason '<why>'`,
     });

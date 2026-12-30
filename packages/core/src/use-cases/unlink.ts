@@ -1,6 +1,6 @@
 import { withoutWhatIsNotSeen } from '../model/person-names.js';
 import type { Anchor, AnchorMode, Capability, Claim, TestRef, TestStrength } from '../model/schemas.js';
-import { problemsOfNewTexts } from '../model/texts.js';
+import { asCommand, problemsOfNewTexts } from '../model/texts.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
@@ -199,7 +199,7 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
     ...tests.flatMap(whyNot(testRefs, 'tests', anchors, 'as code, and not as a test')),
   ];
   // Of one that it has and was given in another way, the problem itself says what to do.
-  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs, ...lacks], target)) ? '' : `: ctxdoc show ${capability.id} says what it is tied to`;
+  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs, ...lacks], target)) ? '' : `: ${asCommand(`ctxdoc show ${capability.id}`)} says what it is tied to`;
   if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved${whereToLook}`, problems);
 }
 

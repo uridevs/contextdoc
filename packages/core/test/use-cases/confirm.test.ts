@@ -29,6 +29,7 @@ import {
   type TestResolution,
   type Unresolved,
 } from '../../src/index.js';
+import { asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "How a person answers", "What is kept of an answer" and "Every answer has its record"; ADR-0025, "What an answer does".
@@ -156,7 +157,7 @@ async function claimNow(id = bulk): Promise<Claim> {
 async function shown(id = bulk): Promise<ShownClaim> {
   const claim = (await showCapability({ store, anchoring }, pricing)).claims.find((one) => one.id === id);
   if (claim === undefined) throw new Error(`${id} is not there`);
-  return claim;
+  return asShown(claim);
 }
 
 /** Why it was refused, all in one text, once it is sure that the store is the same byte by byte. */
@@ -165,7 +166,7 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asked().then(() => undefined, (why: unknown) => why);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
 describe('the question', () => {
