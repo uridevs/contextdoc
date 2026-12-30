@@ -19,6 +19,8 @@ export interface TieBefore {
   /** As that answer left it or, when it does not have it, as it was first tied. It is never taken from the claim, which can have another value. */
   tie: Anchor | TestRef | { because: WhyNoValue };
   confirmed?: Confirmed;
+  /** Only of a test whose value the last answer that confirms kept without accepting it: by nobody, or only not by that one. Then it has no `confirmed`. */
+  notAccepted?: 'by-nobody' | 'by-that-answer';
   /** Each time that somebody let go of it since, the last one first. */
   letGo: LetGo[];
 }
@@ -91,7 +93,7 @@ export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
   const { confirming, since, nobodyKnows } = whoConfirmed(claim, its);
   const older = everyAnswerBack(claim, its).answers.slice(since.length + 1).flat();
 
-  function valueOf(target: string, kind: KindOfTie): Pick<TieBefore, 'tie' | 'confirmed'> {
+  function valueOf(target: string, kind: KindOfTie): Pick<TieBefore, 'tie' | 'confirmed' | 'notAccepted'> {
     if (nobodyKnows !== undefined) return { tie: { because: nobodyKnows } };
     const said = confirming.map((one) => ({ one, ties: tiesTo(target, one.answer[kind]) }));
     if (said.every(({ ties }) => ties.length === 0)) return { tie: firstTied(target, kind, its, older, since) };
@@ -100,6 +102,7 @@ export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
     const different = new Set(said.flatMap(({ one: { actor, answer }, ties }) => (ties.length === 0 ? [''] : ties.map((its) => JSON.stringify([actor.name, answer.recordedAt, its])))));
     if (first === undefined || tie === undefined || different.size > 1) return { tie: { because: 'records-differ' } };
     const { file, actor, answer } = first.one;
+    if (kind === 'tests' && !('mode' in tie) && tie.acceptedIn === undefined) return { tie, notAccepted: wasAccepted(tie, its) ? 'by-that-answer' : 'by-nobody' };
     return { tie, confirmed: { name: actor.name, recordedAt: answer.recordedAt, file } };
   }
 
@@ -116,6 +119,11 @@ export function tiesBefore(claim: Claim, { byClaim }: Pick<Recorded, 'byClaim'>)
 }
 
 type KindOfTie = 'anchors' | 'tests';
+
+/** Whether some answer accepted that test with that value. */
+function wasAccepted({ target, fingerprint }: TestRef, { answers }: ClaimRecords): boolean {
+  return answers.some(({ answer }) => tiesTo(target, 'tests' in answer ? answer.tests : []).some((one) => one.fingerprint === fingerprint && (one as TestRef).acceptedIn !== undefined));
+}
 
 function tiesTo(target: string, ties: readonly (Anchor | TestRef)[] = []): (Anchor | TestRef)[] {
   return ties.filter((tie) => tie.target === target);

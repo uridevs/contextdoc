@@ -11,6 +11,13 @@ const usualColumns = 80;
 /** With less room than this for a text, the terminal cuts it, and nothing can be done. */
 const leastRoom = 8;
 
+/** What the tool gives between single quotes, or what a shell reads as one word without them. */
+const quoted = String.raw`'[^']*'(?:\\'|'[^']*')*`;
+const word = String.raw`(?:${quoted}|[\w./@+#-]+)`;
+/** The commands with a claim that a line of the tool can have inside, as they are written in the core. */
+const commands = new RegExp(String.raw`(ctxdoc (?:confirm clm-\w+|(?:reaffirm|unlink) clm-\w+(?: (?:--test )?${word})*? --reason '<why>'(?: --(?: ${quoted})+)?))`);
+const howToFillIn = String.raw`In what you write between the quotes of a command, write each ' in it as '\''`;
+
 /** What is printed: a line of the tool, or a command for a shell, to be copied. */
 export type Line = string | { command: string };
 
@@ -22,8 +29,20 @@ export function linesFor(line: Line, columns: number | undefined): string[] {
   if (typeof line !== 'string') return [`    ${visible(line.command)}`];
   const text = visible(line);
   if (columns === undefined) return [text];
-  const [first = '', ...others] = partsOf(text, roomIn(columns, 0), roomIn(columns, goesOn.length));
-  return [first, ...others.map((part) => goesOn + part)];
+  const cut = (part: string, indent: string): string[] => {
+    const [first = '', ...others] = partsOf(part, roomIn(columns, indent.length), roomIn(columns, goesOn.length));
+    return [indent + first, ...others.map((one) => goesOn + one)];
+  };
+  // The parts at an odd index are the commands, each in a line of its own.
+  const parts = text.split(commands);
+  if (parts.length === 1) return cut(text, '');
+  const printed = parts.flatMap((part, index) => {
+    if (index % 2 === 1) return [`    ${part}`];
+    if (index === 0) return part.trim() === '' ? [] : cut(part, '');
+    const rest = part.replace(/^\.?\s*/, '');
+    return rest === '' ? [] : cut(rest, goesOn);
+  });
+  return parts.some((part, index) => index % 2 === 1 && part.includes("'<")) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
 }
 
 /** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */

@@ -107,3 +107,27 @@ describe('code', () => {
     expect(linesOfCodeFor([{ line: 9, text: 'a' }, { line: 1234567, text: 'b' }], 80)).toEqual(['        9 | a', '  1234567 | b']);
   });
 });
+
+describe('a command inside a line', () => {
+  const command = String.raw`ctxdoc unlink clm-00000002 'src/a b.ts#it'\''s' --test 'x #y' --reason '<why>' -- '-a.ts'`;
+  const line = `What to do: let go of it: ${command}. Then look at it`;
+
+  it('has a line of its own in a terminal, that is never cut, and after it what to do with a quote', () => {
+    for (const columns of [20, 40, 80, 120]) {
+      const printed = linesFor(line, columns);
+      expect(printed).toContain(`    ${command}`);
+      expect(printed.map((one) => one.trim()).join(' ').replace(/ +/g, ' ')).toContain(String.raw`write each ' in it as '\''`);
+      expect(printed.at(-1)).not.toContain('Then look');
+    }
+  });
+
+  it('is left in its line for a file or a pipe', () => {
+    expect(linesFor(line, undefined)).toEqual([line]);
+  });
+
+  it('is found each time, and what follows goes further in', () => {
+    const printed = linesFor('Use ctxdoc confirm clm-00000002. Or ctxdoc reaffirm clm-00000002 --reason \'<why>\'', 80);
+    expect(printed.slice(0, 3)).toEqual(['Use ', '    ctxdoc confirm clm-00000002', '      Or ']);
+    expect(printed[3]).toBe("    ctxdoc reaffirm clm-00000002 --reason '<why>'");
+  });
+});

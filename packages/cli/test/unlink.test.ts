@@ -152,7 +152,9 @@ describe('the question', () => {
       `Why, as it will be kept: ${reason}`,
       '',
       'The claim is in doubt and stays in doubt until a person on the list of who can answer says that it is still true, also if the code goes back to what it was.',
-      `What to do about it after a yes: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason "<why>"`,
+      'What to do about it after a yes: if it is still true, a person on the list of who can answer can say so: ',
+      `    ctxdoc reaffirm ${bulk} --reason '<why>'`,
+      String.raw`  In what you write between the quotes of a command, write each ' in it as '\''`,
       'Who can answer:',
       '  Ada Example',
       '  Pedro Example',
@@ -229,7 +231,13 @@ describe('the question', () => {
     await otherQuantity();
     await edit(pricing, 'let subtotalCents = 0', 'let subtotalCents = 1');
     const all = await unlink({ id: tax, code: [order], tests: [taxTest] });
-    const first = (id: string): string => `\nWhat to do about it after a yes: tie it first to its code, with ctxdoc link ${id} and that code. Then, if it is still true: ctxdoc reaffirm ${id} --reason "<why>". If the claim is about no code, let go of that code after that, with ctxdoc unlink ${id}, that code and --reason "<why>"\n`;
+    // What follows a command goes further in, so joined() puts it at the end of the line of the command.
+    const first = (id: string): string => [
+      `\nWhat to do about it after a yes: tie it first to its code, with ctxdoc link ${id} and that code. Then, if it is still true: `,
+      `    ctxdoc reaffirm ${id} --reason '<why>'If the claim is about no code, let go of that code after that, with ctxdoc unlink ${id}, that code and --reason '<why>'`,
+      String.raw`  In what you write between the quotes of a command, write each ' in it as '\''`,
+      '',
+    ].join('\n');
     expect(whole(all)).toContain('\nWhat it is still tied to: nothing\n');
     expect(whole(all)).toContain(first(tax));
     expect(prompt(all)).toBe(`Let go of 1 piece of code and 1 test of ${tax}, and leave it in doubt and tied to no code? Only y or yes does it: `);

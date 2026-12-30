@@ -59,17 +59,22 @@ export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonl
   return codeFirst(claim, toMend) ?? tiesFirst(claim, recorded) ?? codeOfNoneFirst(claim, recorded) ?? recordsFirst(claim, recorded);
 }
 
-const why = '--reason "<why>"';
+const why = "--reason '<why>'";
 const reaffirmIt = (id: string): string => `ctxdoc reaffirm ${id} ${why}`;
 
-/** The command that lets go of those. A shell reads each one whole, and one that it could read as something else is said in words. */
+/**
+ * The command that lets go of those, to be copied. Between single quotes a shell reads nothing but a single quote, so what cannot
+ * be seen is all that is left for the person to write. A target that starts with a hyphen would be read as an option, so it goes after --.
+ */
 function unlinkIt(id: string, { code = [], tests = [] }: { code?: readonly string[]; tests?: readonly string[] }): string {
+  const quoted = (its: string): string => `'${its.replaceAll("'", String.raw`'\''`)}'`;
   const named = (target: string, inWords: string): string => {
-    if (/^[\w./@+][\w./@+#-]*$/.test(target)) return target;
-    return /["$`\\!]/.test(target) || target.startsWith('-') || visible(target) !== target ? inWords : `"${target}"`;
+    if (visible(target) !== target) return quoted(inWords);
+    return /^[\w./@+][\w./@+#-]*$/.test(target) ? target : quoted(target);
   };
-  const those = [...code.map((target) => named(target, '"<that code>"')), ...tests.map((target) => `--test ${named(target, '"<that test>"')}`)];
-  return `ctxdoc unlink ${id} ${those.join(' ')} ${why}`;
+  const last = code.filter((target) => target.startsWith('-')).map((target) => quoted(visible(target) === target ? target : '<that code>'));
+  const those = [...code.filter((target) => !target.startsWith('-')).map((target) => named(target, '<that code>')), ...tests.map((target) => `--test ${named(target, '<that test>')}`)];
+  return ['ctxdoc unlink', id, ...those, why, ...(last.length === 0 ? [] : ['--', ...last])].join(' ');
 }
 
 /** Whatever its status is: one that is in doubt for some of its code can have other code that is not there. */
@@ -95,32 +100,37 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[]): ComesFirst | u
 function tiesFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined {
   const its = recorded.byClaim.get(claim.id);
   const named = whyNotTiedToAll(claim, its, tiesNotThereOf(claim, recorded)).map((reason) => `it ${reason}`);
-  const notKnown = tiesNotKnown(claim, its).map(whyNotKnown);
+  const notKnown = whyNotKnown(tiesNotKnown(claim, its));
   if (named.length + notKnown.length === 0) return undefined;
   return {
     message: `${claim.id} cannot be reaffirmed while it lacks something that it was tied to. Nothing was saved`,
     lines: [...named, ...notKnown],
     // Of the others no reason of its doubt says anything.
-    ...(notKnown.length > 0 && { whatToDo: notKnown.join('. Besides, ') }),
+    ...(notKnown.length > 0 && { whatToDo: notKnown.join('. ') }),
   };
 }
 
-function whyNotKnown({ target, file, letGoIn, stops }: TieNotKnown): string {
-  const isMissing =
-    stops === undefined
-      ? []
-      : [
-          stops.inRing
-            ? 'Its answers come one after another in a ring, so nobody knows if one let go of it: put their records back from git as they were'
-            : `Whoever answered in ${stops.change} may have let go of it, and the claim has no such answer among its records: put that record back, for example from git`,
-        ];
-  return [
-    `it is not tied to ${target}, and ${file} has that tie`,
-    ...(letGoIn === undefined ? [] : [`${letGoIn} let go of it, but the claim as it is does not come from that answer`]),
-    ...isMissing,
-    // While any answer on the way back is not there, also one behind the one that confirmed it, link takes only a value that a record has.
-    `${isMissing.length > 0 ? 'If that cannot be done, tie' : 'Tie'} the claim to it again with ctxdoc link or, when link refuses it, put that tie back in the claim as it is there. If it has to go, let go of it then with ctxdoc unlink`,
-  ].join('. ');
+/** What is known of each of those ties and, one time, what to do. All in one line when there is only one. */
+function whyNotKnown(ties: readonly TieNotKnown[]): string[] {
+  if (ties.length === 0) return [];
+  const facts = ties.map(({ target, file, letGoIn }) =>
+    [`it is not tied to ${target}, and ${file} has that tie`, ...(letGoIn === undefined ? [] : [`${letGoIn} let go of it, but the claim as it is does not come from that answer`])].join('. '),
+  );
+  const isMissing = [
+    ...new Set(
+      ties.flatMap(({ stops }) => {
+        if (stops === undefined) return [];
+        return stops.inRing
+          ? ['Its answers come one after another in a ring, so nobody knows if one let go of it: put their records back from git as they were']
+          : [`Whoever answered in ${stops.change} may have let go of it, and the claim has no such answer among its records: put that record back, for example from git`];
+      }),
+    ),
+  ];
+  const [them, one] = ties.length === 1 ? ['it', 'it'] : ['each of them', 'one'];
+  // While any answer on the way back is not there, also one behind the one that confirmed it, link takes only a value that a record has.
+  const todo = `${isMissing.length > 0 ? 'If that cannot be done, tie' : 'Tie'} the claim to ${them} again with ctxdoc link or, when link refuses ${one}, put that tie back in the claim as it is there. If ${one} has to go, let go of it then with ctxdoc unlink`;
+  const all = [...facts, ...isMissing, todo];
+  return ties.length === 1 ? [all.join('. ')] : all;
 }
 
 /** A claim that nobody can compare with any code is good only if it was so when it was last answered (ADR-0025). */
@@ -172,6 +182,8 @@ function recordsFirst(claim: Claim, recorded: Recorded): ComesFirst | undefined 
 
 /** An id that no record has, for an answer that is not saved: its own is taken only when it is. */
 export const idOfNone = encodeId('chg', [0, 0, 0, 0, 0]);
+/** Another one, for an answer that comes before that one when neither is saved: with the same id they would make a ring. */
+export const idOfNoneBefore = encodeId('chg', [255, 255, 255, 255, 255]);
 
 /** What the records of that claim would say with one more answer about it, which is not saved. Only for that claim. */
 export function recordedWith(recorded: Recorded, answer: AnswerGiven): Recorded {

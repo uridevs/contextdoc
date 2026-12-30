@@ -180,7 +180,7 @@ describe('the question', () => {
       `  In doubt: ${price}: has changed since it was linked (the whole piece counts)`,
       '  Last confirmed by Pedro Example on that day, which says nothing of its code as it is now',
       '',
-      'Comments and layout are never compared, so the code of before may have other comments and another layout.',
+      'Comments and layout are never compared: they may have changed, also in code that has not.',
       '',
       `Code (whole piece, has changed): ${price}`,
       '  Before, as Pedro Example confirmed it on that day:',
@@ -223,7 +223,7 @@ describe('the question', () => {
     await confirm();
     const result = await ask();
     expect(question(result)).toContain('\nNothing that it is tied to has changed.\nWho can answer:\n');
-    expect(question(result)).not.toMatch(/Looking in git|Comments and layout|What changed|After a yes the claim/);
+    expect(question(result)).not.toMatch(/Looking in git|What changed|After a yes the claim/);
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now? Only y or yes does it: `);
   });
 
@@ -550,5 +550,122 @@ describe('who can answer, and what is saved', () => {
     expect(joined(late.stderr)).toContain('something is not as it was shown: start again');
     expect(await stored()).toEqual(before);
     expect(await reaffirm({ answer: () => { commit(); return Promise.resolve(yes); } })).toMatchObject({ code: 0 });
+  });
+});
+
+// What the reviews of part C found.
+
+describe('a command is never cut at the width of the terminal', () => {
+  const [path, name] = ['src/features/checkout/shipping-price.ts', 'computeShippingPrice'];
+  const shipping = `${path}#${name}`;
+
+  it.each([40, 80, 120])('in check, show, the refusal of reaffirm and the question of unlink, at %i columns', async (columns) => {
+    await mkdir(join(at(path), '..'), { recursive: true });
+    await writeFile(at(path), `export function ${name}(cents: number): number {\n  return cents;\n}\n`);
+    commit();
+    await link(price, shipping);
+    await confirm();
+    await edit(path, name, 'computeCost');
+    const terminal = { columns: () => columns };
+    const printed = [
+      (await run(['check'], { terminal })).stdout,
+      (await run(['show', 'prices'], { terminal })).stdout,
+      (await reaffirm({ terminal })).stderr,
+      (await run(['unlink', id, price, '--reason', 'It is not about this.'], { answer: no, terminal })).asked[0] ?? '',
+    ];
+    for (const out of printed) {
+      const commands = out.split('\n').filter((line) => line.includes('ctxdoc unlink clm-'));
+      expect(commands, out).not.toEqual([]);
+      for (const command of commands) expect(command).toBe(`    ctxdoc unlink ${id} ${shipping} --reason '<why>'`);
+      expect(joined(out)).toContain(String.raw`write each ' in it as '\''`);
+    }
+    const json = (await run(['show', 'prices', '--json'], { terminal })).stdout;
+    expect(json).toContain(`let go of where it was: ctxdoc unlink ${id} ${shipping} --reason '<why>'`);
+  });
+});
+
+describe('a test that nobody accepted is not shown as confirmed by somebody', () => {
+  const section = (result: Run): string => question(result).split(`\nTest (`)[1]?.split('\n\n')[0] ?? '';
+  const skip = async (): Promise<void> => { await edit(tests, "it('takes 10 % off'", "it.skip('takes 10 % off'"); await edit(tests, 'toBe(45)', 'toBe(46)'); };
+  const restore = (): Promise<void> => writeFile(at(tests), testCode);
+
+  it('when the confirm did not accept it', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await skip();
+    await confirm();
+    await restore();
+    const its = section(await ask());
+    expect(its).toContain('\n  Now, in a version that nobody accepted:\n');
+    expect(its).not.toContain('Pedro Example');
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['does not run', skip],
+    ['is gone', () => edit(tests, 'takes 10 % off', 'takes some off')],
+  ])('when the last yes did not accept it, because it %s', async (_, spoil) => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await spoil();
+    expect((await reaffirm()).code).toBe(0);
+    await restore();
+    await edit(tests, 'toBe(45)', 'toBe(47)');
+    const its = section(await ask());
+    expect(its).toContain('\n  Before, in a version that the last answer did not accept:\n');
+    expect(its).not.toContain('Pedro Example');
+  });
+});
+
+describe('what is said of the code', () => {
+  it('does not say that a whole piece has not changed when only its signature is known to be the same', async () => {
+    await link(price, '--signature');
+    await confirm();
+    await changePrice();
+    await unlink(price);
+    await link(price);
+    const result = await ask();
+    expect(question(result)).toContain(lines(
+      `Code (whole piece, nobody knows whether it changed): ${price}`,
+      '  Pedro Example let go of it on that day: It is not about this.',
+      '  Before, only the signature counted, and now the whole piece does. A yes keeps it so.',
+      '  The signature is as Pedro Example confirmed it on that day. Nobody knows whether the rest changed.',
+      '  Now:',
+    ));
+    expect(question(result)).toContain(lines('What may have changed:', `  Code (nobody knows whether it changed, with no code of before): ${price}`));
+    expect(prompt(result)).toContain('which may have changed in 1 place (it has no code of before to look at)');
+  });
+
+  it('says of comments and layout also when nothing changed', async () => {
+    await edit(shop, 'return copies', '// members only\n  return copies');
+    commit();
+    await link(price);
+    await confirm();
+    await edit(shop, 'members only', 'everybody');
+    expect(question(await ask())).toContain('\nComments and layout are never compared: they may have changed, also in code that has not.\n');
+  });
+
+  it('does not say that the code changed when only the stored value was changed by hand', async () => {
+    await link(price);
+    await confirm();
+    const [, rules = '', value = ''] = /fingerprint: (\S+:)([0-9a-f]+)/.exec(await readFile(at(capability), 'utf8')) ?? [];
+    await edit(capability, `${rules}${value}`, `${rules}${'0'.repeat(value.length)}`);
+    const result = await ask();
+    expect(question(result)).toContain(`\nCode (whole piece, has not changed): ${price}\n  Now, as Pedro Example confirmed it on that day:\n`);
+    expect(question(result)).not.toContain('It changed after it was linked');
+    expect(prompt(result)).not.toContain('changed and is again');
+  });
+});
+
+describe('the reason', () => {
+  it.each([['reaffirm'], ['unlink']])('is not the <why> of a command copied as it is: %s', async (command) => {
+    await link(price, limit);
+    await confirm();
+    await changePrice();
+    const before = await stored();
+    const result = await run([command, id, ...(command === 'unlink' ? [price] : []), '--reason', '<why>']);
+    expect(result).toMatchObject({ code: 2, asked: [] });
+    expect(result.stderr).toContain('write the reason in the place of <why>');
+    expect(await stored()).toEqual(before);
   });
 });

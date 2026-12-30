@@ -409,9 +409,9 @@ function tiesOfAnswersBefore(claim: Claim, its: ClaimRecords): RecordedTies[] {
 /** Any other thing to do about the status of a claim that has a doubt stored would lead out of it. */
 const putBackTheClaim = (claim: Claim): string => `put the claim back from git as it was. Without that it ${staysInDoubt(claim)}`;
 
-/** Until when, and where to see how it ends: that needs its code, which is not read here. Of one that is proposed no answer says so. */
+/** Until when. Of one that is proposed no answer says so. */
 export const staysInDoubt = ({ status }: { status?: string | undefined }): string =>
-  `stays in doubt${status === 'proposed' ? '' : ' until a person on the list of who can answer says that it is still true, and ctxdoc check says how'}`;
+  `stays in doubt${status === 'proposed' ? '' : ' until a person on the list of who can answer says that it is still true'}`;
 
 /** When a record is there several times, a claim that is what one of them says is good. */
 function fewestOf([first = [], ...others]: readonly Difference[][]): Difference[] {

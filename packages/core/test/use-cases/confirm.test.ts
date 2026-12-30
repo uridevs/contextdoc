@@ -503,7 +503,7 @@ describe('a claim that is not shown as inferred', () => {
     const why = await refused(() => askToConfirm(context, bulk));
     expect(why).toContain(`${bulk} is in doubt, so it cannot be confirmed. Nothing was saved`);
     expect(why).toContain(`In doubt: ${price}: has changed since it was linked`);
-    expect(why).toContain(`What to do: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason "<why>"`);
+    expect(why).toContain(`What to do: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason '<why>'`);
     expect(why).not.toMatch(/correct|retire|stays in doubt/);
   });
 
@@ -651,7 +651,7 @@ describe('what somebody writes by hand', () => {
   it('is an error: the record of the answer, deleted, and it says its name', async () => {
     await confirm();
     instead.set(`change/${answered}.yaml`, undefined);
-    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. Without it the claim stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how`);
+    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. Without it the claim stays in doubt until a person on the list of who can answer says that it is still true`);
   });
 
   const than = `than ${answerFile}, its last answer`;

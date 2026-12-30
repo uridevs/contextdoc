@@ -7,7 +7,7 @@ import { CommandError } from './command-error.js';
 import { filesOfTie, type KindOfTie, type TieNotThere } from './as-recorded.js';
 import { assertClaimId, findClaim } from './link.js';
 import { readWithRecords, tiesNotThereOf, type Recorded } from './lint.js';
-import { idOfNone, recordedWith, whatToDoAbout, type CodeToMend } from './reaffirmable.js';
+import { idOfNoneBefore, recordedWith, whatToDoAbout, type CodeToMend } from './reaffirmable.js';
 import { saveAnswer, type AnswerGiven, type SavedAnswer } from './save-answer.js';
 import { linesOfReasons, shownWithItsTies, type ShownStatus, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -167,7 +167,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
 
 /** What to do about the claim once those ties are let go. */
 function whatToDoAfter(question: UnlinkQuestion, notThere: Required<Ties>, recorded: Recorded, toMend: readonly CodeToMend[]): string | undefined {
-  const after = asLetGo(question, notThere, idOfNone, question.claim.provenance.recordedAt);
+  const after = asLetGo(question, notThere, idOfNoneBefore, question.claim.provenance.recordedAt);
   const gone = targetsOf(question.goes.code);
   return whatToDoAbout(after.claim, recordedWith(recorded, after), toMend.filter(({ target }) => !gone.includes(target)));
 }
@@ -205,6 +205,8 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
 
 /** Of every answer that needs one. */
 export function assertReason(reason: string): void {
+  // A command that the tool gives has it in the place of the reason, and it can be copied without writing one.
+  if (reason.trim() === '<why>') throw new CommandError('write the reason in the place of <why>. Nothing was saved');
   if (withoutWhatIsNotSeen(reason) === '') throw new CommandError('a reason is needed, to be kept with the answer. Nothing was saved');
   const wrong = problemsOfNewTexts({ reason });
   if (wrong.length > 0) throw new CommandError('the reason is not valid. Nothing was saved', wrong);

@@ -5,6 +5,7 @@ import { changeSince, textBefore, tiesBefore, type ChangeSince, type TextBefore,
 import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
+import type { ClaimRecords } from './as-recorded.js';
 import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
 import { asReaffirmed, leftOnce, testsOnce, whatComesFirst, whatGoesBack, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
@@ -111,9 +112,11 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     if (its === undefined) throw new Error('a tie has nothing of before');
     return its;
   };
+  // A value that no record made was changed by hand: that says nothing of the code. A reason of the status names it.
+  const made = valuesInRecords(recorded.byClaim.get(id));
   /** Of a target that is tied more than once, any of its ties. */
   const otherThanTied = (its: { target: string; change: ChangeSince }, ties: readonly (Anchor | TestRef)[]): { changedSinceTied?: true } =>
-    its.change === 'same' && ties.some((tie) => tie.target === its.target && nowOf(tie).is === 'changed') ? { changedSinceTied: true } : {};
+    its.change === 'same' && ties.some((tie) => tie.target === its.target && nowOf(tie).is === 'changed' && made.has(`${tie.target}\n${tie.fingerprint}`)) ? { changedSinceTied: true } : {};
   const anchors = leftOnce(claim.anchors, 'code', worthOfCode);
   const tests = testsOnce(claim);
   const text = textBefore(claim, recorded);
@@ -136,6 +139,12 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     ...{ lost, reason, name, list: recorded.people.list },
   };
   return { capability, question };
+}
+
+/** Each value that some record gave to a tie of the claim, with its target. */
+function valuesInRecords({ added = [], linked = [], answers = [] }: Partial<ClaimRecords> = {}): Set<string> {
+  const all = [...added.map(({ claim }) => claim), ...linked, ...answers.map(({ answer }) => answer)];
+  return new Set(all.flatMap((one) => [...('anchors' in one ? one.anchors : []), ...('tests' in one ? (one.tests ?? []) : [])].map(({ target, fingerprint }) => `${target}\n${fingerprint}`)));
 }
 
 function assertCanBeReaffirmed({ status: stored }: Claim, shown: ShownClaim): void {

@@ -59,7 +59,9 @@ function placesOf({ code, tests, letGo }: ReaffirmQuestion, found: FoundBefore):
   const placeOf = (its: CodeToReaffirm | TestToReaffirm | LetGoSince, kind: Place['kind'], isLetGo: boolean): Place => {
     const { before, change } = its;
     const looked = found.get(before);
-    const is = !('changedSinceTied' in its) ? change : 'mode' in its && its.mode !== modeOf(before) ? 'changed' : 'again';
+    // Only the signature of before is known, so of a part that counts more now nobody can say that it is the same.
+    const onlySignature = change === 'same' && 'mode' in its && modeOf(before) === 'signature' && its.mode !== 'signature';
+    const is = 'changedSinceTied' in its ? ('mode' in its && its.mode !== modeOf(before) ? 'changed' : 'again') : onlySignature ? 'not-known' : change;
     return { kind, target: before.target, isLetGo, is, before, ...(looked !== undefined && { found: looked }) };
   };
   return [...code.map((its) => placeOf(its, 'code', false)), ...tests.map((its) => placeOf(its, 'test', false)), ...letGo.map((its) => placeOf(its, its.before.kind, true))];
@@ -153,8 +155,8 @@ function listed(items: readonly string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
 }
 
-function isNotConfirmed({ tie, confirmed }: TieBefore): boolean {
-  return confirmed === undefined && !('because' in tie);
+function isNotConfirmed({ tie, confirmed, notAccepted }: TieBefore): boolean {
+  return confirmed === undefined && notAccepted === undefined && !('because' in tie);
 }
 
 /** All that a person has to see before saying that a claim is still true. Nothing is cut, and as whom they answer comes last here too. */
@@ -174,8 +176,8 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   why.forEach((one) => { line(`  ${one}`); });
   linesOfText(question).forEach(line);
   line('');
-  if (places.some((place) => place.found?.found === true)) {
-    line('Comments and layout are never compared, so the code of before may have other comments and another layout.');
+  if (places.some((place) => place.found?.found === true || isAsItWas(place))) {
+    line('Comments and layout are never compared: they may have changed, also in code that has not.');
     line('');
   }
   if (code.length === 0) line('Code: none');
@@ -228,6 +230,11 @@ function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestio
     printPassages('  Now:', passages, printer);
     return;
   }
+  if (place.is === 'not-known' && its.change === 'same') {
+    line(`  The signature is ${asBefore(before)}. Nobody knows whether the rest changed.`);
+    printPassages('  Now:', passages, printer);
+    return;
+  }
   printBeforeAndNow(place, passages, printer);
 }
 
@@ -277,8 +284,9 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
     else printPassages(title, now, printer, its);
   };
   if (is === 'same' || is === 'again') {
-    const title = is === 'again' ? '  It changed after it was linked, and now it is again' : before.confirmed === undefined ? '  Nobody has confirmed it yet. Now,' : '  Now,';
-    nowTitled(`${title} ${is === 'again' ? asBefore(before) : before.confirmed === undefined ? 'as it was first tied' : asConfirmed(before.confirmed)}:`, notes);
+    const isNew = before.confirmed === undefined && before.notAccepted === undefined;
+    const title = is === 'again' ? '  It changed after it was linked, and now it is again' : isNew ? '  Nobody has confirmed it yet. Now,' : '  Now,';
+    nowTitled(`${title} ${is !== 'again' && isNew ? 'as it was first tied' : asBefore(before)}:`, notes);
     return;
   }
   if ('because' in tie) {
@@ -301,7 +309,14 @@ function printPassages(title: string, passages: readonly Passage[], { line, code
 
 const dayOf = (recordedAt: string): string => recordedAt.slice(0, 10);
 const asConfirmed = ({ name, recordedAt }: { name: string; recordedAt: string }): string => `as ${name} confirmed it on ${dayOf(recordedAt)}`;
-const asBefore = ({ confirmed }: TieBefore): string => (confirmed === undefined ? 'as it was first tied, which nobody has confirmed' : asConfirmed(confirmed));
+const notAcceptedInWords: Readonly<Record<NonNullable<TieBefore['notAccepted']>, string>> = {
+  'by-nobody': 'in a version that nobody accepted',
+  'by-that-answer': 'in a version that the last answer did not accept',
+};
+function asBefore({ confirmed, notAccepted }: TieBefore): string {
+  if (notAccepted !== undefined) return notAcceptedInWords[notAccepted];
+  return confirmed === undefined ? 'as it was first tied, which nobody has confirmed' : asConfirmed(confirmed);
+}
 
 const whyNoCode: Readonly<Record<WhyNoValue | Exclude<WhyNoCode['is'], 'git-cannot-be-read'>, string>> = {
   'record-not-there': 'the record of an answer is not there or cannot be read',

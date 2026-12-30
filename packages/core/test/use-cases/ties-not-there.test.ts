@@ -512,7 +512,7 @@ describe('unlink, on a tie that is not there', () => {
     await takeOut(notice);
     expect((await askToUnlink(context, asked({ targets: [notice] }))).leaves).toEqual({
       ...{ inDoubt: true, noCode: false },
-      whatToDo: `tie it first to its code, with ctxdoc link ${rule} and that code. Then, if it is still true: ctxdoc reaffirm ${rule} --reason "<why>". If the claim is about no code, let go of that code after that, with ctxdoc unlink ${rule}, that code and --reason "<why>"`,
+      whatToDo: `tie it first to its code, with ctxdoc link ${rule} and that code. Then, if it is still true: ctxdoc reaffirm ${rule} --reason '<why>'. If the claim is about no code, let go of that code after that, with ctxdoc unlink ${rule}, that code and --reason '<why>'`,
     });
   });
 
@@ -560,7 +560,7 @@ describe('unlink, on a tie that is not there', () => {
     const file = await link([price, notice]);
     await confirm();
     deleted.add(nameOf(await letGo({ targets: [notice] })));
-    expect((await problems()).join()).toContain('Without it the claim stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says how');
+    expect((await problems()).join()).toContain('Without it the claim stays in doubt until a person on the list of who can answer says that it is still true');
     await editClaim(({ provenance: { recordedBy, recordedAt, changeId, atCommit }, ...before }) => {
       const claim: Claim = { ...before, status: 'inferred', provenance: { recordedBy, recordedAt, changeId, atCommit } };
       delete claim.answeredIn;
