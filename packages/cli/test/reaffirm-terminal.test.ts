@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, env, fg, fgOnceTyped, firstCheck, noTerminal, noTurn, openTerminal, repository, stoppedByCtrlZ, typedAtTheShell, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, env, fg, fgOnceTyped, fgOnceTypedStartedBy, firstCheck, noTerminal, noTurn, openTerminal, repository, stoppedByCtrlZ, typedAtTheShell, type Opened, type Options } from './real-terminal.js';
 
 // The question of reaffirm (ADR-0025, "What an answer does"), with the real program in a real terminal. How an answer is read
 // is the same as in confirm, and confirm-terminal.test.ts has more of it. Everything else is in reaffirm.test.ts.
@@ -116,6 +116,17 @@ describe('the question of reaffirm in a real terminal', { timeout: 60_000 }, () 
     expect(await stored()).toEqual(before);
     expect(rest).toEqual({ code: 1, asItWas: true });
     expect(screen).toContain(askedAgain);
+  });
+
+  it.each([['by the shell', fgOnceTyped], ...fgOnceTypedStartedBy])('does not count a y and Enter typed while Ctrl-Z had it stopped, when it is started %s', async (_, through) => {
+    const before = await stored();
+    const terminal = open({ through });
+    await terminal.seen(prompt);
+    await typedAtTheShell(terminal, workspace, 'y\r');
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    expect((await terminal.ended).code).toBe(1);
+    expect(await stored()).toEqual(before);
   });
 
   it('is asked again whole after Ctrl-Z and fg, with all that a yes does', async () => {
