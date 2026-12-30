@@ -3,8 +3,9 @@ import { changeId, claimId, isAnswerOp, type Capability, type ChangeRecord, type
 import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
+import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
+import { whatToDoAbout } from './reaffirmable.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
@@ -50,19 +51,19 @@ export interface NotRead extends LintProblem {
 export async function lintStore(store: Store): Promise<LintProblem[]> {
   // views/ is never read here, and one that leads nowhere would go unsaid.
   await store.assertFolders();
-  return (await readWholeStore(store)).problems;
+  return (await readWholeStore(store, { sendsToCheck: true })).problems;
 }
 
 /**
  * Reads every document of a store, and says what is wrong in each one and what is missing between them
  * (ADR-0024, "What is missing, and what cannot be read"). It goes on past each problem and changes nothing.
  */
-export async function readWholeStore(store: Store): Promise<StoreReading> {
-  const first = await readOnce(store);
+export async function readWholeStore(store: Store, asked: Asked = {}): Promise<StoreReading> {
+  const first = await readOnce(store, asked);
   if (first.problems.length === 0) return first;
   // Whoever only reads does not wait for a command that writes, and may look between its two writes: the
   // record is there and its claim is not yet. Only what a second look finds too is wrong.
-  const again = await readOnce(store);
+  const again = await readOnce(store, asked);
   const seen = new Set(first.problems.map(({ file, problem }) => `${file}\0${problem}`));
   const notThereBefore = keysOfNotThere(first.capabilities, first.recorded);
   return { ...again, recorded: { ...again.recorded, notThereBefore }, problems: again.problems.filter(({ file, problem }) => seen.has(`${file}\0${problem}`)) };
@@ -103,10 +104,15 @@ function whichToLeave(copies: readonly CheckedClaim[], its: ClaimRecords | undef
   return [...(inDoubt ? ['in doubt'] : []), ...(isAnswered ? ['as its last answer left it'] : [])].join(', ');
 }
 
+/** `sendsToCheck`: for lint, which does not say what to do about a claim in doubt: check does, and of some it has nothing to say. */
+interface Asked {
+  sendsToCheck?: boolean;
+}
+
 type Report = (file: string, problem: string, names?: readonly string[]) => void;
 
 // A file that fails its schema still counts for the checks across files, with what can be read of it.
-async function readOnce(store: Store): Promise<StoreReading> {
+async function readOnce(store: Store, { sendsToCheck = false }: Asked): Promise<StoreReading> {
   const problems: LintProblem[] = [];
   const report: Report = (file, problem, names) => {
     problems.push({ file, problem, ...(names !== undefined && { names }) });
@@ -138,8 +144,9 @@ async function readOnce(store: Store): Promise<StoreReading> {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
       const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt' }) : [...whyNotWhatIsRecorded(whole, recorded), ...whatIsMissingOf(whole, recorded)];
+      const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
       why.forEach((reason) => {
-        report(file, `claim ${id} ${reason}`);
+        report(file, `claim ${id} ${reason}${checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : ''}`);
       });
     }
   }

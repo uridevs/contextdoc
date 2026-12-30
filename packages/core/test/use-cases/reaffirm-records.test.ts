@@ -34,6 +34,7 @@ import {
 } from '../../src/index.js';
 import { peopleRecord } from '../../src/testing/index.js';
 import { reaffirmByHand } from './reaffirm-by-hand.js';
+import { asCheckNames } from '../as-shown.js';
 
 // ADR-0024, "What is kept of an answer" and "Every answer has its record": what everything that reads the records says of
 // an answer that reaffirms. Its record is written by the test.
@@ -154,7 +155,7 @@ const shown = async (): Promise<ShownClaim> => {
 /** What lint says, once it is sure that check says the same. */
 async function problems(): Promise<string[]> {
   const said = await lintStore(store);
-  expect((await checkClaims({ store, anchoring })).problems).toEqual(said);
+  expect((await checkClaims({ store, anchoring })).problems).toEqual(asCheckNames(said));
   return said.map(({ file, problem }) => `${file}: ${problem}`);
 }
 const says = (reason: string): string => `capabilities/${pricing}.yaml: claim ${rule} ${reason}`;

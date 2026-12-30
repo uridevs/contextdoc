@@ -546,7 +546,7 @@ describe('a tie that was changed by hand before another one was let go', () => {
     expect(await problems()).toBe('');
     await withTie(target, (tie) => ({ ...tie, [field]: third }));
     const was = (good as unknown as Record<string, string | undefined>)[field];
-    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true' : `put back "${was}"`}`);
+    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says what to do' : `put back "${was}"`}`);
     await withTie(target, (tie) => (was === undefined ? without(field)(tie) : { ...tie, [field]: was }));
     expect(await tieNow(target)).toEqual(good);
     expect(await problems()).toBe('');
@@ -605,7 +605,7 @@ describe('the messages about a claim that was left in doubt', () => {
   async function messages(): Promise<string> {
     const lint = (await lintStore(store)).map(({ problem }) => problem);
     const { problems, toReview } = await checkClaims({ store, anchoring });
-    expect(problems.map(({ problem }) => problem)).toEqual(lint);
+    expect(problems.map(({ problem }) => problem)).toEqual(lint.map((one) => one.replace(/, and ctxdoc check says what to do$/, '')));
     expect(toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');
@@ -663,7 +663,7 @@ describe('the messages about a claim that was left in doubt', () => {
     it('say to put the claim back when answeredIn is taken out too, and name the tie that was let go: no answer of the claim says so any more', async () => {
       await writeOver();
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
-      const back = 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true';
+      const back = 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says what to do';
       const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was`;
       expect(await lintNow()).toEqual(
         wasConfirmed

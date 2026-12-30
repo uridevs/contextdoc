@@ -2033,3 +2033,49 @@ describe('a tie that only a link has, with the record of an answer lost', () => 
     expect(await problems()).toEqual([]);
   });
 });
+
+describe('lint on a claim in doubt says to run check when check says what to do about it, and only then', () => {
+  const until = 'until a person on the list of who can answer says that it is still true';
+  const sends = `${until}, and ctxdoc check says what to do`;
+  /** The lines of lint that say until when, once it is sure that check, which names the same, sends nowhere. */
+  async function untilWhen(): Promise<string[]> {
+    const { problems: named } = await checkClaims({ store, anchoring });
+    expect(named.filter(({ problem }) => problem.includes('ctxdoc check'))).toEqual([]);
+    return (await problems()).filter((one) => one.includes(until));
+  }
+  /** Confirmed, its code changed, reaffirmed: the record that brought it and two answers. */
+  async function answeredTwice(): Promise<[string, string]> {
+    await link([price]);
+    const first = await confirm();
+    code.set(price, 'other');
+    return [first, await reaffirm()];
+  }
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['the record that brought it is lost', async () => { await answeredTwice(); await editClaim((claim) => ({ ...claim, status: 'in-doubt' })); lose(added); }],
+    ['its last answer is lost', async () => { lose((await answeredTwice())[1]); }],
+    ['an answer before the last one is lost, and the last one confirms nothing', async () => {
+      await link([price, notice]);
+      const first = await confirm();
+      code.set(price, 'other');
+      await letGo({ targets: [notice] });
+      lose(first);
+    }],
+    ['its status says in doubt and no answer left it so', async () => { await link([price]); await editClaim((claim) => ({ ...claim, status: 'in-doubt' })); }],
+  ])('sends to check: %s', async (_, leave) => {
+    await leave();
+    expect(await whatToDo()).toBeDefined();
+    const said = await untilWhen();
+    expect(said.length).toBeGreaterThan(0);
+    for (const line of said) expect(line.endsWith(sends), line).toBe(true);
+  });
+
+  it('does not send to check when only the reasons say how to end it: its last answer lost, and the record that brought it discarded', async () => {
+    lose((await answeredTwice())[1]);
+    await editRecord(added, (record) => ({ ...record, status: 'discarded' }));
+    expect(await whatToDo()).toBeUndefined();
+    const said = await untilWhen();
+    expect(said.length).toBeGreaterThan(0);
+    for (const line of said) expect(line.endsWith(until), line).toBe(true);
+  });
+});

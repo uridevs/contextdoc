@@ -116,7 +116,7 @@ describe('the question of unlink in a real terminal', { timeout: 60_000 }, () =>
     expect(screen).toContain(askedAgain);
   });
 
-  it.each([['by the shell', fgOnceTyped], ...fgOnceTypedStartedBy])('does not count a y and Enter typed while Ctrl-Z had it stopped, when it is started %s', async (_, through) => {
+  it.each([['by the shell', fgOnceTyped] as const, ...fgOnceTypedStartedBy])('does not count a y and Enter typed while Ctrl-Z had it stopped, when it is started %s', async (_, through) => {
     const before = await stored();
     const terminal = open({ through });
     await terminal.seen(prompt);
