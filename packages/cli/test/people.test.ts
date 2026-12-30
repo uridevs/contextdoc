@@ -289,6 +289,10 @@ describe('people start', () => {
     expect(await stored()).toEqual(before);
   });
 
+  it('with no terminal says that a person has to run it, who need not be on any list', async () => {
+    expect((await run(['people', 'start'], pipe)).stderr.replace(/\n {6}/g, '')).toContain('Nothing was saved: a person has to run it in a terminal, with no pipe and no file\n');
+  });
+
   it.each([
     ['them', [pedro], `${pedro} is already on the list of who can answer`],
     ['another', [ada], 'the list of who can answer already has somebody'],
@@ -340,6 +344,10 @@ describe.each([
     expect(result).toMatchObject({ code: code === 130 ? 130 : 1, stderr: '' });
     expect(result.stdout).toMatch(/\nNothing was saved: the list of who can answer did not change\.\n$/);
     expect(await stored()).toEqual(before);
+  });
+
+  it('with no terminal says that somebody who is on the list has to run it', async () => {
+    expect((await change(pipe)).stderr.replace(/\n {6}/g, '')).toContain('Nothing was saved: a person who is on the list of who can answer, which ctxdoc people shows, has to run it in a terminal, with no pipe and no file\n');
   });
 
   it.each(refused)('is refused before the question when nobody can answer: %s', async (_, options, why) => {

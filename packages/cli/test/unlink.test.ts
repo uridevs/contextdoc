@@ -367,7 +367,7 @@ describe('any other answer', () => {
 
 describe('what is refused before the question', () => {
   const agent = 'ctxdoc: a person has to answer this, and it was started by an agent, or in a terminal that an agent opened. Nothing was saved: a person can run it in a terminal that no agent opened\n';
-  const noInput = 'ctxdoc: unlink asks a question and waits for the answer in a terminal, and its input is not one. Nothing was saved: run it in a terminal, with no pipe and no file\n';
+  const noInput = 'ctxdoc: unlink asks a question and waits for the answer in a terminal, and its input is not one. Nothing was saved: a person who is on the list of who can answer, which ctxdoc people shows, has to run it in a terminal, with no pipe and no file\n';
   const isRefused = async (args: string[], options: Options = {}): Promise<string> => {
     const before = await stored();
     const result = await run(args, options);

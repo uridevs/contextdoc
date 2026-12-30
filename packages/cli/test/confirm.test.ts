@@ -330,7 +330,7 @@ describe('who is refused before anything is shown', () => {
   const output = (columns: number | undefined): Partial<Terminal> => ({ columns: (its) => (its === 'stdout' ? columns : 80) });
   const [input, both] = [{ input: false }, { input: false, ...output(undefined) }];
   const agent = 'ctxdoc: a person has to answer this, and it was started by an agent, or in a terminal that an agent opened. Nothing was saved: a person can run it in a terminal that no agent opened\n';
-  const noTerminal = (what: string): string => `ctxdoc: confirm asks a question and waits for the answer in a terminal, and ${what}. Nothing was saved: run it in a terminal, with no pipe and no file\n`;
+  const noTerminal = (what: string): string => `ctxdoc: confirm asks a question and waits for the answer in a terminal, and ${what}. Nothing was saved: a person who is on the list of who can answer, which ctxdoc people shows, has to run it in a terminal, with no pipe and no file\n`;
 
   it.each<[string, Options, string]>([
     ['the input', { terminal: input }, noTerminal('its input is not one')],

@@ -672,9 +672,12 @@ function personAt({ env, terminal }: CliEnvironment, command: string): { termina
     ...(terminal?.columns('stdout') === undefined ? ['its output'] : []),
   ];
   if (terminal === undefined || missing.length > 0) {
+    // With no terminal it is most often a script or an agent that reads this, and it could put one there by itself. So it says who
+    // has to run it: all but the command that starts the list are only for somebody who is on it.
+    const who = command === 'people start' ? 'a person' : 'a person who is on the list of who can answer, which ctxdoc people shows,';
     return {
       why: `${command} asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one`,
-      todo: 'run it in a terminal, with no pipe and no file',
+      todo: `${who} has to run it in a terminal, with no pipe and no file`,
     };
   }
   return { terminal };

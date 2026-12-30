@@ -523,7 +523,7 @@ describe('who can answer, and what is saved', () => {
 
   it.each<[string, () => Promise<Run>, RegExp]>([
     ['an agent', () => reaffirm({ extra: { CLAUDE_CODE_CHILD_SESSION: '1' } }), /a person has to answer this, and it was started by an agent/],
-    ['with no terminal', () => reaffirm({ terminal: { input: false } }), /reaffirm asks a question and waits for the answer in a terminal, and its input is not one/],
+    ['with no terminal', () => reaffirm({ terminal: { input: false } }), /reaffirm asks a question and waits for the answer in a terminal, and its input is not one\. Nothing was saved: a person who is on the list of who can answer, which ctxdoc people shows, has to run it in a terminal, with no pipe and no file/],
     ['somebody who is not on the list', () => { git('config', 'user.name', 'Marta Example'); return reaffirm(); }, /Marta Example, the name in git config user.name, is not on the list/],
     ['with no reason', () => run(['reaffirm', id]), /--reason/],
     ['with a blank reason', () => run(['reaffirm', id, '--reason', ' ']), /a reason is needed/],
