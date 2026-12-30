@@ -2,6 +2,7 @@ import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
+import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
@@ -19,6 +20,8 @@ export interface CodeReason extends Reason {
 export interface Why {
   /** Why it is not what its change records say, each to be read after its id. Any of them puts it in doubt. */
   records: string[];
+  /** Why the doubt that is stored does not end with the code as it was: a tie was let go meanwhile (ADR-0025). */
+  letGo?: string;
   code: CodeReason[];
   /** None of them changes what is shown of it (ADR-0025). */
   tests: Reason[];
@@ -30,36 +33,58 @@ export type ShownStatus = Claim['status'] | 'not-checked';
 /** A claim as every command shows it: its status is the one that is shown, and not always the one that is stored. */
 export interface ShownClaim extends Omit<Claim, 'status'> {
   status: ShownStatus;
+  /** Only in a claim that has no code and could have some: it informs, and takes no place of its status (ADR-0025). */
+  notTied?: true;
   /** Only when there is something to say. */
   why?: Why;
+}
+
+/** The status as a person reads it, with the mark of a claim that is tied to no code. */
+export function statusInWords({ status, notTied }: Pick<ShownClaim, 'status' | 'notTied'>): string {
+  return notTied === true ? `${status}, not tied` : status;
+}
+
+/** Whether a claim has that mark. What a capability is for is not in one piece of code. A test is not code. */
+export function isNotTied({ kind, anchors }: Claim): boolean {
+  return anchors.length === 0 && kind !== 'purpose';
 }
 
 /** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
 export function linesOfWhy(claim: ShownClaim): string[] {
   const last = lastConfirmed(claim);
-  const { records, code, tests } = claim.why ?? { records: [], code: [], tests: [] };
+  const { records, letGo, code, tests }: Why = claim.why ?? { records: [], code: [], tests: [] };
   return [
     ...records.map((reason) => `In doubt: it ${reason}`),
+    ...(letGo === undefined ? [] : [`In doubt: ${letGo}`]),
     ...code.map(({ target, problem, inDoubt }) => `${inDoubt ? 'In doubt' : 'Not checked'}: ${target}: ${problem}`),
     ...(last === undefined ? [] : [last]),
     ...tests.map(({ target, problem }) => `To review: ${target}: ${problem}`),
   ];
 }
 
-/**
- * Who confirmed a claim, or who did it last when it is in doubt or not checked: then it does not say that the claim is
- * good. Nothing of a claim that is not what its records say, because the name can be what somebody wrote by hand.
- */
-export function lastConfirmed({ status, why, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
-  if (confirmedBy === undefined || (why?.records ?? []).length > 0) return undefined;
+/** Who confirmed a claim, or who did it last when it is in doubt or not checked: then it does not say that the claim is good. */
+export function lastConfirmed({ status, provenance: { confirmedBy, confirmedAt } }: ShownClaim): string | undefined {
+  if (confirmedBy === undefined) return undefined;
   const who = `${confirmedBy.name}${confirmedAt === undefined ? '' : ` on ${confirmedAt.slice(0, 10)}`}`;
   if (status === 'confirmed') return `Confirmed by ${who}`;
   return status === 'in-doubt' || status === 'not-checked' ? `Last confirmed by ${who}, which says nothing of its code as it is now` : undefined;
 }
 
-/** Whether a person accepted a test, as its records say (ADR-0025). If the test has changed since, that is among the reasons. */
-export function isAccepted({ why }: ShownClaim, { acceptedIn }: TestRef): boolean {
-  return acceptedIn !== undefined && (why?.records ?? []).length === 0;
+/** Whether a person accepted a test of a claim as it is shown (ADR-0025). If the test has changed since, that is among the reasons. */
+export function isAccepted({ acceptedIn }: TestRef): boolean {
+  return acceptedIn !== undefined;
+}
+
+/**
+ * A claim without who confirmed it nor which of its tests were accepted, for when it is not what its records say or not as it
+ * was confirmed: then a name would stand next to what that person never saw, or be what somebody wrote by hand.
+ */
+function withoutWhoConfirmed(claim: Claim): Claim {
+  const without = { ...claim, provenance: { ...claim.provenance } };
+  delete without.provenance.confirmedBy;
+  delete without.provenance.confirmedAt;
+  if (claim.tests === undefined) return without;
+  return { ...without, tests: claim.tests.map((test) => { const its = { ...test }; delete its.acceptedIn; return its; }) };
 }
 
 /**
@@ -71,31 +96,74 @@ export function isAccepted({ why }: ShownClaim, { acceptedIn }: TestRef): boolea
 export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
   const looked = claims.filter(({ status }) => status !== 'retired');
-  const found = anchoring === undefined ? new Map<Anchor | TestRef, Found>() : await lookAt(looked, anchoring);
-  return claims.map((claim) => {
-    if (claim.status === 'retired') return claim;
-    const records = whyNotWhatIsRecorded(claim, recorded);
-    const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found.get(anchor)) ?? []);
-    const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
-    const tests = (claim.tests ?? []).flatMap((test) => problemOfTest(test, found.get(test), same) ?? []);
-    const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
-    // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
-    const notChecked = anchoring === undefined ? claim.anchors.length > 0 : code.length > 0;
-    return {
-      ...claim,
-      status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
-      ...(records.length + code.length + tests.length > 0 && { why: { records, code, tests } }),
-    };
-  });
+  const found = anchoring === undefined ? undefined : await lookAt(looked, anchoring);
+  return claims.map((claim) => shownAs(claim, recorded, found));
+}
+
+/** How a tie is now, in the few words that a question needs. Code that a claim cannot be tied to counts as not there, and what cannot be compared, as what cannot be read. */
+export interface TieNow {
+  is: 'same' | 'changed' | 'not-there' | 'cannot-be-read';
+  /** The value that it has now, when it has one. */
+  now?: string;
+}
+
+type Ties = Pick<Claim, 'anchors' | 'tests'>;
+
+/** What is shown of one claim and how each of its ties is now, by one look at the code. The others are ties that it does not have. */
+export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow }> {
+  const found = await lookAt([claim, others], anchoring);
+  const nowOf = (tie: Anchor | TestRef): TieNow => {
+    const its = found.get(tie);
+    if (its === undefined) throw new Error('a tie was not looked at');
+    switch (its.is) {
+      case 'same':
+      case 'changed':
+        return { is: its.is, now: its.now };
+      case 'not-there':
+      case 'cannot-be-tied':
+        return { is: 'not-there' };
+      case 'cannot-be-read':
+      case 'cannot-be-compared':
+      case 'without-title':
+        return { is: 'cannot-be-read' };
+    }
+  };
+  return { shown: shownAs(claim, recorded, found), nowOf };
+}
+
+/** With nothing found the code was not looked at. */
+function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined): ShownClaim {
+  if (claim.status === 'retired') return claim;
+  const records = whyNotWhatIsRecorded(claim, recorded);
+  const its = recorded.byClaim.get(claim.id);
+  const since = inDoubtSince(claim, its);
+  const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
+  const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
+  const tests = (claim.tests ?? []).flatMap((test) => problemOfTest(test, found?.get(test), same) ?? []);
+  const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
+  // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
+  const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
+  return {
+    ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
+    status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
+    ...(isNotTied(claim) && { notTied: true as const }),
+    ...((since !== undefined || records.length + code.length + tests.length > 0) && {
+      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests },
+    }),
+  };
+}
+
+function letGoInDoubt(file: string): string {
+  return `when a tie was let go in ${file}, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was`;
 }
 
 /** What there is now where a claim is tied. The words are not chosen here. */
-type Found = { is: 'same' } | { is: 'changed' } | { is: UnresolvedReason; problem: string } | { is: 'without-title' };
+type Found = { is: 'same' | 'changed'; now: string } | { is: UnresolvedReason; problem: string } | { is: 'without-title' };
 
 type Looked = [tie: Anchor | TestRef, found: Found];
 
 /** Looks at everything that the claims are tied to. */
-async function lookAt(claims: readonly Claim[], anchoring: Anchoring): Promise<Map<Anchor | TestRef, Found>> {
+async function lookAt(claims: readonly Ties[], anchoring: Anchoring): Promise<Map<Anchor | TestRef, Found>> {
   const asks = claims.flatMap(({ anchors, tests = [] }) => [
     ...anchors.map((tie) => ({ target: tie.target, ask: async (): Promise<Looked> => [tie, await lookAtCode(anchoring, tie)] })),
     ...tests.map((tie) => ({ target: tie.target, ask: async (): Promise<Looked> => [tie, await lookAtTest(anchoring, tie)] })),
@@ -136,7 +204,7 @@ async function lookAtTest(anchoring: Anchoring, { target, fingerprint }: TestRef
 async function compared(resolving: Promise<{ ok: true; fingerprint: string } | Unresolved>, fingerprint: string): Promise<Found> {
   const now = await orCannotBeRead(resolving);
   if (!now.ok) return { is: now.reason, problem: now.problem };
-  return { is: now.fingerprint === fingerprint ? 'same' : 'changed' };
+  return { is: now.fingerprint === fingerprint ? 'same' : 'changed', now: now.fingerprint };
 }
 
 /** With one more reason: the system does not let the file be read. The rest are looked at all the same. */

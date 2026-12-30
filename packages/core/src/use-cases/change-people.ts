@@ -30,7 +30,7 @@ export interface ChangePeopleQuestion {
   list: readonly string[];
   /** Whoever comes in, and a change of the list took out before. Whoever joins two branches may not know it. */
   takenOutBefore: readonly string[];
-  /** Whoever comes in, was never added before and gave the last answer of a claim, which counts after a yes. */
+  /** Whoever comes in, was never added before and gave an answer that a claim is good by, which counts after a yes. */
   answered: readonly string[];
   /** Whoever the command does not name, is in one of the last records and not in all of them, and so will not be on the list. */
   out: readonly string[];

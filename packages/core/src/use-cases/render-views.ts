@@ -1,6 +1,6 @@
 import { renderCapabilityViews } from '../views/render.js';
-import { readCapability, readListedCapability } from './capabilities.js';
-import { shownIn, type ShowContext } from './show.js';
+import { readCapability } from './capabilities.js';
+import { everyCapability, shownIn, type ShowContext } from './show.js';
 
 export interface WrittenViews {
   /** The ids of the views, in the order in which they were written. */
@@ -17,12 +17,7 @@ export function renderStoreViews(context: ShowContext, capability?: string): Pro
 async function writeViews(context: ShowContext, capability: string | undefined): Promise<WrittenViews> {
   const { store, anchoring } = context;
   // Every capability is read before any view is written, so a broken one stops the run whole.
-  const capabilities = await shownIn(
-    context,
-    capability === undefined
-      ? await Promise.all((await store.list('capability')).map((id) => readListedCapability(store, id)))
-      : [await readCapability(store, capability)],
-  );
+  const capabilities = await shownIn(context, async () => (capability === undefined ? everyCapability(store) : [await readCapability(store, capability)]));
   const views: string[] = [];
   for (const view of capabilities.flatMap((one) => renderCapabilityViews(one, { codeLookedAt: anchoring !== undefined }))) {
     await store.write('view', view.id, view.text);

@@ -1,11 +1,10 @@
-import type { Actor, Anchor, AnchorMode, Capability, ChangeRecord, Claim, TestRef, TestStrength } from '../model/schemas.js';
-import { serializeDocument } from '../model/serialize.js';
+import type { Anchor, AnchorMode, Capability, Claim, TestRef, TestStrength } from '../model/schemas.js';
 import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
-import { documentPath, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
-import { afterItsRecord, assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { readRecorded } from './lint.js';
+import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
+import { readWithRecords } from './lint.js';
+import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
 
@@ -59,11 +58,29 @@ export function askToConfirm(context: ConfirmContext, id: string): Promise<Confi
  * The second step, for a yes: the claim is confirmed only if everything is as it was shown. Another claim of its
  * capability can have changed meanwhile, and stays as it is.
  */
-export function confirmClaim(context: ConfirmContext, shown: ConfirmQuestion): Promise<{ claim: Claim; changeRecord: ChangeRecord; changeFile: string }> {
+export function confirmClaim(context: ConfirmContext, shown: ConfirmQuestion): Promise<SavedAnswer> {
   const { store } = context;
   return saveAsShown(store, shown, () => prepare(context, shown.claim.id), ({ capability, claim, question }) => {
-    const answer = answered(claim, question, { change: context.ids.next('chg'), recordedAt: timestampOf(context.clock) });
-    return write(store, capability, claim, answer);
+    const change = context.ids.next('chg');
+    const recordedAt = timestampOf(context.clock);
+    const { id, answeredIn, text, anchors } = claim;
+    const tests = testsAccepted(claim, question, change);
+    return saveAnswer(store, {
+      ...{ capability, before: claim, change, name: question.name },
+      claim: {
+        ...claim,
+        status: 'confirmed',
+        answeredIn: change,
+        ...(tests !== undefined && { tests }),
+        provenance: { ...claim.provenance, confirmedBy: { type: 'human', name: question.name }, confirmedAt: recordedAt },
+      },
+      intent: `Confirm ${id} of ${capability.id}.`,
+      operation: {
+        ...{ op: 'confirm', claim: id, recordedAt },
+        ...(answeredIn !== undefined && { after: answeredIn }),
+        ...{ status: 'confirmed', text, anchors, ...(tests !== undefined && { tests }) },
+      },
+    });
   });
 }
 
@@ -72,25 +89,24 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const { store, anchoring } = context;
   assertClaimId(id);
   const inGit = await context.nameInGit();
-  // The claim is read before the records: see readRecorded.
-  const { capability, claim } = await findClaim(context, id);
-  const recorded = await readRecorded(store);
+  const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   const [shown] = await shownClaims([claim], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');
-  assertInferred(shown);
+  assertInferred(shown, claim);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
   const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
   return { capability, claim, question: { capability: capability.id, claim, code, tests, name, list: recorded.people.list } };
 }
 
-function assertInferred(shown: ShownClaim): void {
+function assertInferred(shown: ShownClaim, stored: Claim): void {
   const { id, status } = shown;
   switch (status) {
     case 'inferred':
       return;
     case 'in-doubt':
-      throw new CommandError(`${id} is in doubt, so it cannot be confirmed: a person has to reaffirm, correct or retire it. Nothing was saved`, linesOfWhy(shown));
+      // One that is only worked out ends when what is wrong is mended.
+      throw new CommandError(`${id} is in doubt, so it cannot be confirmed${stored.status === 'in-doubt' ? ': it stays in doubt' : ''}. Nothing was saved`, linesOfWhy(shown));
     case 'not-checked':
       throw new CommandError(`${id} cannot be confirmed, because some of its code cannot be read or compared: mend that first. Nothing was saved`, linesOfWhy(shown));
     case 'confirmed':
@@ -125,51 +141,11 @@ async function testInQuestion(anchoring: Anchoring & CodeText, { target, strengt
   return { ...its, fingerprint: now.fingerprint, changed: now.fingerprint !== fingerprint, passages: text.passages };
 }
 
-/** The claim as a yes leaves it, and its record, which says the same. */
-function answered(before: Claim, { capability, name, tests: inQuestion }: ConfirmQuestion, { change, recordedAt }: { change: string; recordedAt: string }): { claim: Claim; changeRecord: ChangeRecord } {
-  const actor: Actor = { type: 'human', name };
-  const { id, text, anchors, tests: testsBefore } = before;
-  const tests = testsBefore?.map((test, index): TestRef => {
-    const shown = inQuestion[index];
+/** The tests of a claim as a yes leaves them. */
+function testsAccepted({ tests }: Claim, question: ConfirmQuestion, change: string): TestRef[] | undefined {
+  return tests?.map((test, index) => {
+    const shown = question.tests[index];
     if (shown === undefined) throw new Error('a test is not in the question');
     return shown.whyNotAccepted === undefined ? { ...test, fingerprint: shown.fingerprint, acceptedIn: change } : test;
   });
-  const claim: Claim = {
-    ...before,
-    status: 'confirmed',
-    answeredIn: change,
-    ...(tests !== undefined && { tests }),
-    provenance: { ...before.provenance, confirmedBy: actor, confirmedAt: recordedAt },
-  };
-  const changeRecord: ChangeRecord = {
-    contextdoc: 1,
-    id: change,
-    origin: 'manual',
-    actor,
-    intent: `Confirm ${id} of ${capability}.`,
-    decisions: [],
-    rules: [],
-    refs: { commits: [] },
-    files: [],
-    delta: [{ op: 'confirm', claim: id, recordedAt, status: 'confirmed', text, anchors, ...(tests !== undefined && { tests }) }],
-    status: 'applied',
-  };
-  return { claim, changeRecord };
-}
-
-/** Both texts are ready before the first write, and the record goes first: if the second write fails, it is there to say it. */
-async function write(
-  store: Store,
-  capability: Capability,
-  before: Claim,
-  { claim, changeRecord }: ReturnType<typeof answered>,
-): Promise<{ claim: Claim; changeRecord: ChangeRecord; changeFile: string }> {
-  const changeText = serializeDocument('changeRecord', changeRecord);
-  const capabilityText = serializeDocument('capability', { ...capability, claims: capability.claims.map((one) => (one === before ? claim : one)) });
-  // Change records are kept as <date>-<id>, the layout of docs/architecture.md.
-  const changeName = `${(claim.provenance.confirmedAt ?? '').slice(0, 10)}-${changeRecord.id}`;
-  await store.write('change', changeName, changeText);
-  const changeFile = documentPath('change', changeName);
-  await afterItsRecord(store.write('capability', capability.id, capabilityText), { claim: before.id, what: 'answer', changeFile });
-  return { claim, changeRecord, changeFile };
 }

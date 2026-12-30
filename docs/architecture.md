@@ -6,7 +6,7 @@ Four principles shape the design:
 
 1. **Record only what the code does not say.** Purpose, rules, edge cases, decisions and constraints. What the code does is derived from the code.
 2. **Capture intent while the change is made.** The agent and the person who make a change know why. A week later nobody does.
-3. **Anchor every claim to code and check it.** A claim whose code changed is marked in doubt by a deterministic check.
+3. **Anchor claims to code and check them.** A claim whose code changed is marked in doubt by a deterministic check. One with no code says so, unless it says what the capability is for.
 4. **Spend human review in proportion to risk.** Agents propose. People confirm, and only what a machine cannot check.
 
 The decisions behind this document are in [`docs/adr/`](adr/README.md).
@@ -124,7 +124,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // one per claim: add | link | confirm | reaffirm | correct | retire; or one people, for the list. Built: add, link, confirm and people (ADR-0024)
+  delta: DeltaOp[];           // one per claim: add | link | confirm | unlink | reaffirm | correct | retire; or one people, for the list. Built: add, link, confirm, unlink and people (ADR-0024)
   status: 'open' | 'applied' | 'discarded';
 }
 ```
@@ -150,12 +150,22 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 |---|---|---|
 | `proposed` | `inferred` | The delta that carries it is applied: it is written down, and no person stands behind it yet |
 | `inferred` | `confirmed` | A person whose name is on the list of [who can answer](#who-can-answer) confirms it |
-| `inferred`, `confirmed` | `in-doubt` | Its code is not the one a person last saw, and no accepted test holds it; or its code is not there; or it is not what its change records say. It is worked out each time a claim is shown, and stored only when a tie of a claim in doubt is changed ([ADR-0025](adr/0025-a-doubt-is-worked-out.md)) |
+| `inferred`, `confirmed` | `in-doubt` | Its code is not the one a person last saw, and no accepted test holds it; or its code is not there; or it is not what its change records say. It is worked out each time a claim is shown, and stored only when a tie of a claim in doubt is changed, or code that cannot be read or compared is let go of ([ADR-0025](adr/0025-a-doubt-is-worked-out.md)) |
 | `in-doubt` | `inferred`, `confirmed`, as it was | Its code and its change records are again as they were, and `in-doubt` was not stored |
 | `in-doubt` | `confirmed` | A person reaffirms or corrects it |
 | `confirmed`, `in-doubt` | `retired` | It no longer applies |
 
 A claim is also shown as `not-checked`, which is never stored, while some of its code cannot be read or compared and nothing puts it in doubt, whatever it was before. Without the repository, that is every claim tied to code.
+
+A claim with no code is also shown as `not tied`, next to its status, unless it is a purpose. A test is not code, so a rule that has only tests is shown so too. The mark is worked out each time and never stored, and it only informs: `check` does not name it and ends the same.
+
+Nothing retires a claim yet, and nothing takes out a doubt that was stored: `reaffirm`, `correct` and `retire` are not built.
+
+**A tie that is not there** puts the claim in doubt too: one that its change records have and the claim does not, such as one taken out by hand. Going back from the last answer, the first one that has the tie or let go of it decides. When none does, the claim has to have it if a record of `link` or `claim add` has it, also when an `unlink` that was left out in a conflict let go of it. `check` and `lint` name the claim, the tie and the file that has it. A person can let go of it with `unlink`, and the claim stays in doubt. `link` puts it back only with a value and, of a test, a strength that a record has: a new value would hide that the code changed. While the record of an answer is missing, nobody can tell whether it let go of a tie that another record has, so `link` takes no new value for that one either.
+
+**Letting go of a tie** is an answer of a person, with `unlink`. It confirms nothing and clears no doubt. Who confirmed the claim and when do not change, and its record has the ties let go of, with their values, and why. When the claim is in doubt, or some of the code let go of cannot be read or compared, `in-doubt` is stored, and the claim stays so also when its code is again as it was. The rest of the claim is taken as it is, also what somebody had changed by hand. So after it, a text or a tie can be the one that the `unlink` left or the one of before: the one of the last `confirm` or, if there is none, of `claim add` and `link`. Neither is an error, and neither clears the doubt.
+
+**Who confirmed a claim, and which tests were accepted,** is shown only while the claim is what its records say and is as the person confirmed it, but for the ties let go of or made with `link` since. When the code changes or cannot be read, both are still shown, with the claim in doubt or not checked. In any other case, that name would stand next to something that this person never saw.
 
 Only a person confirms a claim, with a name that is on the list. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
 
@@ -164,7 +174,7 @@ Only a person confirms a claim, with a name that is on the list. While its code 
 Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-who-resolves-a-claim.md)). It is in the change records and nowhere else: each change of the list writes a `people` record with the whole list as it leaves it. `owners` says whom to ask about a capability, and gives no permission.
 
 - **On the list is whoever is in its last record:** the one that no other comes after, by `after` and not by date. When two branches that changed the list are joined there can be several last ones, and only whoever is in all of them can answer. If they do not say the same, `check` and `lint` fail and name who is not in all of them.
-- **It starts with an answer.** `init` makes the store, and then asks the person at the terminal whether to start the list, with them alone on it. `people start` asks the same later. Until somebody says yes, nobody can confirm a claim.
+- **It starts with an answer.** `init` makes the store, and then asks the person at the terminal whether to start the list, with them alone on it. `people start` asks the same later. Until somebody says yes, nobody can confirm a claim nor let go of a tie.
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. Then it takes only somebody who is in one of the last records.
 - **After that, somebody who is on the list changes it** with `people add` or `people remove`, with one or more names. The record has the whole list as it is left, who was added or removed, and in `after` all the last records, so it is the only last one. If one name is refused nothing is saved, and nobody can leave the list empty.
 - **When the last records do not say the same,** whoever is in all of them can change the list, and any change settles it. Whoever is not in all of them stays out, unless `people add` names them, and the question says who. Of those who come in, it names apart whoever any record of the list took out before.
@@ -175,9 +185,9 @@ Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-
 
 ### How a person answers
 
-`init`, `confirm`, `people start`, `people add` and `people remove` ask in a terminal. They ask nothing when the input or the output is not one, when a tool that runs agents says that it started the command, or when git has no name for the person. The question shows all that the answer will store, and only `y` or `yes` is a yes. What was typed before the question, or just as it appears, does not answer it, but for a key that a very slow connection, such as SSH, delivers late. When something was typed too soon, the program says so and asks again. After a yes all is read again, with the lock that the write uses, and if anything is not what was on the screen, nothing of the answer is saved.
+`init`, `confirm`, `unlink`, `people start`, `people add` and `people remove` ask in a terminal. They ask nothing when the input or the output is not one, when a tool that runs agents says that it started the command, or when git has no name for the person. The question shows all that the answer will store, and only `y` or `yes` is a yes. What was typed before the question, or just as it appears, does not answer it, but for a key that a very slow connection, such as SSH, delivers late. When something was typed too soon, the program says so and asks again. After a yes all is read again, with the lock that the write uses, and if anything is not what was on the screen, nothing of the answer is saved.
 
-| What happens | `init` | `confirm`, `people start`, `people add` and `people remove` |
+| What happens | `init` | `confirm`, `unlink`, `people start`, `people add` and `people remove` |
 |---|---|---|
 | A yes, and it was saved | 0 | 0 |
 | Any other answer | 0, and the store has no list | 1 |

@@ -1,4 +1,20 @@
-import { documentPath, oneInEachLine, storeLayout, type AnchorMode, type ChangePeopleQuestion, type Claim, type ConfirmQuestion, type StartPeopleQuestion, type TestInQuestion } from '@contextdoc/core';
+import {
+  documentPath,
+  isNotTied,
+  oneInEachLine,
+  statusInWords,
+  storeLayout,
+  type AnchorMode,
+  type ChangePeopleQuestion,
+  type Claim,
+  type ConfirmQuestion,
+  type StartPeopleQuestion,
+  type TestInQuestion,
+  type TestStrength,
+  type TiesInQuestion,
+  type TieNow,
+  type UnlinkQuestion,
+} from '@contextdoc/core';
 import { linesOfCodeFor } from './lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
@@ -24,10 +40,24 @@ export function changePrompt({ change, names, now, out }: ChangePeopleQuestion):
   return `Add ${countOfPeople(comeIn)} to the list of who can answer${out.length === 0 ? '? Only y or yes adds them: ' : others}`;
 }
 
+/** It says all that a yes does. */
+export function unlinkPrompt({ claim, goes, leaves }: UnlinkQuestion): string {
+  const left = [...(leaves.inDoubt ? ['in doubt'] : []), ...(leaves.noCode ? ['tied to no code'] : [])].join(' and ');
+  return `Let go of ${countOfTies(goes)} of ${claim.id}${left === '' ? '' : `, and leave it ${left}`}? Only y or yes does it: `;
+}
+
+/** 2 pieces of code and 1 test */
+export function countOfTies({ code, tests }: TiesInQuestion): string {
+  return [
+    ...(code.length === 0 ? [] : [`${String(code.length)} ${code.length === 1 ? 'piece' : 'pieces'} of code`]),
+    ...(tests.length === 0 ? [] : [`${String(tests.length)} ${tests.length === 1 ? 'test' : 'tests'}`]),
+  ].join(' and ');
+}
+
 const countOfPeople = (names: readonly string[]): string => `${String(names.length)} ${names.length === 1 ? 'person' : 'people'}`;
 
 const whatTheListIs =
-  'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
+  'Whoever is on it can confirm claims and let go of what they are tied to. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
 const wholeList = 'The whole list of who can answer for the claims, as a yes leaves it:';
 
 const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
@@ -59,8 +89,7 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
   if (tests.length === 0) line('Tests: none');
   tests.forEach((test) => {
     const { target, strength, changed, passages, whyNotAccepted } = test;
-    const proves = strength === undefined ? 'nobody said how much it proves' : `said to prove: ${strength}`;
-    line(`Test (${proves}): ${target}${whyNotAccepted === undefined ? '' : `: ${whyNotAccepted}`}`);
+    line(`Test (${whatItProves(strength)}): ${target}${whyNotAccepted === undefined ? '' : `: ${whyNotAccepted}`}`);
     if (whyNotAccepted !== undefined) line('  A yes does not accept this test.');
     if (changed) line('  This test, or something around it in its file, has changed since it was linked. A yes accepts it as it is here.');
     codeOut(linesOfCodeFor(passages, columns));
@@ -70,6 +99,80 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
   oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim${whatIsAccepted(tests)}, with your name and the date.`);
   line(answersAs(name));
+}
+
+const nowInWords: Readonly<Record<TieNow['is'], string>> = {
+  same: 'has not changed',
+  changed: 'has changed',
+  'not-there': 'is not there',
+  'cannot-be-read': 'cannot be read or compared',
+};
+
+/** All that a person has to see before letting go of what a claim is tied to (ADR-0025, "Changing a tie does not clear a doubt"). As whom they answer comes last here too. */
+export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: string) => void): void {
+  const { capability, claim, status, why, goes, stays, reason, name, list } = question;
+  line(forAgents);
+  line('');
+  line(`Claim ${claim.id} of ${documentPath('capability', capability)}: ${claim.text}`);
+  line(`  Kind: ${claim.kind}`);
+  line(`  Audience: ${claim.audience}`);
+  line(`  Status now: ${statusInWords({ status, ...(isNotTied(claim) && { notTied: true }) })}`);
+  why.forEach((one) => { line(`  ${one}`); });
+  line('');
+  line('What is let go of:');
+  linesOfCodeTies(goes).forEach(line);
+  if (goes.code.length > 0) line(`  No change in ${goes.code.length === 1 ? 'it' : 'them'} counts any more, also one already made in another branch.`);
+  whatStillCounts(question).forEach(line);
+  linesOfTestTies(goes).forEach(line);
+  line('');
+  const left = [...linesOfCodeTies(stays), ...linesOfTestTies(stays)];
+  line(`What it is still tied to:${left.length === 0 ? ' nothing' : ''}`);
+  left.forEach(line);
+  line('');
+  line(`Why, as it will be kept: ${reason}`);
+  line('');
+  whatIsLeft(question).forEach(line);
+  line('Who can answer:');
+  oneInEachLine(list).forEach(line);
+  line('A yes lets go of those ties, with your name, the date and that reason. It does not confirm the claim.');
+  line(answersAs(name));
+}
+
+/** The code that stays and has in it some of the one that goes, or is in it: a file and its pieces, a class and its methods. */
+function whatStillCounts({ goes, stays }: UnlinkQuestion): string[] {
+  const isIn = (one: string, other: string): boolean => one.startsWith(`${other}${other.includes('#') ? '.' : '#'}`);
+  const its = stays.code.filter(({ target }) => goes.code.some((gone) => isIn(gone.target, target) || isIn(target, gone.target)));
+  return [...new Set(its.map(({ target, mode }) => `  But ${mode === 'signature' ? 'the signature of ' : ''}${target} stays, so a change in it still counts.`))];
+}
+
+function linesOfCodeTies({ code }: TiesInQuestion): string[] {
+  return code.flatMap(({ target, mode, is, onlyIn }) => [`  Code (${modeNames[mode]}, ${nowInWords[is]}): ${target}`, ...notInTheClaim(onlyIn)]);
+}
+
+function linesOfTestTies({ tests }: TiesInQuestion): string[] {
+  return tests.flatMap(({ target, strength, is, onlyIn }) => [`  Test (${whatItProves(strength)}, ${nowInWords[is]}): ${target}`, ...notInTheClaim(onlyIn)]);
+}
+
+function notInTheClaim(file: string | undefined): string[] {
+  return file === undefined ? [] : [`    It is not in the claim, and ${file} has it.`];
+}
+
+/** What a yes leaves, besides the ties, and what it means. */
+function whatIsLeft({ claim, status, stays, leaves }: UnlinkQuestion): string[] {
+  const lines: string[] = [];
+  if (leaves.noCode) {
+    const mark = isNotTied({ ...claim, anchors: [] }) ? ', and it is shown as "not tied"' : '';
+    lines.push(`The claim is left tied to no code: no change in the code will put it in doubt${mark}.`);
+  }
+  if (leaves.inDoubt) {
+    lines.push(
+      status === 'in-doubt'
+        ? 'The claim is in doubt and stays in doubt, also if the code goes back to what it was.'
+        : 'Some of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so also when that code can be read again.',
+    );
+    if (stays.code.length === 0) lines.push('Nobody can make it good while it is tied to no code.');
+  }
+  return lines;
 }
 
 /** All that a person has to see before starting the list of who can answer. As whom they answer comes last here too. */
@@ -122,6 +225,10 @@ export function printChangeQuestion({ change, names, name, now, list, takenOutBe
 
 function answersAs(name: string): string {
   return `You answer as ${name}, the name in git config user.name.`;
+}
+
+function whatItProves(strength: TestStrength | undefined): string {
+  return strength === undefined ? 'nobody said how much it proves' : `said to prove: ${strength}`;
 }
 
 function writtenBy({ provenance: { recordedBy, recordedAt } }: Claim): string {

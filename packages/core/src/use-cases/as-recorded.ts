@@ -18,7 +18,7 @@ export interface RecordedAnswer {
   file: string;
   change: string;
   actor: Actor;
-  answer: Extract<DeltaOp, { op: 'confirm' }>;
+  answer: Extract<DeltaOp, { op: 'confirm' | 'unlink' }>;
 }
 
 /** What the change records say of one claim. */
@@ -55,6 +55,7 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
           of(operation.claim).linked.push({ file, anchors: operation.anchors ?? [], tests: operation.tests ?? [] });
           break;
         case 'confirm':
+        case 'unlink':
           of(operation.claim).answers.push({ file, change: record.id, actor: record.actor, answer: operation });
           break;
         case 'people':
@@ -71,18 +72,242 @@ export function lastAnswersOf({ answeredIn }: Claim, its: ClaimRecords | undefin
   return answeredIn === undefined ? [] : (its?.answers ?? []).filter(({ change }) => change === answeredIn);
 }
 
+/** The answers of a claim, from its last one back by `after`. An answer that only lets go of ties does not say who confirmed it. */
+export interface AnswersBack {
+  /** Those of each change, back to the one that confirmed the claim or, when none did, as far as there are. */
+  answers: RecordedAnswer[][];
+  /** Whether the last of those confirmed it. */
+  confirmed: boolean;
+  /** Where the way stops before the first answer: the change that comes next, and the file that says so. */
+  stops?: { change: string; file: string; inRing: boolean };
+}
+
+export function answersBack(claim: Claim, its: ClaimRecords | undefined): AnswersBack {
+  const { answers, stops } = everyAnswerBack(claim, its);
+  const confirming = answers.findIndex((group) => group.some(({ answer }) => answer.op === 'confirm'));
+  const confirmed = confirming !== -1;
+  return { answers: confirmed ? answers.slice(0, confirming + 1) : answers, confirmed, ...(stops !== undefined && { stops }) };
+}
+
+/** The same, past the one that confirmed the claim: every answer that there is on the way back, and whether they are all. */
+function everyAnswerBack(claim: Claim, its: ClaimRecords | undefined): Pick<AnswersBack, 'answers' | 'stops'> & { isWhole: boolean } {
+  const answers: RecordedAnswer[][] = [];
+  const seen = new Set<string>();
+  let group = lastAnswersOf(claim, its);
+  while (group.length > 0) {
+    answers.push(group);
+    const next = group.find(({ answer }) => answer.after !== undefined);
+    const change = next?.answer.after;
+    if (next === undefined || change === undefined) break;
+    group.forEach((one) => { seen.add(one.change); });
+    group = (its?.answers ?? []).filter((one) => one.change === change);
+    const inRing = seen.has(change);
+    if (inRing || group.length === 0) return { answers, stops: { change, file: next.file, inRing }, isWhole: false };
+  }
+  return { answers, isWhole: claim.answeredIn === undefined || answers.length > 0 };
+}
+
+/** A tie that the records of a claim have and the claim does not. */
+export interface TieNotThere {
+  target: string;
+  kind: KindOfTie;
+  /** The record that has it: the first answer back from the last one that does or, when none does, the last of link. */
+  file: string;
+  /** Which one that is. 'untold' is any of them, for a tie that tiesNotTold gives. */
+  in: 'last-answer' | 'answer' | 'link' | 'untold';
+  /** As it can be put back: as that answer has it or, when none does, as any record of link. The one of `file` is the first. */
+  ties: readonly { file: string; tie: Anchor | TestRef }[];
+  /** The last record that let go of it and is not on the way back from the last answer, so it does not count. */
+  letGoIn?: string;
+}
+
+/**
+ * The ties that a claim has to have and does not (ADR-0024). Going back from its last answer, the first that has one or let
+ * go of it counts. When none does, it has to be there if a record of link, or the one that brought the claim, has it, also
+ * when an answer that is not on that way let go of it: one left out in a conflict, or saved by half. It cannot be told while
+ * an answer on that way is not there, or any record cannot be read.
+ */
+export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, everyRecordIsRead: boolean): TieNotThere[] {
+  // What a retired claim is tied to counts for nothing any more (ADR-0026).
+  if (its === undefined || claim.status === 'retired') return [];
+  const { answers, isWhole } = everyAnswerBack(claim, its);
+  const others = tiesBesidesAnswers(its);
+  // While one on the way is not there, nobody knows which are behind it.
+  const offTheWay = isWhole ? its.answers.filter((one) => !answers.flat().includes(one)) : [];
+  return (['anchors', 'tests'] as const).flatMap((kind) => {
+    const recorded = [...answers.flat().map(({ answer }) => answer), ...others].flatMap((one) => (one[kind] ?? []).map(({ target }) => target));
+    return [...new Set(recorded)].flatMap((target): TieNotThere[] => {
+      if (isTo(target, claim[kind])) return [];
+      const said = lastSaid(target, kind, answers);
+      if (said === 'let-go') return [];
+      const letGoIn = offTheWay.filter(({ answer }) => letsGoOf(target, kind, answer)).at(-1)?.file;
+      const its = { target, kind, ...(letGoIn !== undefined && { letGoIn }) };
+      if (said !== undefined) return [{ ...its, file: said.file, in: said.isLast ? 'last-answer' : 'answer', ties: said.ties }];
+      const linked = tiesTo(target, kind, others);
+      const [last] = linked;
+      if (last === undefined || !isWhole || !everyRecordIsRead) return [];
+      return [{ ...its, file: last.file, in: 'link', ties: linked }];
+    });
+  });
+}
+
+/**
+ * While an answer on the way back from the last one is not there, the ties that any record of the claim has, and neither the
+ * claim nor the answers that are there say anything of: nobody can tell whether that one let go of them.
+ */
+export function tiesNotTold(claim: Claim, its: ClaimRecords | undefined): TieNotThere[] {
+  if (its === undefined) return [];
+  const { answers, isWhole } = everyAnswerBack(claim, its);
+  if (isWhole) return [];
+  const records = [
+    ...its.answers.flatMap(({ file, answer }) => [...(answer.op === 'unlink' ? [answer.from] : []), answer].map(({ anchors = [], tests = [] }) => ({ file, anchors, tests }))),
+    ...tiesBesidesAnswers(its),
+  ];
+  return (['anchors', 'tests'] as const).flatMap((kind) =>
+    [...new Set(records.flatMap((one) => one[kind].map(({ target }) => target)))].flatMap((target): TieNotThere[] => {
+      const ties = tiesTo(target, kind, records);
+      const [last] = ties;
+      if (last === undefined || isTo(target, claim[kind]) || lastSaid(target, kind, answers) !== undefined) return [];
+      return [{ target, kind, file: last.file, in: 'untold', ties }];
+    }),
+  );
+}
+
+/** The ones that those records have, from the last record. */
+function tiesTo(target: string, kind: KindOfTie, records: readonly RecordedTies[]): { file: string; tie: Anchor | TestRef }[] {
+  return records.flatMap((one) => one[kind].filter((tie) => tie.target === target).map((tie) => ({ file: one.file, tie }))).reverse();
+}
+
+export type KindOfTie = 'anchors' | 'tests';
+
+function letsGoOf(target: string, kind: KindOfTie, answer: RecordedAnswer['answer']): boolean {
+  return answer.op === 'unlink' && isTo(target, answer.from[kind]);
+}
+
+/** What the first of the answers that speaks of a tie says of it. Of an answer that is there several times, nobody knows which one is good. */
+function lastSaid(target: string, kind: KindOfTie, answers: AnswersBack['answers']): 'let-go' | { file: string; isLast: boolean; ties: TieNotThere['ties'] } | undefined {
+  for (const [index, group] of answers.entries()) {
+    if (group.some(({ answer }) => letsGoOf(target, kind, answer))) return 'let-go';
+    const [first] = group;
+    if (first === undefined || !group.every(({ answer }) => isTo(target, answer[kind]))) continue;
+    return { file: first.file, isLast: index === 0, ties: group.flatMap(({ file, answer }) => (answer[kind] ?? []).filter((tie) => tie.target === target).map((tie) => ({ file, tie }))) };
+  }
+  return undefined;
+}
+
+/**
+ * Whether a claim is as the answer that confirmed it left it, but for the ties let go since and those that link made. If
+ * not, nobody confirmed what it says: an answer that only lets go of ties takes the rest as it is, also what was changed by hand.
+ */
+export function isAsConfirmed(claim: Claim, its: ClaimRecords | undefined): boolean {
+  const { answers, confirmed } = answersBack(claim, its);
+  if (its === undefined || !confirmed) return false;
+  const since = answers.slice(0, -1).flat().flatMap(({ file, answer }) => (answer.op === 'unlink' ? [{ file, answer }] : []));
+  const wasLetGo = ({ target }: { target: string }): boolean => since.some(({ answer: { from } }) => isTo(target, from.anchors) || isTo(target, from.tests));
+  const others = [
+    ...tiesBesidesAnswers(its),
+    // Of a claim that was good then, every tie was in a record, also in one that is lost now.
+    ...since.filter(({ answer }) => answer.status !== 'in-doubt').map(({ file, answer: { anchors, tests = [] } }) => ({ file, anchors, tests })),
+  ];
+  return (answers.at(-1) ?? []).some(({ file, answer: { op, text, anchors, tests = [] } }) => {
+    if (op !== 'confirm' || claim.text !== text) return false;
+    const isLater = (tie: { target: string }): boolean => wasLetGo(tie) || !isTo(tie.target, [...anchors, ...tests]);
+    const later = others.map((one) => ({ file: one.file, anchors: one.anchors.filter(isLater), tests: one.tests.filter(isLater) }));
+    const isKept = (ties: readonly { target: string }[]) => (tie: { target: string }): boolean => isTo(tie.target, ties) || wasLetGo(tie);
+    return anchors.every(isKept(claim.anchors)) && tests.every(isKept(claim.tests ?? [])) && whyNotTiedAsRecorded(claim, [{ file, anchors, tests }, ...later]).length === 0;
+  });
+}
+
+function isTo(target: string, ties: readonly { target: string }[] = []): boolean {
+  return ties.some((tie) => tie.target === target);
+}
+
+/** The ties of the record that brought a claim and of those of link. They count of all of them: when they are made one, that one has the ties of each. */
+function tiesBesidesAnswers({ added, linked }: ClaimRecords): RecordedTies[] {
+  return [...added.map(({ file, claim: { anchors, tests = [] } }) => ({ file, anchors, tests })), ...linked];
+}
+
+/** The answer that no other comes after, whatever the clocks said. In a ring, the last one of the files. */
+export function lastByOrder(answers: readonly RecordedAnswer[]): RecordedAnswer | undefined {
+  const comesBefore = new Set(answers.map(({ answer }) => answer.after));
+  return answers.filter(({ change }) => !comesBefore.has(change)).at(-1) ?? answers.at(-1);
+}
+
+/** The record where the doubt that a claim has stored began: the first that let go of a tie while it was in doubt, with only others like it since. */
+export function inDoubtSince(claim: Claim, its: ClaimRecords | undefined): string | undefined {
+  if (claim.status !== 'in-doubt') return undefined;
+  let since: string | undefined;
+  for (const [one] of answersBack(claim, its).answers) {
+    if (one?.answer.op !== 'unlink' || one.answer.status !== 'in-doubt') break;
+    since = one.file;
+  }
+  return since;
+}
+
+/** Whether a record says that a claim was left in doubt, and no answer that confirms comes after it: the doubt is there also when somebody wrote another status over it. */
+export function isLeftInDoubt(its: ClaimRecords | undefined): boolean {
+  const answers = its?.answers ?? [];
+  const before = new Set<string>();
+  const goBack = (from: readonly RecordedAnswer[]): void => {
+    for (const { answer: { after } } of from) {
+      if (after === undefined || before.has(after)) continue;
+      before.add(after);
+      goBack(answers.filter(({ change }) => change === after));
+    }
+  };
+  goBack(answers.filter(({ answer }) => answer.op === 'confirm'));
+  return answers.some(({ change, answer: { op, status } }) => op === 'unlink' && status === 'in-doubt' && !before.has(change));
+}
+
+/** Whether the claim or its last answer says that it is in doubt. If not, it can be a side of a join that was kept whole, which is good. */
+export function saysInDoubt(claim: Claim, its: ClaimRecords | undefined): boolean {
+  return claim.status === 'in-doubt' || lastAnswersOf(claim, its).some(({ answer }) => answer.status === 'in-doubt');
+}
+
+/** Something in which a claim is not what its records say, and what to do about it. */
+interface Difference {
+  is: string;
+  mend: string;
+  /** When what to do takes something out of the claim. */
+  takesOut?: true;
+  /** What to do in its place when it would lead out of a doubt. If not given, to put the claim back from git. */
+  inDoubt?: string;
+  /** When putting the claim back from git may not mend it. */
+  notByGit?: true;
+}
+
 /**
  * Why a claim is not what its records say (ADR-0024, "Every answer has its record"), each reason with
  * what to do, to be read after the id of the claim. None when it is, as far as the records that are
  * there can tell: one that is missing is said apart. This is the only place that decides it.
  * A claim is what its last answer left or, when nobody has answered, what the record that brought it did, with the
  * ties that link added. What no answer changes is always the one of the record that brought it.
+ * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives.
  */
-export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }): string[] {
-  const { added, linked } = its;
-  // The ties count of all of them: when they are made one, that one has the ties of each.
-  const ties = [...added.map(({ file, claim: { anchors, tests = [] } }) => ({ file, anchors, tests })), ...linked];
+export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = []): string[] {
+  const [inDoubt, saysSo] = [claim.status === 'in-doubt' || isLeftInDoubt(its), saysInDoubt(claim, its)];
+  // To mend the claim piece by piece would lead out of a doubt that it no longer says, and so would taking out what an answer left.
+  const leadsOut = ({ takesOut, notByGit }: Difference): boolean => inDoubt && notByGit !== true && (!saysSo || takesOut === true);
+  return [...differences(claim, its), ...notThere.map(isNotThere)].map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim) : one.mend}`);
+}
+
+function isNotThere({ target, file, in: where, letGoIn }: TieNotThere): Difference {
+  const doesNotCount = letGoIn === undefined ? '' : `. ${letGoIn} let it go, and is not among the answers that the claim goes back to`;
+  return {
+    is: `is not tied to ${target}, and ${file}${where === 'last-answer' ? ', its last answer,' : ''} has that tie${doesNotCount}`,
+    mend: 'put it back as it is there, or let it go with ctxdoc unlink',
+    inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was',
+  };
+}
+
+function differences(claim: Claim, its: ClaimRecords): Difference[] {
+  const { added } = its;
+  const ties = tiesBesidesAnswers(its);
   if (claim.answeredIn === undefined) {
+    // Only an answer stores that. Which one, nobody knows, so nothing else of the claim can be compared.
+    if (claim.status === 'in-doubt' && added.every((one) => one.claim.status !== 'in-doubt')) {
+      return [{ is: 'is in doubt and names no answer, and only an answer leaves a claim so', mend: putBackTheClaim }];
+    }
     return [
       ...fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['text', 'kind', 'audience', 'status']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)])),
       ...whyConfirmedByNobody(claim, added),
@@ -91,89 +316,190 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
   }
   const brought = fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['kind', 'audience']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)]));
   // With no answer to compare with, the rest nobody knows, and why there is none is said apart.
-  return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties))), ...brought];
+  const before = tiesOfAnswersBefore(claim, its);
+  return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties, answersBack(claim, its), added, before))), ...brought];
 }
 
+/** The ties of a claim that its last answer does not speak of, as the first one before it that does has them: they were put back. */
+function tiesOfAnswersBefore(claim: Claim, its: ClaimRecords): RecordedTies[] {
+  const { answers } = everyAnswerBack(claim, its);
+  const before = <T extends Anchor | TestRef>(kind: KindOfTie, ties: readonly T[]): { file: string; ties: T[] }[] =>
+    ties.flatMap(({ target }) => {
+      const said = lastSaid(target, kind, answers);
+      return said === undefined || said === 'let-go' || said.isLast ? [] : [{ file: said.file, ties: said.ties.map(({ tie }) => tie as T) }];
+    });
+  return [
+    ...before('anchors', claim.anchors).map(({ file, ties }) => ({ file, anchors: ties, tests: [] })),
+    ...before('tests', claim.tests ?? []).map(({ file, ties }) => ({ file, anchors: [], tests: ties })),
+  ];
+}
+
+/** Any other thing to do about the status of a claim that has a doubt stored would lead out of it. */
+const putBackTheClaim = 'put the claim back from git as it was. Without that it stays in doubt';
+
 /** When a record is there several times, a claim that is what one of them says is good. */
-function fewestOf([first = [], ...others]: readonly string[][]): string[] {
+function fewestOf([first = [], ...others]: readonly Difference[][]): Difference[] {
   return others.reduce((least, reasons) => (reasons.length < least.length ? reasons : least), first);
 }
 
 type Brought = ClaimRecords['added'][number];
 
-function whyNotTheSame(claim: Claim, { file, claim: before }: Brought, fields: readonly ('text' | 'kind' | 'audience' | 'status')[]): string[] {
+function whyNotTheSame(claim: Claim, { file, claim: before }: Brought, fields: readonly ('text' | 'kind' | 'audience' | 'status')[]): Difference[] {
   return fields
     .filter((field) => claim[field] !== before[field])
-    .map((field) => `has another ${field} than ${file}, which brought it: put back "${before[field]}"`);
+    .map((field) => ({ is: `has another ${field} than ${file}, which brought it`, mend: `put back "${before[field]}"` }));
 }
 
-function whyNotTheSameLists(claim: Claim, { file, claim: before }: Brought): string[] {
+function whyNotTheSameLists(claim: Claim, { file, claim: before }: Brought): Difference[] {
   return (['alternatives', 'sources'] as const)
     .filter((field) => !same(claim[field] ?? [], before[field] ?? []))
-    .map((field) => `has other ${field} than ${file}, which brought it: put back those of that record`);
+    .map((field) => ({ is: `has other ${field} than ${file}, which brought it`, mend: 'put back those of that record' }));
 }
 
 /** Who wrote it is not repeated. An e-mail, which only an older version stored, does not count: it may be taken out by hand of either. */
-function whyAnotherWroteIt({ provenance: { recordedBy, recordedAt } }: Claim, { file, claim: { provenance: before } }: Brought): string[] {
+function whyAnotherWroteIt({ provenance: { recordedBy, recordedAt } }: Claim, { file, claim: { provenance: before } }: Brought): Difference[] {
   const { type, name, model } = before.recordedBy;
   const isTheSame = recordedBy.type === type && recordedBy.name === name && recordedBy.model === model;
   return [
-    ...(isTheSame ? [] : [`has another recordedBy than ${file}, which brought it: put back the type, the name and the model of that record`]),
-    ...(recordedAt === before.recordedAt ? [] : [`has another recordedAt than ${file}, which brought it: put back "${before.recordedAt}"`]),
+    ...(isTheSame ? [] : [{ is: `has another recordedBy than ${file}, which brought it`, mend: 'put back the type, the name and the model of that record' }]),
+    ...(recordedAt === before.recordedAt ? [] : [{ is: `has another recordedAt than ${file}, which brought it`, mend: `put back "${before.recordedAt}"` }]),
   ];
 }
 
 /** Only an answer confirms a claim, whatever is written in the claim or in the record that brought it. */
-function whyConfirmedByNobody({ status, provenance: { confirmedBy, confirmedAt } }: Claim, added: readonly Brought[]): string[] {
-  const reasons: string[] = [];
+function whyConfirmedByNobody({ status, provenance: { confirmedBy, confirmedAt } }: Claim, added: readonly Brought[]): Difference[] {
+  const reasons: Difference[] = [];
   // If not, it is already said that it has another status than the one it was brought with.
   if (status === 'confirmed' && added.every(({ claim }) => claim.status === 'confirmed')) {
-    reasons.push('is confirmed, and names no answer: put back "inferred" as its status');
+    reasons.push({ is: 'is confirmed, and names no answer', mend: 'put back "inferred" as its status' });
   }
   if (confirmedBy !== undefined || confirmedAt !== undefined) {
-    reasons.push('says who confirmed it or when, and names no answer: take confirmedBy and confirmedAt out');
+    reasons.push({ is: 'says who confirmed it or when, and names no answer', mend: 'take confirmedBy and confirmedAt out', takesOut: true });
   }
   return reasons;
 }
 
-function whyNotAsAnswered(claim: Claim, { file, actor, answer }: RecordedAnswer, others: readonly RecordedTies[]): string[] {
-  const { confirmedBy, confirmedAt } = claim.provenance;
+function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly RecordedTies[], back: AnswersBack, added: readonly Brought[], before: readonly RecordedTies[]): Difference[] {
+  const { file, answer } = last;
   const its = { file, anchors: answer.anchors, tests: answer.tests ?? [] };
-  const isNotIn = (ties: readonly { target: string }[]) => ({ target }: { target: string }): boolean => ties.every((tie) => tie.target !== target);
-  const letGo = [...its.anchors.filter(isNotIn(claim.anchors)), ...its.tests.filter(isNotIn(claim.tests ?? []))];
+  const isNotIn = (ties: readonly { target: string }[]) => ({ target }: { target: string }): boolean => !isTo(target, ties);
   // An older record has the value of before, which is not good any more for what the answer has.
   const later = others.map((one) => ({ file: one.file, anchors: one.anchors.filter(isNotIn(its.anchors)), tests: one.tests.filter(isNotIn(its.tests)) }));
-  const another = (field: string, value: string): string => `has another ${field} than ${file}, its last answer: put back "${value}"`;
   return [
-    ...(claim.text === answer.text ? [] : [another('text', answer.text)]),
-    ...(claim.status === answer.status ? [] : [another('status', answer.status)]),
-    ...(confirmedBy?.name === actor.name ? [] : [another('confirmedBy', actor.name)]),
-    ...whyNotTheSameEmail(confirmedBy, actor, file),
-    ...(confirmedAt === answer.recordedAt ? [] : [another('confirmedAt', answer.recordedAt)]),
-    ...letGo.map(({ target }) => `is not tied to ${target}, and ${file}, its last answer, has that tie: put it back as it is there`),
-    ...whyNotTiedAsRecorded(claim, [its, ...later]),
+    ...whyAnotherText(claim, last, back, added),
+    ...whyAnotherStatus(claim, last),
+    ...whyNotConfirmedSo(claim, last, back),
+    ...whyAnEmailInWhatLetGo(last, back),
+    ...whyNotTiedAsRecorded(claim, [...tiesConfirmed(last, back), ...before, its, ...tiesFromBefore(last, back, others), ...later]),
+  ];
+}
+
+/** Every tie as it was confirmed is good too when the last answer left the claim in doubt, also one that was let go since. */
+function tiesConfirmed({ answer: { op, status } }: RecordedAnswer, { answers, confirmed }: AnswersBack): RecordedTies[] {
+  if (!confirmed || op !== 'unlink' || status !== 'in-doubt') return [];
+  return (answers.at(-1) ?? []).map(({ file, answer: { anchors, tests = [] } }) => ({ file, anchors, tests }));
+}
+
+/**
+ * An answer that only lets go of ties takes the others as they are, so one that was changed by hand is not the one to put
+ * back. The one of before is, and it is good too: as it was confirmed or, of a tie that was not or that was let go since,
+ * as the other records have it. Of a claim that it left good, there is no other than its own.
+ */
+function tiesFromBefore({ answer }: RecordedAnswer, { answers, confirmed }: AnswersBack, others: readonly RecordedTies[]): RecordedTies[] {
+  if (answer.op !== 'unlink' || answer.status !== 'in-doubt') return [];
+  const those = confirmed ? (answers.at(-1) ?? []) : [];
+  const since = answers.slice(0, confirmed ? -1 : undefined).flat();
+  const only = <T extends Anchor | TestRef>(kind: KindOfTie, ties: readonly T[] = [], areConfirmed: boolean): T[] =>
+    ties.filter(({ target }) => {
+      const isConfirmed = those.some((one) => isTo(target, one.answer[kind])) && !since.some((one) => letsGoOf(target, kind, one.answer));
+      return isTo(target, answer[kind]) && isConfirmed === areConfirmed;
+    });
+  return [
+    ...others.map(({ file, anchors, tests }) => ({ file, anchors: only('anchors', anchors, false), tests: only('tests', tests, false) })),
+    ...those.map(({ file, answer: { anchors, tests } }) => ({ file, anchors: only('anchors', anchors, true), tests: only('tests', tests, true) })),
+  ];
+}
+
+/** The same of the text. */
+function whyAnotherText({ text }: Claim, { file, answer }: RecordedAnswer, { answers, confirmed }: AnswersBack, added: readonly Brought[]): Difference[] {
+  if (text === answer.text) return [];
+  const good = confirmed
+    ? (answers.at(-1) ?? []).map((one) => ({ file: one.file, text: one.answer.text, what: 'which confirmed it' }))
+    : added.map((one) => ({ file: one.file, text: one.claim.text, what: 'which brought it' }));
+  if (good.some((one) => one.text === text)) return [];
+  if (answer.op === 'confirm' || good.some((one) => one.text === answer.text)) return [{ is: `has another text than ${file}, its last answer`, mend: `put back "${answer.text}"` }];
+  const [first] = good;
+  return [
+    first === undefined
+      ? { is: `has another text than ${file}, its last answer`, mend: 'put the claim back from git as it was' }
+      : { is: `has another text than ${first.file}, ${first.what}`, mend: `put back "${first.text}"` },
+  ];
+}
+
+function whyAnotherStatus({ status }: Claim, { file, answer }: RecordedAnswer): Difference[] {
+  if (status === answer.status) return [];
+  if (status === 'in-doubt') return [{ is: `is in doubt, and ${file}, its last answer, did not leave it so`, mend: putBackTheClaim }];
+  return [{ is: `has another status than ${file}, its last answer`, mend: `put back "${answer.status}"` }];
+}
+
+/** Who confirmed a claim and when are those of the last answer that did, and letting go of a tie changes neither. */
+function whyNotConfirmedSo({ status, provenance: { confirmedBy, confirmedAt } }: Claim, last: RecordedAnswer, { answers, confirmed, stops }: AnswersBack): Difference[] {
+  if (confirmed) {
+    const those = last.answer.op === 'confirm' ? [last] : (answers.at(-1) ?? []).filter(({ answer }) => answer.op === 'confirm');
+    return fewestOf(
+      those.map((one) => {
+        const { file, actor, answer } = one;
+        const another = (field: string, value: string): Difference => ({ is: `has another ${field} than ${file}, ${one === last ? 'its last answer' : 'which confirmed it'}`, mend: `put back "${value}"` });
+        return [
+          ...(confirmedBy?.name === actor.name ? [] : [another('confirmedBy', actor.name)]),
+          ...whyNotTheSameEmail(confirmedBy, actor, `${one === last ? 'has its last answer' : 'was confirmed'} in ${file}`),
+          ...(confirmedAt === answer.recordedAt ? [] : [another('confirmedAt', answer.recordedAt)]),
+        ];
+      }),
+    );
+  }
+  // Nobody can tell who did it, and why is said apart.
+  if (stops !== undefined) return [];
+  return [
+    // If not, it is already said that it has another status than its last answer.
+    ...(status === 'confirmed' && last.answer.status === 'confirmed' ? [{ is: 'is confirmed, and none of its answers confirmed it', mend: 'put the claim and its records back from git as they were', notByGit: true as const }] : []),
+    ...(confirmedBy === undefined && confirmedAt === undefined ? [] : [{ is: 'says who confirmed it or when, and none of its answers confirmed it', mend: 'take confirmedBy and confirmedAt out', takesOut: true as const }]),
   ];
 }
 
 /** No answer stores an e-mail, so one that is only in the claim or only in the record was put there by hand. It is not repeated. */
-function whyNotTheSameEmail(confirmedBy: Actor | undefined, { email }: Actor, file: string): string[] {
+function whyNotTheSameEmail(confirmedBy: Actor | undefined, { email }: Actor, hasIt: string): Difference[] {
   if (confirmedBy === undefined || confirmedBy.email === email) return [];
   return confirmedBy.email === undefined
-    ? [`has its last answer in ${file}, whose actor has an email, and only names are stored: take that email out of that file`]
-    : ['has an email in its confirmedBy, and only names are stored: take that email out'];
+    ? [emailInRecord(hasIt)]
+    : [{ is: 'has an email in its confirmedBy, and only names are stored', mend: 'take that email out', notByGit: true }];
 }
 
-function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): string[] {
-  const reasons: string[] = [];
+/** The same for the answers that let go of ties, back to the one that confirmed the claim. Nothing in the claim has their author. */
+function whyAnEmailInWhatLetGo(last: RecordedAnswer, { answers: [, ...before] }: AnswersBack): Difference[] {
+  const hasIt = ({ actor, answer }: RecordedAnswer): boolean => answer.op === 'unlink' && actor.email !== undefined;
+  return [
+    ...(hasIt(last) ? [emailInRecord(`has its last answer in ${last.file}`)] : []),
+    ...before.flatMap((its) => (its.every(hasIt) ? its.slice(0, 1).map(({ file }) => emailInRecord(`has an answer in ${file}`)) : [])),
+  ];
+}
+
+function emailInRecord(hasIt: string): Difference {
+  return { is: `${hasIt}, whose actor has an email, and only names are stored`, mend: 'take that email out of that file', notByGit: true };
+}
+
+function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): Difference[] {
+  const reasons: Difference[] = [];
   const code = whyNotTiedSo(claim.anchors, records.flatMap(({ file, anchors }) => anchors.map((tie) => ({ file, tie }))));
   const tests = whyNotTiedSo(claim.tests ?? [], records.flatMap(({ file, tests: ties }) => ties.map((tie) => ({ file, tie }))));
   reasons.push(...code.reasons, ...tests.reasons);
   const inNone = [...code.inNone, ...tests.inNone];
   if (inNone.length > 0) {
-    reasons.push(
-      `is tied to ${inNone.join('; ')}, and no change record that can be read says so: ` +
-        'put back the one that is missing, for example from git but not over another file, or take those ties out and make them again with ctxdoc link',
-    );
+    reasons.push({
+      is: `is tied to ${inNone.join('; ')}, and no change record that can be read says so`,
+      mend: 'put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink',
+      notByGit: true,
+    });
   }
   return reasons;
 }
@@ -182,13 +508,13 @@ function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): s
 function whyNotTiedSo<T extends { target: string }>(
   ties: readonly T[],
   recorded: readonly { file: string; tie: T }[],
-): { reasons: string[]; inNone: string[] } {
-  const reasons: string[] = [];
+): { reasons: Difference[]; inNone: string[] } {
+  const reasons: Difference[] = [];
   const inNone: string[] = [];
   const targets = ties.map(({ target }) => target);
   for (const target of new Set(targets)) {
     if (targets.indexOf(target) !== targets.lastIndexOf(target)) {
-      reasons.push(`is tied more than once to ${target}: leave only one of those ties`);
+      reasons.push({ is: `is tied more than once to ${target}`, mend: 'leave only one of those ties' });
     }
     const its = recorded.filter(({ tie }) => tie.target === target);
     const last = its.at(-1);
@@ -203,9 +529,8 @@ function whyNotTiedSo<T extends { target: string }>(
       for (const field of new Set([...before.keys(), ...now.keys()])) {
         if (now.get(field) === before.get(field)) continue;
         const value = before.get(field);
-        reasons.push(
-          `is tied to ${target} with another ${field} than ${last.file}: ${value === undefined ? `take its ${field} out` : `put back "${value}"`}`,
-        );
+        const is = `is tied to ${target} with another ${field} than ${last.file}`;
+        reasons.push(value === undefined ? { is, mend: `take its ${field} out`, takesOut: true } : { is, mend: `put back "${value}"` });
       }
     }
   }

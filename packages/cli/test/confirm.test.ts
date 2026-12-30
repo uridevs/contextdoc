@@ -294,6 +294,19 @@ describe('a confirmed claim that is not what its last answer left', () => {
   });
 });
 
+describe('a confirmed claim that is tied to no code', () => {
+  it('is said to be both things, in show and in the two views', async () => {
+    const added = await run(['claim', 'add', 'order-pricing', '--kind', 'decision', '--audience', 'both', '--text', 'Prices are in euros.', '--source', 'ticket:SHOP-12']);
+    const id = /clm-\w+/.exec(added.stdout)?.[0] ?? '';
+    expect((await confirm({}, id)).code).toBe(0);
+    expect(await shown(id)).toMatch(new RegExp(`^- ${id} \\[confirmed, not tied\\] decision, both: `));
+    expect((await run(['render'])).code).toBe(0);
+    for (const view of ['product', 'technical']) {
+      expect(await readFile(at(`.contextdoc/views/order-pricing.${view}.md`), 'utf8')).toContain(`_(confirmed, not tied, ${id})_`);
+    }
+  });
+});
+
 describe('any other answer', () => {
   it.each<[string, Answer, number]>([
     ['n', { is: 'typed', text: 'n' }, 1],
@@ -376,7 +389,7 @@ describe('who is not on the list', () => {
 
 describe('a claim that cannot be confirmed', () => {
   it.each<[string, () => Promise<unknown>, string]>([
-    ['in doubt', () => edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6'), `${bulk} is in doubt, so it cannot be confirmed: a person has to reaffirm, correct or retire it`],
+    ['in doubt', () => edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6'), `${bulk} is in doubt, so it cannot be confirmed. Nothing was saved`],
     ['not checked', () => appendFile(at(pricing), '\nexport function free() { return ; ) }\n'), `${bulk} cannot be confirmed, because some of its code cannot be read or compared`],
     ['confirmed', () => confirm(), `${bulk} is already confirmed`],
     ['one that lacks a record', () => rm(at('.contextdoc/changes/2026-12-17-chg-00000001.yaml')), 'changes/2026-12-17-chg-00000001.yaml'],
@@ -474,9 +487,9 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
   });
 
   it.each([
-    ['confirm', bulk, 'answer', ['confirm', bulk]],
-    ['link', rounding, 'link', link],
-  ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args) => {
+    ['confirm', bulk, 'answer', ['confirm', bulk], 'the answer is saved with a new record, and the one of now does no harm'],
+    ['link', rounding, 'link', link, 'until then the claim is not tied to what that record says, also when ctxdoc check names nothing'],
+  ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args, then) => {
     const before = await readFile(at(capability), 'utf8');
     const { code, stderr } = await closed('capabilities', args);
     expect(code).toBe(2);
@@ -484,13 +497,29 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
       new RegExp(
         `^ctxdoc: the store cannot be written: there is no permission to write in capabilities/\\. Claim ${id} did not change, and only the record of the ${what} was saved, in changes/\\S+\\.yaml\\n` +
           '  capabilities: give that permission back\\n' +
-          `  then run this again: the ${what} is saved with a new record, and the one of now does no harm\\n$`,
+          `  then run this again: ${then}\\n$`,
       ),
     );
     expect(await readFile(at(capability), 'utf8')).toBe(before);
+    expect((await run(['check'])).code).toBe(what === 'link' ? 1 : 0);
     expect((await run(args)).code).toBe(0);
     expect(await readFile(at(capability), 'utf8')).not.toBe(before);
     expect((await run(['lint'])).stdout).toBe('');
+    expect((await run(['check'])).code).toBe(0);
+  });
+
+  it('says the same after a link of a tie that was let go of, which check does not name, and it ends well too', async () => {
+    const mail = `${app}/src/notification.ts#confirmationEmail`;
+    for (const args of [link, ['confirm', rounding], ['unlink', rounding, mail, '--reason', 'Not this.']]) expect((await run(args)).code).toBe(0);
+    const { code, stderr } = await closed('capabilities', link);
+    expect(code).toBe(2);
+    expect(joined(stderr)).toMatch(/\n {2}then run this again: until then the claim is not tied to what that record says, also when ctxdoc check names nothing\n$/);
+    expect((await run(['check'])).code).toBe(0);
+    expect((await run(['lint'])).stdout).toBe('');
+    expect(await shown(rounding)).toContain(`- ${rounding} [confirmed]`);
+    expect(await shown(rounding)).not.toContain(mail);
+    expect((await run(link)).code).toBe(0);
+    expect(await shown(rounding)).toContain(mail);
     expect((await run(['check'])).code).toBe(0);
   });
 });

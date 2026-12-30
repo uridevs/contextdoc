@@ -1,0 +1,426 @@
+import { execFileSync } from 'node:child_process';
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { peopleRecord } from '@contextdoc/core/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
+
+// The command unlink with the sample app, its store and the real git. The terminal is a false one here: unlink-terminal.test.ts has a real
+// one. What can be let go, and what is stored, is in the tests of the core.
+
+const fixtures = join(import.meta.dirname, '..', '..', '..', 'fixtures');
+const [bulk, tax] = ['clm-00000002', 'clm-00000004'];
+const app = 'fixtures/sample-app';
+const [pricing, money, tests] = [`${app}/src/pricing.ts`, `${app}/src/money.ts`, `${app}/test/pricing.test.ts`];
+const [order, quantity, discount, percent] = [`${pricing}#priceOrder`, `${pricing}#BULK_QUANTITY`, `${pricing}#BULK_DISCOUNT_PERCENT`, `${money}#percentOf`];
+const [takes, charges, addsUp, others] = ['takes 10 % off from five copies of the same title', 'charges full price below five copies of a title', 'adds up copies of the same title across lines', 'does not add up copies of different titles'].map((title) => `${tests}#${title}`) as [string, string, string, string];
+const taxTest = `${tests}#applies the tax after the discount`;
+const capability = '.contextdoc/capabilities/order-pricing.yaml';
+const reason = 'It has nothing to do with this.';
+let workspace: string;
+const at = (path: string): string => join(workspace, ...path.split('/'));
+const git = (...args: string[]): unknown => execFileSync('git', args, { cwd: workspace, env: env() });
+
+// Without the git of whoever runs the tests, nor the marks of an agent that runs them.
+const env = (): Record<string, string | undefined> => ({
+  ...process.env,
+  GIT_CONFIG_GLOBAL: join(workspace, 'no-such-config'),
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CEILING_DIRECTORIES: tmpdir(),
+  CLAUDE_CODE_CHILD_SESSION: undefined,
+  CODEX_CI: undefined,
+});
+
+beforeEach(async () => {
+  workspace = await realpath(await mkdtemp(join(tmpdir(), 'contextdoc-unlink-')));
+  git('init', '--quiet');
+  git('config', 'user.name', 'Pedro Example');
+  git('config', 'user.email', 'pedro@example.com');
+  git('commit', '--quiet', '--allow-empty', '-m', 'Start');
+  await mkdir(at(app), { recursive: true });
+  for (const folder of ['src', 'test']) await cp(join(fixtures, 'sample-app', folder), at(`${app}/${folder}`), { recursive: true });
+  await cp(join(fixtures, 'sample-store'), at('.contextdoc'), { recursive: true });
+  const people = peopleRecord({ id: 'a1', list: ['Ada Example', 'Pedro Example'] });
+  await writeFile(join(at('.contextdoc'), 'changes', `${people.name}.yaml`), people.text);
+});
+
+afterEach(async () => {
+  await rm(workspace, { recursive: true, force: true });
+});
+
+interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** What was on the screen when it asked, with the question. None when it did not ask. */
+  asked: string[];
+}
+
+interface Options {
+  answer?: Answer | (() => Promise<Answer>);
+  terminal?: Partial<Terminal>;
+  extra?: Record<string, string>;
+}
+
+const [yes, no]: [Answer, Answer] = [{ is: 'typed', text: 'y' }, { is: 'typed', text: 'n' }];
+
+async function run(args: string[], { answer = yes, terminal, extra = {} }: Options = {}): Promise<Run> {
+  let [stdout, stderr] = ['', ''];
+  const asked: string[] = [];
+  const code = await runCli(args, {
+    ...systemEnvironment(workspace, { ...env(), ...extra }),
+    stdout: (text) => { stdout += text; },
+    stderr: (text) => { stderr += text; },
+    terminal: {
+      input: true,
+      columns: () => 80,
+      ask: (question) => {
+        asked.push(stdout + question);
+        return typeof answer === 'function' ? answer() : Promise.resolve(answer);
+      },
+      ...terminal,
+    },
+  });
+  return { code, stdout, stderr, asked };
+}
+const testArgs = (its: readonly string[]): string[] => its.flatMap((test) => ['--test', test]);
+const unlink = (ties: { id?: string; code?: string[]; tests?: string[] }, options?: Options): Promise<Run> =>
+  run(['unlink', ties.id ?? bulk, ...(ties.code ?? []), ...testArgs(ties.tests ?? []), '--reason', reason], options);
+
+async function stored(): Promise<[string, string][]> {
+  const entries = await readdir(at('.contextdoc'), { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).sort();
+  return Promise.all(files.map(async (file): Promise<[string, string]> => [file, await readFile(file, 'utf8')]));
+}
+
+async function edit(path: string, from: string, to: string): Promise<void> {
+  const before = (await readFile(at(path), 'utf8')).replaceAll('\r\n', '\n');
+  expect(before).toContain(from);
+  await writeFile(at(path), before.replace(from, () => to));
+}
+const otherQuantity = (): Promise<void> => edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+
+/** What the claim is in show, which is where a person looks. */
+async function shown(id = bulk): Promise<string> {
+  const { stdout } = await run(['show', 'order-pricing'], { terminal: { columns: () => undefined } });
+  return stdout.split(/^(?=- )/m).find((part) => part.startsWith(`- ${id} `)) ?? '';
+}
+/** What was printed, with each line that goes on put back in its own. */
+const joined = (printed: string): string => printed.replace(/\n {6}/g, '');
+const whole = ({ asked }: Run): string => joined(asked[0] ?? '');
+const prompt = (result: Run): string => whole(result).split('\n').at(-1) ?? '';
+
+describe('the question', () => {
+  it('has the claim, its status with each reason, every tie with how it is now, the reason, what a yes leaves and as whom one answers', async () => {
+    expect((await run(['confirm', bulk])).code).toBe(0);
+    await otherQuantity();
+    await edit(pricing, 'export const BULK_DISCOUNT_PERCENT', 'export const DISCOUNT_PERCENT');
+    await edit(pricing, 'let subtotalCents = 0', 'let subtotalCents = 1');
+    await edit(tests, "it('charges full price below", "it('asks for the full price below");
+    await edit(tests, "it('takes 10 % off from five copies of the same title', () => {", "it('takes 10 % off from five copies of the same title', () => {\n    void 'as it is now';");
+    const result = await unlink({ code: [quantity, discount], tests: [charges] }, { answer: no });
+    expect(result.asked).toHaveLength(1);
+    expect(whole(result)).toMatch(/\n {2}Last confirmed by Pedro Example on \d{4}-\d\d-\d\d, which/);
+    expect(whole(result).replace(/on \d{4}-\d\d-\d\d,/, 'on that day,').split('\n')).toEqual([
+      'A person has to answer this. If you are an agent, stop and ask them to run it.',
+      '',
+      `Claim ${bulk} of capabilities/order-pricing.yaml: Five or more copies of the same title get 10% off that title.`,
+      '  Kind: rule',
+      '  Audience: both',
+      '  Status now: in-doubt',
+      `  In doubt: ${order}: has changed since it was linked (the whole piece counts)`,
+      `  In doubt: ${quantity}: has changed since it was linked (the whole piece counts)`,
+      `  In doubt: ${discount}: the code is no longer there`,
+      '  Last confirmed by Pedro Example on that day, which says nothing of its code as it is now',
+      `  To review: ${takes}: the test, or something around it in its file, has changed since it was linked`,
+      `  To review: ${charges}: the test is no longer there`,
+      '',
+      'What is let go of:',
+      `  Code (whole piece, has changed): ${quantity}`,
+      `  Code (whole piece, is not there): ${discount}`,
+      '  No change in them counts any more, also one already made in another branch.',
+      `  Test (said to prove: asserts-real, is not there): ${charges}`,
+      '',
+      'What it is still tied to:',
+      `  Code (whole piece, has changed): ${order}`,
+      `  Code (whole piece, has not changed): ${percent}`,
+      `  Test (said to prove: asserts-real, has changed): ${takes}`,
+      `  Test (said to prove: asserts-real, has not changed): ${addsUp}`,
+      `  Test (said to prove: asserts-real, has not changed): ${others}`,
+      '',
+      `Why, as it will be kept: ${reason}`,
+      '',
+      'The claim is in doubt and stays in doubt, also if the code goes back to what it was.',
+      'Who can answer:',
+      '  Ada Example',
+      '  Pedro Example',
+      'A yes lets go of those ties, with your name, the date and that reason. It does not confirm the claim.',
+      'You answer as Pedro Example, the name in git config user.name.',
+      `Let go of 2 pieces of code and 1 test of ${bulk}, and leave it in doubt? Only y or yes does it: `,
+    ]);
+  });
+
+  it('of good code says that no change in it counts, and nothing of a doubt', async () => {
+    const result = await unlink({ code: [percent] }, { answer: no });
+    expect(whole(result)).toContain('\n  Status now: inferred\n\nWhat is let go of:\n');
+    expect(whole(result)).toContain(`\n  Code (whole piece, has not changed): ${percent}\n  No change in it counts any more, also one already made in another branch.\n\n`);
+    expect(whole(result)).not.toMatch(/doubt|no code|not tied/);
+    expect(prompt(result)).toBe(`Let go of 1 piece of code of ${bulk}? Only y or yes does it: `);
+  });
+
+  describe('names what stays and has in it, or is in, the code that goes, and it is what check does after a change', () => {
+    const cart = `${app}/src/cart.ts`;
+    const text = (add: string, total: string): string => `export class Cart {\n  add(${add}): number {\n    return 1;\n  }\n  total(): number {\n    return ${total};\n  }\n}\nexport function other(): number {\n  return 3;\n}\n`;
+    const [of, ofAdd, ofTotal, ofOther] = [`${cart}#Cart`, `${cart}#Cart.add`, `${cart}#Cart.total`, `${cart}#other`];
+    const says = (what: string): string => `  But ${what} stays, so a change in it still counts.`;
+    const inTotal = text('', '4');
+
+    it.each<[string, { goes: string[]; stays: string[]; signature?: string }, string[], string, boolean]>([
+      ['a piece goes and its file stays', { goes: [ofTotal], stays: [cart] }, [says(cart)], inTotal, true],
+      ['a method goes and its class stays', { goes: [ofTotal], stays: [of, ofOther] }, [says(of)], inTotal, true],
+      ['a file goes and a piece of it stays', { goes: [cart], stays: [ofTotal] }, [says(ofTotal)], inTotal, true],
+      ['a class goes and two methods of it stay', { goes: [of], stays: [ofAdd, ofTotal, ofOther] }, [says(ofAdd), says(ofTotal)], inTotal, true],
+      ['a method goes, and its class and its file stay', { goes: [ofTotal], stays: [cart, of] }, [says(cart), says(of)], inTotal, true],
+      ['a method goes and the signature of its class stays, and the body changes', { goes: [ofTotal], stays: [], signature: of }, [says(`the signature of ${of}`)], inTotal, false],
+      ['a method goes and the signature of its class stays, and what it receives changes', { goes: [ofAdd], stays: [], signature: of }, [says(`the signature of ${of}`)], text('more: number', '2'), true],
+      ['nothing of what stays has it', { goes: [ofTotal], stays: [ofAdd, ofOther, percent] }, [], inTotal, false],
+    ])('%s', async (_, { goes, stays, signature }, words, after, isInDoubt) => {
+      await writeFile(at(cart), text('', '2'));
+      const added = await run(['claim', 'add', 'order-pricing', '--kind', 'rule', '--audience', 'both', '--text', 'A cart adds up.', '--source', 'pr:1']);
+      const id = /clm-\w{8}/.exec(added.stdout)?.[0] ?? '';
+      expect((await run(['link', id, ...goes, ...stays])).code).toBe(0);
+      if (signature !== undefined) expect((await run(['link', id, signature, '--signature'])).code).toBe(0);
+      const result = await unlink({ id, code: goes });
+      expect(result.code).toBe(0);
+      const said = whole(result).split('\n');
+      const from = said.indexOf('  No change in it counts any more, also one already made in another branch.');
+      expect(said.slice(from + 1, said.indexOf('', from))).toEqual(words);
+      expect(await shown(id)).toContain(`${id} [inferred]`);
+      await writeFile(at(cart), after);
+      expect(await shown(id)).toContain(`${id} [${isInDoubt ? 'in-doubt' : 'inferred'}]`);
+    });
+  });
+
+  it('names once what stays, also when the claim is tied twice to it', async () => {
+    expect((await run(['link', tax, pricing])).code).toBe(0);
+    const [tie = ''] = new RegExp(` +- target: ${pricing}\\n +mode: file\\n.*\\n`).exec(await readFile(at(capability), 'utf8')) ?? [];
+    await edit(capability, tie, tie + tie);
+    const said = whole(await unlink({ id: tax, code: [order] }, { answer: no })).split('\n');
+    expect(said.filter((line) => line.endsWith(`): ${pricing}`))).toHaveLength(2);
+    expect(said.filter((line) => line === `  But ${pricing} stays, so a change in it still counts.`)).toHaveLength(1);
+  });
+
+  it('of only a test says nothing of changes in code', async () => {
+    const result = await unlink({ tests: [takes, others] }, { answer: no });
+    expect(whole(result)).not.toMatch(/counts any more|doubt|no code/);
+    expect(prompt(result)).toBe(`Let go of 2 tests of ${bulk}? Only y or yes does it: `);
+  });
+
+  it('says that the claim is left tied to no code, and what that means', async () => {
+    const result = await unlink({ id: tax, code: [order] }, { answer: no });
+    expect(whole(result)).toContain('\nThe claim is left tied to no code: no change in the code will put it in doubt, and it is shown as "not tied".\n');
+    expect(whole(result)).not.toMatch(/stays in doubt|Nobody can make it good/);
+    expect(prompt(result)).toBe(`Let go of 1 piece of code of ${tax}, and leave it tied to no code? Only y or yes does it: `);
+  });
+
+  it('says that nobody can make good a claim in doubt with no code, also when only its test goes', async () => {
+    await otherQuantity();
+    await edit(pricing, 'let subtotalCents = 0', 'let subtotalCents = 1');
+    const all = await unlink({ id: tax, code: [order], tests: [taxTest] });
+    const nobody = '\nNobody can make it good while it is tied to no code.\n';
+    expect(whole(all)).toContain('\nWhat it is still tied to: nothing\n');
+    expect(whole(all)).toContain(nobody);
+    expect(prompt(all)).toBe(`Let go of 1 piece of code and 1 test of ${tax}, and leave it in doubt and tied to no code? Only y or yes does it: `);
+
+    // The other one: first its code, and then a test.
+    expect((await unlink({ code: [order, quantity, discount, percent] })).code).toBe(0);
+    const test = await unlink({ tests: [takes] }, { answer: no });
+    expect(whole(test)).toContain('\n  Status now: in-doubt, not tied\n  In doubt: when a tie was let go in changes/');
+    expect(whole(test)).toContain(nobody);
+    expect(whole(test)).not.toContain('is left tied to no code');
+    expect(prompt(test)).toBe(`Let go of 1 test of ${bulk}, and leave it in doubt? Only y or yes does it: `);
+  });
+
+  it('says of a tie that is not in the claim which file has it, and that the claim stays in doubt', async () => {
+    const [tie = ''] = new RegExp(` +- target: ${order}\n +mode: body\n.*\n(?= +tests:\n +- target: ${taxTest})`).exec(await readFile(at(capability), 'utf8')) ?? [];
+    await edit(capability, `${tie}    tests:\n      - target: ${taxTest}`, `    tests:\n      - target: ${taxTest}`);
+    await edit(capability, 'anchors:\n    tests:', 'anchors: []\n    tests:');
+    const asked = await unlink({ id: tax, code: [order], tests: [taxTest] });
+    const said = whole(asked).split('\n');
+    const [, file = ''] = /and (changes\/\S+\.yaml) has that tie/.exec(whole(asked)) ?? [];
+    expect(said).toContain(`  In doubt: it is not tied to ${order}, and ${file} has that tie: put it back as it is there, or let it go with ctxdoc unlink`);
+    const start = said.indexOf('What is let go of:');
+    expect(said.slice(start, start + 5)).toEqual([
+      'What is let go of:',
+      `  Code (whole piece, has not changed): ${order}`,
+      `    It is not in the claim, and ${file} has it.`,
+      '  No change in it counts any more, also one already made in another branch.',
+      `  Test (said to prove: asserts-real, has not changed): ${taxTest}`,
+    ]);
+    expect(said).toContain('The claim is in doubt and stays in doubt, also if the code goes back to what it was.');
+    expect(whole(asked)).not.toContain('is left tied to no code');
+    expect(prompt(asked)).toBe(`Let go of 1 piece of code and 1 test of ${tax}, and leave it in doubt? Only y or yes does it: `);
+    expect(asked.code).toBe(0);
+    expect((await run(['lint'])).code).toBe(0);
+    expect(await shown(tax)).not.toContain('is not tied to');
+    expect(await shown(tax)).toContain('[in-doubt, not tied]');
+  });
+
+  it('says of a purpose with no code left all but the mark, which it never has', async () => {
+    const added = await run(['claim', 'add', 'order-pricing', '--kind', 'purpose', '--audience', 'both', '--text', 'The customer knows what to pay.', '--source', 'pr:1']);
+    const id = /clm-\w{8}/.exec(added.stdout)?.[0] ?? '';
+    await run(['link', id, order, '--signature']);
+    const result = await unlink({ id, code: [order] }, { answer: no });
+    expect(whole(result)).toContain(`\n  Code (signature, has not changed): ${order}\n`);
+    expect(whole(result)).toContain('\nThe claim is left tied to no code: no change in the code will put it in doubt.\n');
+    expect(whole(result)).not.toContain('not tied');
+  });
+
+  it('says that code which cannot be read leaves the claim in doubt, and that this is why', async () => {
+    await appendFile(at(money), '\nexport function free() { return ; ) }\n');
+    const result = await unlink({ code: [percent] }, { answer: no });
+    expect(whole(result)).toContain('\n  Status now: not-checked\n');
+    expect(whole(result)).toContain(`\n  Code (whole piece, cannot be read or compared): ${percent}\n`);
+    expect(whole(result)).toContain('\nSome of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so also when that code can be read again.\n');
+    expect(whole(result)).not.toContain('The claim is in doubt and stays');
+    expect(prompt(result)).toBe(`Let go of 1 piece of code of ${bulk}, and leave it in doubt? Only y or yes does it: `);
+  });
+
+  it('shows marked what is not seen in the reason, and how much a test proves when nobody said it', async () => {
+    for (const file of [capability, '.contextdoc/changes/2026-12-17-chg-00000007.yaml']) {
+      const text = await readFile(at(file), 'utf8');
+      await writeFile(at(file), text.replace(new RegExp(`(#does not add up copies of different titles\\r?\\n +fingerprint: \\S+\\r?\\n) +strength: asserts-real\\r?\\n`), '$1'));
+    }
+    const result = await run(['unlink', bulk, ...testArgs([others]), '--reason', 'Odd\u200B \u202E.'], { answer: no });
+    expect(whole(result)).toContain('\nWhy, as it will be kept: Odd{U+200B} {U+202E}.\n');
+    expect(whole(result)).toContain(`\n  Test (nobody said how much it proves, has not changed): ${others}\n`);
+    expect(result.asked[0]).not.toMatch(/[^\P{C}\n]/u);
+  });
+});
+
+describe('a yes', () => {
+  it.each(['y', 'yes'])('lets go of the ties as who git says, says which, and leaves who confirmed the claim: %s', async (text) => {
+    git('config', 'user.name', 'Ada Example');
+    expect((await run(['confirm', bulk])).code).toBe(0);
+    git('config', 'user.name', 'Pedro Example');
+    const result = await unlink({ code: [percent], tests: [takes] }, { answer: { is: 'typed', text }, extra: { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace' } });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const said = joined(result.stdout.slice(result.asked[0]?.lastIndexOf('Let go of')));
+    const file = /changes\/[\w-]+\.yaml/.exec(said)?.[0] ?? '';
+    expect(said).toBe(`Let go of 1 piece of code and 1 test of ${bulk} of capabilities/order-pricing.yaml as Pedro Example through ${file}:\n  Code (whole piece): ${percent}\n  Test: ${takes}\n`);
+    expect(await readFile(at(`.contextdoc/${file}`), 'utf8')).toContain(`why: ${reason}\n`);
+    await edit(money, 'export function percentOf', 'export function percentOfIt');
+    const its = await shown();
+    expect(its).toMatch(new RegExp(`^- ${bulk} \\[confirmed\\] .*\n {2}- Confirmed by Ada Example on `));
+    expect(its).not.toContain(percent);
+    expect(its).not.toContain(takes);
+    expect((await run(['lint'])).code).toBe(0);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['the code that goes', () => edit(money, 'export function percentOf(', 'export function percentOf(more: number, ')],
+    ['the code that stays', otherQuantity],
+    ['the name in git', () => Promise.resolve(git('config', 'user.name', 'Ada Example'))],
+    ['a tie made by link', () => run(['link', bulk, `${money}#divideRoundingHalfUp`])],
+  ])('saves nothing when something is not as it was shown: %s', async (_, change) => {
+    let before: [string, string][] = [];
+    const result = await unlink({ code: [percent] }, {
+      answer: async () => {
+        await change();
+        before = await stored();
+        return yes;
+      },
+    });
+    expect(result.asked).toHaveLength(1);
+    expect(result.code).toBe(2);
+    expect(joined(result.stderr)).toContain('ctxdoc: Nothing was saved, because something is not as it was shown: start again\n');
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe('any other answer', () => {
+  it.each<[string, Answer, number]>([
+    ['n', no, 1],
+    ['Enter', { is: 'typed', text: '' }, 1],
+    ['a capital letter', { is: 'typed', text: 'Y' }, 1],
+    ['the end of the input', { is: 'ended' }, 1],
+    ['Ctrl-C', { is: 'stopped' }, 130],
+  ])('saves nothing: %s', async (_, answer, code) => {
+    const before = await stored();
+    const result = await unlink({ code: [percent] }, { answer });
+    expect(result.asked).toHaveLength(1);
+    expect(result).toMatchObject({ code, stderr: '' });
+    expect(joined(result.stdout)).toMatch(new RegExp(`\nNothing was saved: ${bulk} is tied to the same as before\\.\n$`));
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe('what is refused before the question', () => {
+  const agent = 'ctxdoc: a person has to answer this, and it was started by an agent, or in a terminal that an agent opened. Nothing was saved: a person can run it in a terminal that no agent opened\n';
+  const noInput = 'ctxdoc: unlink asks a question and waits for the answer in a terminal, and its input is not one. Nothing was saved: run it in a terminal, with no pipe and no file\n';
+  const isRefused = async (args: string[], options: Options = {}): Promise<string> => {
+    const before = await stored();
+    const result = await run(args, options);
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(await stored()).toEqual(before);
+    return joined(result.stderr);
+  };
+  const good = ['unlink', bulk, percent, '--reason', reason];
+
+  it.each<[string, Options, string]>([
+    ['no terminal', { terminal: { input: false } }, noInput],
+    ['an agent', { extra: { CLAUDE_CODE_CHILD_SESSION: '1' } }, agent],
+    ['another agent', { extra: { CODEX_CI: '1' } }, agent],
+  ])('%s', async (_, options, message) => {
+    expect(await isRefused(good, options)).toBe(message);
+  });
+
+  it.each([[{}], [{ CONTEXTDOC_ACTOR_NAME: 'Pedro Example' }]])('whoever is not on the list, who is told only that: %j', async (extra) => {
+    git('config', 'user.name', 'Marta Example');
+    const message = 'ctxdoc: Marta Example, the name in git config user.name, is not on the list of who can answer. Nothing was saved\n  who can answer:\n    Ada Example\n    Pedro Example\n';
+    for (const args of [good, ['unlink', bulk, 'src/other.ts', '--reason', ' ']]) expect(await isRefused(args, { extra })).toBe(message);
+  });
+
+  it.each<[string, string[], string]>([
+    ['a tie that the claim does not have, with what says which it has', ['unlink', bulk, percent, 'src/other.ts', '--reason', reason], `ctxdoc: nothing was let go of ${bulk}. Nothing was saved: ctxdoc show order-pricing says what it is tied to\n  src/other.ts: the claim is not tied to it\n`],
+    ['nothing to let go of', ['unlink', bulk, '--reason', reason], 'ctxdoc: nothing to let go of was given: name some code or a test that the claim is tied to. Nothing was saved\n'],
+    ['no reason', ['unlink', bulk, percent], "error: required option '--reason <text>' not specified\n"],
+    ['a reason of one space', ['unlink', bulk, percent, '--reason', ' '], 'ctxdoc: a reason is needed, to be kept with the answer. Nothing was saved\n'],
+  ])('%s', async (_, args, message) => {
+    expect(await isRefused(args)).toBe(message);
+  });
+
+  it('good code, while some of the claim cannot be read, and it says to mend the file first', async () => {
+    await appendFile(at(money), '\nexport function free() { return ; ) }\n');
+    const said = await isRefused(['unlink', bulk, order, '--reason', reason]);
+    expect(said).toContain('some of its code cannot be read or compared, and until that is mended only that code can be let go. Nothing was saved\n');
+    expect(said).toContain(`\n  ${percent}: `);
+  });
+
+  it('code that starts with a hyphen is taken after --, as the help says', async () => {
+    await writeFile(at('-odd.ts'), 'export function odd(): number {\n  return 1;\n}\n');
+    expect((await run(['link', bulk, '--', '-odd.ts#odd'])).code).toBe(0);
+    expect(await isRefused(['unlink', bulk, '-odd.ts#odd', '--reason', reason])).toBe("error: unknown option '-odd.ts#odd'\n");
+    expect((await run(['unlink', '--help'], { terminal: { columns: () => undefined } })).stdout.replace(/\s+/g, ' ')).toContain('One that starts with a hyphen goes last, after --');
+    const result = await run(['unlink', bulk, '--reason', reason, '--', '-odd.ts#odd']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('  Code (whole piece): -odd.ts#odd\n');
+  });
+
+  it('what is not the id of a claim, before git is asked', async () => {
+    await rm(at('.git'), { recursive: true });
+    expect(await isRefused(['unlink', 'R1', percent, '--reason', reason])).toContain('R1');
+    expect(await isRefused(good)).toContain('git');
+  });
+});
+
+describe('the help', () => {
+  it('says who can, that it asks, that the reason is needed, and that no doubt is cleared', async () => {
+    const { stdout } = await run(['unlink', '--help'], { terminal: { columns: () => undefined } });
+    const said = stdout.replace(/\s+/g, ' ');
+    for (const part of ['A person has to answer, in a terminal, with a name that is on the list of who can answer', 'Only y or yes', 'exit 1 with any other answer, which saves nothing', 'clears no doubt', 'needed']) {
+      expect(said).toContain(part);
+    }
+  });
+});

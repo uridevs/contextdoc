@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, sym
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
-import { askToConfirm, confirmClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { askToConfirm, askToUnlink, confirmClaim, unlinkClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -173,6 +173,58 @@ describe('a claim in doubt', () => {
   });
 });
 
+describe('a claim that is tied to no code', () => {
+  const add = async (kind: string, text: string): Promise<string> => {
+    const { code, stdout } = await run('claim', 'add', 'customer-notice', '--kind', kind, '--audience', 'both', '--text', text, '--source', 'ticket:SHOP-12');
+    expect(code).toBe(0);
+    return /clm-\w+/.exec(stdout)?.[0] ?? '';
+  };
+
+  it('is said to be so next to its status in every place that prints it, but for a purpose, and check ends as before', async () => {
+    // A claim is added with its author and the commit it was written at.
+    for (const args of [['config', 'user.name', 'Ada Example'], ['config', 'user.email', 'ada@example.com'], ['commit', '--quiet', '--allow-empty', '-m', 'Start']]) {
+      execFileSync('git', args, { cwd: workspace });
+    }
+    const before = await run('check');
+    const purpose = await add('purpose', 'The customer knows that the order was placed.');
+    const decision = await add('decision', 'The notice is an e-mail.');
+    const rule = await add('rule', 'The notice has the total.');
+    const test = `${app}/test/notification.test.ts`;
+    expect((await run('link', rule, '--test', `asserts-real:${test}#sends the confirmation email`)).code).toBe(0);
+    await edit('.contextdoc/capabilities/customer-notice.yaml', 'text: The notice is an e-mail.', 'text: The notice is a letter.');
+
+    const { stdout } = await run('show', 'customer-notice');
+    expect(stdout).toContain(`\n- ${purpose} [inferred] purpose, both: `);
+    expect(stdout).toContain(`\n- ${decision} [in-doubt, not tied] decision, both: `);
+    expect(stdout).toContain(`\n- ${rule} [inferred, not tied] rule, both: `);
+    expect(stdout.match(/not tied/g)).toHaveLength(2);
+    // Those that are tied to code, which is in other files, do not have it.
+    const ofTest = await run('show', '--file', test);
+    expect(ofTest.stdout).toContain(`\n- ${rule} [inferred, not tied] rule, both: `);
+    expect(ofTest.stdout.match(/^- clm-/gm)?.length).toBeGreaterThan(1);
+    expect(ofTest.stdout.match(/not tied/g)).toHaveLength(1);
+
+    const { claims } = JSON.parse((await run('show', 'customer-notice', '--json')).stdout) as ShownCapability;
+    expect(claims.filter((claim) => 'notTied' in claim).map(({ id, notTied }) => [id, notTied])).toEqual([[decision, true], [rule, true]]);
+    expect((await run('render')).code).toBe(0);
+    for (const audience of ['product', 'technical']) {
+      const text = await readFile(at(`.contextdoc/views/customer-notice.${audience}.md`), 'utf8');
+      expect(text).toContain(`_(inferred, ${purpose})_`);
+      expect(text).toContain(`_(in-doubt, not tied, ${decision})_`);
+      expect(text).toContain(`_(inferred, not tied, ${rule})_`);
+      expect(text.match(/not tied/g)).toHaveLength(2);
+    }
+
+    const inDoubtToo = await run('check');
+    expect([before.code, inDoubtToo.code]).toEqual([0, 1]);
+    expect(inDoubtToo.stdout).toContain(`customer-notice.yaml: ${decision}: `);
+    await edit('.contextdoc/capabilities/customer-notice.yaml', 'text: The notice is a letter.', 'text: The notice is an e-mail.');
+    const after = await run('check');
+    expect(after.code).toBe(0);
+    for (const text of [inDoubtToo.stdout, after.stdout]) expect(text).not.toMatch(/not tied/i);
+  });
+});
+
 describe('a claim that a person confirmed', () => {
   const adding = `${app}/test/pricing.test.ts#adds up copies of the same title across lines`;
   const context = (): ConfirmContext => ({
@@ -216,6 +268,30 @@ describe('a claim that a person confirmed', () => {
     await edit(pricing, '/** The bulk discount, as a percentage', '/** The discount, as a percentage');
     await confirmClaim(context(), question);
     expect((await run('check')).code).toBe(0);
+  });
+});
+
+describe('a claim of which a tie was let go while it was in doubt', () => {
+  it('is in doubt in every place that prints it, which say since which record, also when the code goes back', async () => {
+    const context: ConfirmContext = {
+      store: createDirectoryStore(at('.contextdoc')),
+      anchoring: createAnchoring(workspace),
+      clock: { now: () => new Date('2026-12-27T09:00:00Z') },
+      ids: systemEnvironment(workspace).ids,
+      nameInGit: () => Promise.resolve('Pedro Example'),
+    };
+    await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+    const question = await askToUnlink(context, { claim: bulk, targets: [`${pricing}#BULK_QUANTITY`], tests: [], reason: 'It is not in this rule.' });
+    const { changeFile } = await unlinkClaim(context, question);
+    await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
+    expect(await inDoubt()).toEqual([bulk]);
+    const why = `when a tie was let go in ${changeFile}, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was`;
+    const [check, lint] = [await run('check'), await run('lint')];
+    expect([check.code, lint.code]).toEqual([1, 0]);
+    expect(check.stdout).toContain(`\n  Status: in doubt\n  Records: ${why}\n`);
+    expect((await run('show', 'order-pricing')).stdout).toContain(`\n  - In doubt: ${why}\n`);
+    expect((await run('show', 'order-pricing', '--json')).stdout).toContain(`"letGo": "${why}"`);
+    for (const text of [await view(), await view('technical')]) expect(text).toContain(why);
   });
 });
 

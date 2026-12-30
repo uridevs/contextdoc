@@ -229,7 +229,7 @@ describe('people start', () => {
     const order = [
       'The whole list of who can answer for the claims, as a yes leaves it:',
       `  ${pedro}`,
-      'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.',
+      'Whoever is on it can confirm claims and let go of what they are tied to. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.',
       'The names are kept in the files of the store, and go into git with them.',
       `You answer as ${pedro}, the name in git config user.name.`,
       prompt,
@@ -442,7 +442,7 @@ describe('the question of a change of the list', () => {
   const asks = async (...args: string[]): Promise<string> => (await run(['people', ...args], { answer: { is: 'ended' } })).asked[0] ?? '';
   const inHistory = 'The names stay in the files of changes/ and in the history of git, also after somebody leaves the list.';
   const as = (name: string): string => `You answer as ${name}, the name in git config user.name.`;
-  const whatItIs = 'Whoever is on it can confirm claims. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
+  const whatItIs = 'Whoever is on it can confirm claims and let go of what they are tied to. Being on it is a name in git: whoever has that name in git config user.name can answer. It avoids slips and shortcuts, and does not prove who answered.';
   const joined = async (): Promise<void> => {
     await record({ id: 'a1', list: [pedro] });
     await record({ id: 'a2', after: ['a1'], list: [marta, pedro], add: [marta] });
