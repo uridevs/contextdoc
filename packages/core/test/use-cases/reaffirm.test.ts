@@ -1304,6 +1304,17 @@ describe('what is refused, with nothing saved', () => {
       await putsBack(price, notice, bulkTest);
     });
 
+    it('of a test recorded in two ways, the one that proves less, also when its record is the older one', async () => {
+      await link([price]);
+      await confirm();
+      const proves = await leftOut(() => linkTest(bulkTest, 'runs-only'));
+      lose(proves);
+      await linkTest(bulkTest);
+      deleted.clear();
+      await editClaim((claim) => { const its = { ...claim }; delete its.tests; return its; });
+      expect((await ask()).tests[0]?.strength).toBe('runs-only');
+    });
+
     it('and not one that was let go on the way back from its last answer', async () => {
       await link([price, notice]);
       await letGo({ targets: [notice] });

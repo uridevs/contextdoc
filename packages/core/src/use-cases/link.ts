@@ -226,7 +226,8 @@ async function findClaimToLink(
 function isSaidToBeLost(claim: Claim, { byClaim, changeFiles }: Recorded): boolean {
   const its = byClaim.get(claim.id);
   const { stops } = everyAnswerBack(claim, its);
-  return stops !== undefined && !stops.inRing && !changeFiles.has(stops.change) && saidToBeLost(claim, its).has(stops.change);
+  // A ring stops at a record that is there.
+  return stops !== undefined && !changeFiles.has(stops.change) && saidToBeLost(claim, its).has(stops.change);
 }
 
 export async function findClaim({ store }: Pick<ClaimContext, 'store'>, id: string): Promise<{ capability: Capability; claim: Claim }> {
