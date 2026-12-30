@@ -1781,7 +1781,7 @@ describe('what unlink, link and check say after a reaffirm', () => {
   });
 
   describe('link, while the record of a reaffirm is not there', () => {
-    const untold = (file: string): string => `${notice}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change, or let go of it: ctxdoc unlink ${rule} ${notice} --reason '<why>', then run this link again, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ctxdoc reaffirm ${rule} --reason '<why>'`;
+    const untold = (file: string): string => `${notice}: ${file} has that tie of the claim with another value than the one of now, and until then nobody can tell whether it was let go, so a new link could hide a change, or let go of it: ctxdoc unlink ${rule} ${notice} --reason '<why>'. Then run this link again, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ctxdoc reaffirm ${rule} --reason '<why>'`;
 
     it.each([['the last answer', 'has its last answer in'], ['one before it', 'has an answer in']])('takes no new value of what it can have had, when it is %s', async (which, how) => {
       await link([price, whole]);
@@ -1925,7 +1925,7 @@ describe('link, once an answer says that a record is lost', () => {
     const why = await refused(again, 'was not linked');
     const unlink = tie === 'code' ? unlinkOf(notice) : `ctxdoc unlink ${rule} --test '${bulkTest}' --reason '<why>'`;
     expect(why).toContain(unlink);
-    expect(why).toContain('then run this link again');
+    expect(why).toContain('. Then run this link again');
     expect(why).toContain(reaffirmOf);
     await letGo(tie === 'code' ? { targets: [target] } : { tests: [target] });
     await again();

@@ -854,3 +854,15 @@ describe('a tie that the claim lacks', () => {
     expect(await recordOf('reaffirm')).toBe('');
   });
 });
+
+describe('the refusal of link in a terminal', () => {
+  it('starts no line with a comma: what comes after the first command is a sentence', async () => {
+    await link(price, rounded);
+    await edit(capability, new RegExp(` +- target: ${rounded}\n(?: +[a-zA-Z]+: .*\n)+`), '');
+    await edit(shop, 'Math.round(cents)', 'Math.floor(cents)');
+    const { code: ended, stderr } = await run(['link', id, rounded]);
+    expect(ended).toBe(2);
+    expect(stderr).not.toMatch(/\n *,/);
+    expect(joined(stderr)).toContain('Then run this link again, and then, if the claim is in doubt');
+  });
+});

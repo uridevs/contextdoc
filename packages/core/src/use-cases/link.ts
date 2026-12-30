@@ -151,7 +151,7 @@ function putBack<T extends Anchor | TestRef>(claim: Claim, made: T, notThere: re
   const orLetGo = (): string => {
     const unlink = unlinkIt(claim.id, 'mode' in made ? { code: [made.target] } : { tests: [made.target] });
     const andThen = claim.status === 'proposed' ? '' : `, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ${reaffirmIt(claim.id)}`;
-    return `, or let go of it: ${unlink}, then run this link again${andThen}`;
+    return `, or let go of it: ${unlink}. Then run this link again${andThen}`;
   };
   if ('mode' in made && ties.every((tie) => 'mode' in tie && tie.mode !== made.mode)) {
     return refused(`, and what counts there is ${made.mode === 'body' ? `${linkedTo.signature}: give it with` : `${linkedTo.body}: give it without`} --signature${orLetGo()}`);

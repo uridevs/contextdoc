@@ -575,7 +575,7 @@ describe('unlink, on a tie that is not there', () => {
 
 /** The other way out that a refusal of link gives, to the end. */
 const orLetGo = (named: string): string =>
-  `, or let go of it: ctxdoc unlink ${rule} ${named} --reason '<why>', then run this link again, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ctxdoc reaffirm ${rule} --reason '<why>'`;
+  `, or let go of it: ctxdoc unlink ${rule} ${named} --reason '<why>'. Then run this link again, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ctxdoc reaffirm ${rule} --reason '<why>'`;
 
 describe('link, on a tie that is not there', () => {
   const start = `${rule} was not linked`;
