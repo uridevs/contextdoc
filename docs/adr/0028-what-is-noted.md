@@ -32,7 +32,7 @@ Option 1.
 
 ## Consequences
 
-- A version from before this record cannot read a note: its `check` and `lint` name the file and say to update ContextDoc, its `show` and `render` go on without the notes, and it stores no name, owner or answer until it is updated.
+- A version from before this record cannot read a note, and does not know that a newer one wrote it: its `check` and `lint` name the file as one that cannot be read, its `show` and `render` go on without the notes, and it stores no name, owner or answer until it is updated.
 - A noted decision is no claim: `confirm`, `correct` and `retire` do not reach it. A claim that is written from one can name it as its source.
 - The time of a note is stored in UTC, as every date that is stored. The day that `show` and `journal` give of a note is the one of the computer where they run.
 - Every command reads all the records, so its time grows with them. With three records each one took about 0.1 seconds; with 3,000 notes, about one second or less; and with 10,000, between one and three, depending on the run.
