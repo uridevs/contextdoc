@@ -31,3 +31,4 @@ One record per decision, in the order they were taken. All were accepted on 2026
 | [0025](0025-a-doubt-is-worked-out.md) | A doubt is worked out, and stored only when a tie changes |
 | [0026](0026-any-claim-can-be-retired.md) | Any claim can be retired, and that is final |
 | [0027](0027-languages-that-one-file-does-not-explain.md) | Languages that one file does not explain, and what a reader does when it is not sure |
+| [0028](0028-what-is-noted.md) | What is noted is a change record of its own |
