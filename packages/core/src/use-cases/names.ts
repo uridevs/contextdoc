@@ -138,7 +138,8 @@ export function nameOfRecord(record: ChangeRecord): string {
 }
 
 /** The day of a record is in what it did. */
-export function dayOf({ delta: [first] }: ChangeRecord): string | undefined {
+export function dayOf({ delta }: ChangeRecord): string | undefined {
+  const first = delta.at(0);
   if (first === undefined) return undefined;
   return (first.op === 'add' ? first.claim.provenance.recordedAt : first.recordedAt).slice(0, 10);
 }

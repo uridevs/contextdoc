@@ -264,6 +264,25 @@ export const changeRecord = changeRecordFields
   .refine((record) => !isOfPeople(record) || record.status === 'applied', { error: 'must be applied in a record of the list of who can answer', path: ['status'] })
   .refine((record) => !isOfPeople(record) || namesNobody(record), { error: 'must not have a name in it', path: ['intent'] });
 
+const noteOp = z.strictObject({
+  op: z.literal('note'),
+  kind: z.enum(['change', 'decision']),
+  capability: capabilityId,
+  recordedAt: timestamp,
+  text,
+  why: text.exactOptional(),
+  alternatives: z.array(text).min(1, someOrNone).exactOptional(),
+}).refine(({ kind, alternatives }) => kind === 'decision' || alternatives === undefined, {
+  error: 'only a decision has alternatives', path: ['alternatives'],
+});
+
+export const noteRecord = z.strictObject({
+  contextdoc: formatVersion,
+  id: changeId,
+  actor: z.strictObject({ type: actor.shape.type, name: actor.shape.name }),
+  delta: z.tuple([noteOp]),
+});
+
 export type Settings = z.infer<typeof settings>;
 export type Capability = z.infer<typeof capability>;
 export type Claim = z.infer<typeof claim>;
@@ -273,5 +292,7 @@ export type TestRef = z.infer<typeof testRef>;
 export type TestStrength = (typeof testStrengths)[number];
 export type SourceRef = z.infer<typeof sourceRef>;
 export type Actor = z.infer<typeof actor>;
-export type DeltaOp = z.infer<typeof deltaOp>;
-export type ChangeRecord = z.infer<typeof changeRecord>;
+export type NoteOp = z.infer<typeof noteOp>;
+export type NoteRecord = z.infer<typeof noteRecord>;
+export type DeltaOp = z.infer<typeof deltaOp> | NoteOp;
+export type ChangeRecord = z.infer<typeof changeRecord> | NoteRecord;

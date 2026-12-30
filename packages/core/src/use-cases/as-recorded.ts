@@ -43,7 +43,7 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
     return its;
   };
   for (const { file, record } of records) {
-    if (record.status === 'discarded') continue;
+    if (!('status' in record) || record.status === 'discarded') continue;
     for (const operation of record.delta) {
       switch (operation.op) {
         case 'add': {

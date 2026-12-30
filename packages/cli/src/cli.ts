@@ -38,6 +38,7 @@ import {
   unlinkClaim,
   waysOut,
   whyNotOneLine,
+  writeNote,
   type Actor,
   type AnswerContext,
   type AnchorPiece,
@@ -59,6 +60,7 @@ import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
 import { linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
+import { linesOfNote } from './note-lines.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
@@ -305,6 +307,29 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Created ${documentPath('capability', added.id)}`);
     });
 
+  const note = program.command('note').description('record what changed and why');
+  note
+    .command('change')
+    .description('note a change in a capability without changing its claims or asking for an answer')
+    .argument('<capability>', 'the capability id')
+    .requiredOption('--text <text>', 'what changed, on one line')
+    .option('--why <text>', 'why it changed, on one line')
+    .option('--why-unknown', 'say that the reason is not known (instead of --why)')
+    .option('--agent <name>', 'the agent that noted it, or unknown if nobody knows its name')
+    .action(async (capability: string, { text, why, whyUnknown, agent }: { text: string; why?: string; whyUnknown?: boolean; agent?: string }) => {
+      if ((why !== undefined) === (whyUnknown === true)) {
+        throw new CommandError('give either --why <text> or --why-unknown, not both. Nothing was saved');
+      }
+      assertCapabilityId(capability);
+      const store = await openStore();
+      const actor = await actorOfNote(environment, agent);
+      const saved = await writeNote({ store, clock: environment.clock, ids: environment.ids }, {
+        kind: 'change', capability, text, ...(why === undefined ? {} : { why }),
+      }, actor);
+      out(`Noted in ${capability}:`);
+      linesOfNote(saved).forEach(out);
+    });
+
   const claim = program.command('claim').description('work with claims');
   claim
     .command('add')
@@ -492,7 +517,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
+    .description('list the capabilities with their claim counts, print one with its claims and notes, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
     .argument('[capability]', 'the capability id')
     .option(
       '--file <path>',
@@ -545,6 +570,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           shown.claims.flatMap(claimLines).forEach(out);
         }
         sayNotLookedAt(shown.claims.length);
+        if (shown.notes !== undefined) {
+          out('Notes:');
+          shown.notes.flatMap(linesOfNote).forEach(out);
+        }
         return;
       }
       const summaries = await listCapabilities(context);
@@ -619,8 +648,22 @@ function whereAPersonIs(environment: CliEnvironment, command: string): Terminal 
   return at.terminal;
 }
 
+function knownAgent(env: CliEnvironment['env']): boolean {
+  return env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined;
+}
+
+function actorOfNote(environment: CliEnvironment, name: string | undefined): Promise<Actor> | Actor {
+  if (name !== undefined) return { type: 'agent', name };
+  const { env, terminal } = environment;
+  const inTerminal = terminal?.input === true || terminal?.columns('stdout') !== undefined;
+  if (knownAgent(env) || (env['CLAUDECODE'] !== undefined && !inTerminal)) {
+    throw new CommandError('an agent started this, or it runs in a terminal that an agent opened, and it does not say which one. Nothing was saved: give its name with --agent <name>, or --agent unknown if nobody knows it. A person can run it in a terminal that no agent opened');
+  }
+  return currentActor(environment);
+}
+
 function personAt({ env, terminal }: CliEnvironment, command: string): { terminal: Terminal } | { why: string; todo: string } {
-  if (env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined) {
+  if (knownAgent(env)) {
     return {
       why: 'a person has to answer this, and it was started by an agent, or in a terminal that an agent opened',
       todo: 'a person can run it in a terminal that no agent opened',
