@@ -1,0 +1,24 @@
+{
+  "kind": "change",
+  "part": "Notes",
+  "summary": "Change and decision notes on the same existing capability merge from two Git branches without a conflict.",
+  "can": [
+    "Read the notes from both branches after a merge, each with its author and reason."
+  ],
+  "rules": [
+    "Each note is saved separately and leaves the capability unchanged."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Open a temporary Git repository in the same shell you will use for the other steps. Run: `CLI=\"$PWD/packages/cli/dist/bin.js\"; TRY_DIR=$(mktemp -d) && cd \"${TRY_DIR:?}\" && git init -q -b first`",
+    "Start a store with no list of people who can answer. Run: `node \"$CLI\" --store .contextdoc init </dev/null`",
+    "Add the order pricing capability. Run: `node \"$CLI\" --store .contextdoc capability add order-pricing --title \"Precio del pedido\" --summary \"Cómo se calcula el precio.\"`",
+    "Commit the store and make the second branch from that commit. Run: `git add .contextdoc && git -c user.name='Example Author' -c user.email=author@example.com commit -qm 'Create the store' && git branch second`",
+    "On the first branch, note where the discount starts. Run: `node \"$CLI\" --store .contextdoc note change order-pricing --text 'El descuento empieza en seis ejemplares' --why 'con cinco se perdía dinero' --agent 'Example One'`",
+    "Commit the first note and switch to the second branch. Run: `git add .contextdoc && git -c user.name='Example Author' -c user.email=author@example.com commit -qm 'Note the discount threshold' && git switch second`",
+    "On the second branch, note when the discount is calculated. Run: `node \"$CLI\" --store .contextdoc note change order-pricing --text 'El descuento se calcula antes del envío' --why 'el envío no tiene descuento' --agent 'Example Two'`",
+    "Commit the second note and merge it into the first branch. Git reports no conflict. Run: `git add .contextdoc && git -c user.name='Example Author' -c user.email=author@example.com commit -qm 'Note when to apply the discount' && git switch first && git -c user.name='Example Author' -c user.email=author@example.com merge --no-edit second`",
+    "Read both notes with their authors and reasons. Run: `node \"$CLI\" --store .contextdoc show order-pricing`",
+    "Check the store. Neither command reports a problem. Run: `node \"$CLI\" --store .contextdoc lint && node \"$CLI\" --store .contextdoc check`"
+  ]
+}
