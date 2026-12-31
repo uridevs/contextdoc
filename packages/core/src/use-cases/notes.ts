@@ -18,10 +18,10 @@ const noteLimit = 2000;
 const noteNumbers = new Intl.NumberFormat('en-US');
 
 /** Counts Unicode code points, not UTF-16 code units. A record already in the store has no size limit. */
-function assertNoteLength({ text, why, alternatives = [] }: NoteInput): void {
+function assertNoteLength({ kind, text, why, alternatives = [] }: NoteInput): void {
   const length = [text, why ?? '', ...alternatives].reduce((sum, value) => sum + Array.from(value).length, 0);
   if (length > noteLimit) {
-    throw new CommandError(`the text, the reason and what was discarded have ${noteNumbers.format(length)} characters together, and a note can have ${noteNumbers.format(noteLimit)}. Nothing was saved: say it in fewer words, or note each change on its own`);
+    throw new CommandError(`the text, the reason and what was discarded have ${noteNumbers.format(length)} characters together, and a note can have ${noteNumbers.format(noteLimit)}. Nothing was saved: say it in fewer words, or note each ${kind} on its own`);
   }
 }
 
