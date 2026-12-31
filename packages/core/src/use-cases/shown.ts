@@ -4,7 +4,7 @@ import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import { tiesPutBack, whatToDoAbout, withItsTies, type CodeToMend } from './reaffirmable.js';
+import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -154,7 +154,8 @@ function toMendIn({ anchors }: Claim, found: ReadonlyMap<Anchor | TestRef, Found
 /** With nothing found the code was not looked at. */
 function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined): ShownClaim {
   if (claim.status === 'retired') return claim;
-  const records = whyNotWhatIsRecorded(claim, recorded);
+  const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
+  const records = whyNotWhatIsRecorded(claim, recorded, wayBackOfATie(claim, recorded, toMend));
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
   const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
@@ -163,7 +164,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
-  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found)) : undefined;
+  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, toMend) : undefined;
   return {
     ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,

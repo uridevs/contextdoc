@@ -34,7 +34,7 @@ import {
 } from '../../src/index.js';
 import { peopleRecord } from '../../src/testing/index.js';
 import { reaffirmByHand } from './reaffirm-by-hand.js';
-import { asCheckNames } from '../as-shown.js';
+import { asCheckNames, asLintNames } from '../as-shown.js';
 
 // ADR-0024, "What is kept of an answer" and "Every answer has its record": what everything that reads the records says of
 // an answer that reaffirms. Its record is written by the test.
@@ -155,7 +155,7 @@ const shown = async (): Promise<ShownClaim> => {
 /** What lint says, once it is sure that check says the same. */
 async function problems(): Promise<string[]> {
   const said = await lintStore(store);
-  expect((await checkClaims({ store, anchoring })).problems).toEqual(asCheckNames(said));
+  expect(asLintNames((await checkClaims({ store, anchoring })).problems)).toEqual(asCheckNames(said));
   return said.map(({ file, problem }) => `${file}: ${problem}`);
 }
 const says = (reason: string): string => `capabilities/${pricing}.yaml: claim ${rule} ${reason}`;
@@ -206,7 +206,7 @@ describe('a claim whose last answer reaffirms it', () => {
       [{ provenance: { ...good.provenance, confirmedBy: { type: 'human', name: ada } } }, `has another confirmedBy than ${file}, its last answer: put back "${pedro}"`],
       [{ provenance: { ...good.provenance, confirmedAt: '2026-12-26T09:20:00Z' } }, `has another confirmedAt than ${file}, its last answer: put back "${now}"`],
       [{ anchors: [{ target: price, mode: 'body', fingerprint: 'v1:mine' }] }, `is tied to ${price} with another fingerprint than ${file}: put back "v1:sum"`],
-      [{ anchors: [] }, `is not tied to ${price}, and ${file}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`],
+      [{ anchors: [] }, `is not tied to ${price}, and ${file}, its last answer, has that tie: ctxdoc check says what to do`],
     ];
     for (const [change, reason] of cases) {
       await editClaim(() => ({ ...good, ...change }));

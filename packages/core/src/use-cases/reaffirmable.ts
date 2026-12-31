@@ -1,7 +1,7 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
 import { asCommand, visible } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type TieNotThere } from './as-recorded.js';
+import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -54,6 +54,15 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   const stored = saidToBeLost(claim, recorded.byClaim.get(claim.id));
   const isLost = lostRecordsOf(claim, recorded).some(({ change }) => !stored.has(change)) ? 'what is missing cannot be put back and ' : '';
   return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
+}
+
+/** How a tie that a claim lacks comes back. With no `toMend`, nobody has looked at its code. */
+export function wayBackOfATie(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined): WayBack {
+  // When there is nothing to say of what to do, no answer can be counted on.
+  if (whatToDoAbout(claim, recorded, toMend) === undefined) return 'by-hand';
+  if (toMend === undefined) return 'check-says';
+  const canAnswer = toMendFirst(recorded).length === 0 && recorded.people.list.length > 0;
+  return canAnswer && whatComesFirst(claim, recorded, toMend) === undefined ? 'a-yes' : 'what-to-do';
 }
 
 /** What comes before a reaffirm of a claim that is confirmed or in doubt, or undefined when it can be done. Who asks is not looked at. */

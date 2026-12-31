@@ -351,15 +351,21 @@ interface Difference {
  * there can tell: one that is missing is said apart. This is the only place that decides it.
  * A claim is what its last answer left or, when nobody has answered, what the record that brought it did, with the
  * ties that link added. What no answer changes is always the one of the record that brought it.
- * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives.
+ * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives. `wayBack`: what to say of having one back.
  */
-export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = []): string[] {
-  return [...inWords(claim, its, differences(claim, its)), ...whyNotTiedToAll(claim, its, notThere)];
+export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand'): string[] {
+  return [...inWords(claim, its, differences(claim, its)), ...whyNotTiedToAll(claim, its, notThere, wayBack)];
 }
 
+/**
+ * How a tie that is not there comes back, as far as whoever says it knows: a yes to reaffirm puts it back; reaffirm is refused,
+ * and what to do with the claim says what comes first; the code was not looked at, and check does; or no answer takes the claim.
+ */
+export type WayBack = 'a-yes' | 'what-to-do' | 'check-says' | 'by-hand';
+
 /** The part of it that is about the ties that are not there. */
-export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, notThere: readonly TieNotThere[]): string[] {
-  return inWords(claim, its, notThere.map((one) => isNotThere(claim, one)));
+export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, notThere: readonly TieNotThere[], wayBack: WayBack = 'by-hand'): string[] {
+  return inWords(claim, its, notThere.map((one) => isNotThere(one, wayBack)));
 }
 
 function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[]): string[] {
@@ -369,17 +375,19 @@ function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly 
   return reasons.map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`);
 }
 
-function isNotThere({ status }: Claim, { target, file, in: where, letGoIn, ties }: TieNotThere): Difference {
+function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, wayBack: WayBack): Difference {
   const files = filesOfTie(ties);
   const [areSeveral, isLast] = [files.length > 1, where === 'last-answer' ? ', its last answer,' : ''];
   const doesNotCount = letGoIn === undefined ? '' : `. ${letGoIn} let it go, and is not among the answers that the claim goes back to`;
   return {
     is: `is not tied to ${target}, and ${areSeveral ? `${files.join(' and ')}${isLast} have that tie, not with the same values` : `${file}${isLast} has that tie`}${doesNotCount}`,
-    // A yes to reaffirm puts the tie back, so nobody has to do it by hand. No answer takes a claim that is proposed or retired.
-    mend:
-      status === 'proposed' || status === 'retired'
-        ? `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`
-        : 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
+    // Where a yes to reaffirm puts the tie back, nobody has to do it by hand.
+    mend: {
+      'a-yes': 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
+      'what-to-do': 'ctxdoc reaffirm cannot be done yet, and what to do with this claim says what comes first',
+      'check-says': 'ctxdoc check says what to do',
+      'by-hand': `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`,
+    }[wayBack],
     inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was',
   };
 }

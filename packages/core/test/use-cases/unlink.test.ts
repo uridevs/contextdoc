@@ -31,7 +31,7 @@ import {
   type UnlinkQuestion,
   type Unresolved,
 } from '../../src/index.js';
-import { asShown, unmarked } from '../as-shown.js';
+import { asLintNames, asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "What is kept of an answer" and "Every answer has its record"; ADR-0025, "Changing a tie does not clear a doubt".
@@ -605,7 +605,7 @@ describe('the messages about a claim that was left in doubt', () => {
   async function messages(): Promise<string> {
     const lint = (await lintStore(store)).map(({ problem }) => problem);
     const { problems, toReview } = await checkClaims({ store, anchoring });
-    expect(problems.map(({ problem }) => problem)).toEqual(lint.map((one) => one.replace(/, and ctxdoc check says what to do$/, '')));
+    expect(asLintNames(problems).map(({ problem }) => problem)).toEqual(lint.map((one) => one.replace(/, and ctxdoc check says what to do$/, '')));
     expect(toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');

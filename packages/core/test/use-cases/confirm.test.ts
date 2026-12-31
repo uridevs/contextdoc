@@ -29,7 +29,7 @@ import {
   type TestResolution,
   type Unresolved,
 } from '../../src/index.js';
-import { asCheckNames, asShown, unmarked } from '../as-shown.js';
+import { asCheckNames, asLintNames, asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "How a person answers", "What is kept of an answer" and "Every answer has its record"; ADR-0025, "What an answer does".
@@ -589,7 +589,7 @@ describe('what somebody writes by hand', () => {
   /** The claim is an error in lint and in check, with those words, and nobody shows it as confirmed. */
   async function isWrong(...words: (string | RegExp)[]): Promise<void> {
     const problems = await lintStore(store);
-    expect((await checkClaims({ store, anchoring })).problems).toEqual(asCheckNames(problems));
+    expect(asLintNames((await checkClaims({ store, anchoring })).problems)).toEqual(asCheckNames(problems));
     const text = problems.map(({ file, problem }) => `${file}: ${problem}`).join('\n');
     for (const word of words) expect(text).toMatch(word);
     const claim = await shown();
@@ -769,13 +769,13 @@ describe('what somebody writes by hand', () => {
     await confirm();
     code.set(price, { value: 'another sum' });
     await edit('capability', pricing, `      - target: ${price}\n        mode: body\n        fingerprint: v1:sum\n`, '');
-    await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`);
+    await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: ctxdoc check says what to do`);
   });
 
   it('is an error on a confirmed claim: the tie to a test, taken out', async () => {
     await confirm();
     await edit('capability', pricing, `      - target: ${taxTest}\n        fingerprint: v1:9360\n        strength: runs-only\n        acceptedIn: ${answer}\n`, '');
-    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`);
+    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: ctxdoc check says what to do`);
   });
 
   it('is an error on a confirmed claim: the acceptance of a test that was not accepted, and of one tied later', async () => {

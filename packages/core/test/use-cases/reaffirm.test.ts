@@ -1797,7 +1797,7 @@ describe('what unlink, link and check say after a reaffirm', () => {
     await link([notice]);
     const last = await reaffirm();
     await takeOut(notice);
-    expect(await problems()).toEqual([expect.stringContaining(`is not tied to ${notice}, and ${last}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back`)]);
+    expect(await problems()).toEqual([expect.stringContaining(`is not tied to ${notice}, and ${last}, its last answer, has that tie: ctxdoc check says what to do`)]);
   });
 
   it('an unlink of the side that was left out does not count against the reaffirm of the one that stays', async () => {

@@ -10,3 +10,7 @@ export const asShown = <T>(result: T): T => JSON.parse(jsonOf(result)) as T;
 /** What lint names, as check says it: only lint sends to check for what to do about a claim in doubt. */
 export const asCheckNames = (problems: readonly LintProblem[]): LintProblem[] =>
   problems.map((one) => ({ ...one, problem: one.problem.replace(/, and ctxdoc check says what to do$/, '') }));
+
+/** What check names, as lint says it: lint reads no code, so of a tie that is not there it sends to check. */
+export const asLintNames = (problems: readonly LintProblem[]): LintProblem[] =>
+  problems.map((one) => ({ ...one, problem: one.problem.replace(/a yes to ctxdoc reaffirm puts that tie back\. If the claim should not have it, let it go with ctxdoc unlink$/, 'ctxdoc check says what to do') }));
