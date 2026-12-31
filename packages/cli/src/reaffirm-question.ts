@@ -267,11 +267,18 @@ function printTest(its: TestToReaffirm, place: Place, { twice }: ReaffirmQuestio
   const goes = twice.find((one) => one.kind === 'test' && one.target === target)?.goes ?? [];
   if (goes.length > 0) line(linesOfTwice(goes.map((tie) => whatItProves((tie as TestRef).strength))));
   linesOfLetGo(before).forEach(line);
+  linesOfSource(its.sourceAfterAYes).forEach(line);
   if (hasOtherStrength(its)) {
     const was = (tieOf(before) as TestRef | undefined)?.strength;
     line(`  Before, ${was === undefined ? '' : 'it was '}${whatItProves(was)}. A yes keeps what it is said to prove now.`);
   }
   printBeforeAndNow(place, passages.length === 0 ? undefined : passages, printer);
+}
+
+function linesOfSource(after: TestToReaffirm['sourceAfterAYes']): string[] {
+  if (after === undefined) return [];
+  if (after.becomes === undefined) return ['  A yes takes its strengthSource out: no record of this test has it.'];
+  return [`  A yes puts its strengthSource back to "${after.becomes}", as the records of this test have it.`];
 }
 
 function printLetGo({ before, now }: LetGoSince, place: Place, printer: QuestionPrinter): void {

@@ -684,13 +684,47 @@ describe('what somebody changed by hand', () => {
 });
 
 describe('a test', () => {
-  it('keeps all that it says of itself, but for whether it is accepted', async () => {
+  type Source = 'person' | 'probe';
+  const withSource = <T extends object>(tests: readonly T[], strengthSource: Source): (T & { strengthSource: Source })[] => tests.map((test) => ({ ...test, strengthSource }));
+  const handWritten = (strengthSource: Source): Promise<void> => editClaim((claim) => ({ ...claim, tests: withSource(claim.tests ?? [], strengthSource) }));
+  const inRecord = async (file: string, strengthSource: Source): Promise<void> =>
+    editRecord(file, (record) => ({ ...record, delta: record.delta.map((one) => (one.op === 'confirm' ? { ...one, tests: withSource(one.tests ?? [], strengthSource) } : one)) }));
+  const stored = { target: bulkTest, fingerprint: 'v1:9000', strength: 'asserts-real' };
+
+  it('keeps all that it says of itself and its records say, but for whether it is accepted', async () => {
+    await link([price]);
+    await linkTest(bulkTest);
+    await inRecord(await confirm(), 'person');
+    await handWritten('person');
+    const question = await ask();
+    expect(question.tests[0]).not.toHaveProperty('sourceAfterAYes');
+    const file = await reaffirm();
+    expect((await claimNow()).tests).toEqual([{ ...stored, strengthSource: 'person', acceptedIn: changeOf(file) }]);
+    await isConfirmedBy(pedro);
+  });
+
+  it('loses a strengthSource that no record of it has, as the question says', async () => {
     await link([price]);
     await linkTest(bulkTest);
     await confirm();
-    await editClaim((claim) => ({ ...claim, tests: (claim.tests ?? []).map((test) => ({ ...test, strengthSource: 'person' })) }));
+    await handWritten('probe');
+    const question = await ask();
+    expect(question.why.join()).toContain('take its strengthSource out');
+    expect(question.tests[0]).toMatchObject({ sourceAfterAYes: { is: 'probe' } });
     const file = await reaffirm();
-    expect((await claimNow()).tests).toEqual([{ target: bulkTest, fingerprint: 'v1:9000', strength: 'asserts-real', strengthSource: 'person', acceptedIn: changeOf(file) }]);
+    expect((await claimNow()).tests).toEqual([{ ...stored, acceptedIn: changeOf(file) }]);
+    await isConfirmedBy(pedro);
+  });
+
+  it('gets back the strengthSource of its records, as the question says', async () => {
+    await link([price]);
+    await linkTest(bulkTest);
+    await inRecord(await confirm(), 'person');
+    await handWritten('probe');
+    const question = await ask();
+    expect(question.tests[0]).toMatchObject({ sourceAfterAYes: { is: 'probe', becomes: 'person' } });
+    const file = await reaffirm();
+    expect((await claimNow()).tests).toEqual([{ ...stored, strengthSource: 'person', acceptedIn: changeOf(file) }]);
     await isConfirmedBy(pedro);
   });
 });

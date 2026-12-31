@@ -359,6 +359,16 @@ describe('what a yes does is in the question and in the last line', () => {
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, not counting 1 place that was let go, accept its test, compare 1 piece of code in another way than before, and keep what 1 test is said to prove, which is not what it was? Only y or yes does all of it: `);
   });
 
+  it('a strengthSource that no record of the test has, which a yes takes out and the question says so', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await edit(capability, /( +)strength: asserts-real/, '        strength: asserts-real\n        strengthSource: probe');
+    expect(question(await ask())).toContain('\n  A yes takes its strengthSource out: no record of this test has it.\n');
+    await endsWell();
+    expect(await readFile(at(capability), 'utf8')).not.toContain('strengthSource');
+  });
+
   it('a test that changed, and one that does not run, which a yes does not accept and check goes on naming', async () => {
     await link(price);
     await linkTest(cheaper);

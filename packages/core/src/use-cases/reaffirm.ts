@@ -86,6 +86,8 @@ export interface TestToReaffirm extends Omit<TestInQuestion, 'changed'> {
   notInClaim?: NotInClaim;
   /** Only of one that a yes does not accept, when check goes on naming it after the yes. */
   staysToReview?: true;
+  /** Only when what it says of who gave its strength is what no record of it says: a yes stores the one of its records, or none. */
+  sourceAfterAYes?: { is?: TestRef['strengthSource']; becomes?: TestRef['strengthSource'] };
 }
 
 export interface LetGoSince {
@@ -144,6 +146,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     its.change === 'same' && ties.some((tie) => tie.target === its.target && nowOf(tie).is === 'changed' && made.has(`${tie.target}\n${tie.fingerprint}`)) ? { changedSinceTied: true } : {};
   const anchors = leftOnce(whole.anchors, 'code', worthOfCode);
   const tests = testsOnce(whole);
+  const sources = tests.stay.map((test) => sourceAfterAYes(test, recorded.byClaim.get(id)));
   const text = textBefore(claim, recorded);
   const [codeNow, testsNow] = [
     await fileByFile(anchors.stay.map((anchor) => ({ target: anchor.target, ask: () => codeToReaffirm(anchoring, anchor, beforeOf(anchor)) }))),
@@ -153,6 +156,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     ...{ capability: capability.id, claim, status: shown.status, why: linesOfReasons(shown) },
     code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, whole.anchors), ...notInClaim(its.target, 'anchors') })),
     tests: testsNow.map(({ test, its }) => ({
+      ...sources[tests.stay.indexOf(test)],
       ...{ ...its, ...otherThanTied(its, whole.tests ?? []), ...notInClaim(its.target, 'tests') },
       // It keeps the value that it had, so what is wrong with it now still is after a yes.
       ...(its.whyNotAccepted !== undefined && nowOf(test).is !== 'same' && { staysToReview: true as const }),
@@ -163,7 +167,23 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     putBack: whatGoesBack(claim, recorded.byClaim.get(id)),
     ...{ lost, reason, name, list: recorded.people.list },
   };
-  return { capability, question, ties: tests.stay };
+  return { capability, question, ties: tests.stay.map((test, index) => withSourceAfter(test, sources[index])) };
+}
+
+/** When no record of a test says who gave its strength as the claim does, a yes stores what the last one says. */
+function sourceAfterAYes({ target, strengthSource }: TestRef, { added = [], linked = [], answers = [] }: Partial<ClaimRecords> = {}): Pick<TestToReaffirm, 'sourceAfterAYes'> {
+  const all = [...added.map(({ claim }) => claim), ...linked, ...answers.map(({ answer }) => answer)];
+  const its = all.flatMap((one) => ('tests' in one ? (one.tests ?? []) : [])).filter((test) => test.target === target);
+  const last = its.at(-1);
+  if (last === undefined || its.some((test) => test.strengthSource === strengthSource)) return {};
+  return { sourceAfterAYes: { ...(strengthSource !== undefined && { is: strengthSource }), ...(last.strengthSource !== undefined && { becomes: last.strengthSource }) } };
+}
+
+function withSourceAfter(test: TestRef, { sourceAfterAYes: after }: Pick<TestToReaffirm, 'sourceAfterAYes'> = {}): TestRef {
+  if (after === undefined) return test;
+  const rest = { ...test };
+  delete rest.strengthSource;
+  return { ...rest, ...(after.becomes !== undefined && { strengthSource: after.becomes }) };
 }
 
 /** Each value that some record gave to a tie of the claim, with its target. */
