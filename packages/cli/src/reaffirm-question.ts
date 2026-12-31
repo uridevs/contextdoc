@@ -213,7 +213,8 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   linesOfLostRecords(question.lost).forEach(line);
   line(`Why it is still true, as it will be kept: ${reason}`);
   line('');
-  linesOfPlaces(places, claim.id).forEach(line);
+  const those = linesOfPlaces(places, claim.id);
+  [...those, ...(those.length === 0 ? [] : [''])].forEach(line);
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim with its text${places.length === 0 ? ' as it is' : ' and its code as they are'} now${whatIsAccepted(tests).replace(/^ and/, ', and')}, with your name, the date and that reason.`);
@@ -224,9 +225,9 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
 
 function linesOfText({ text }: ReaffirmQuestion): string[] {
   if (text === undefined) return [];
-  if ('because' in text) return [`Nobody knows whether that text is the one of before, because ${whyNoCode[text.because]}. A yes takes it as it is now.`];
+  if ('because' in text) return [`  Nobody knows whether the text of the claim is the one of before, because ${whyNoCode[text.because]}. A yes takes it as it is now.`];
   const who = text.confirmed === undefined ? 'as the claim was written, which nobody has confirmed' : asConfirmed(text.confirmed);
-  return [`That text is not the one of before. A yes takes it as it is now. Before, ${who}, it was:`, `  ${text.text}`];
+  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${who}, it was:`, `    ${text.text}`];
 }
 
 function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: QuestionPrinter): void {
@@ -243,11 +244,13 @@ function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestio
   if (its.changedSinceTied === true && other !== undefined) {
     // What is told as changed is only the rest: what counted before is the same, and no record has the value of the rest as it was confirmed.
     line(`  The ${modeNames[other]} is ${asBefore(before)}. The rest changed after it was linked, and nobody knows which one was confirmed.`);
+    line('');
     printPassages('  Now:', passages, printer);
     return;
   }
   if (place.is === 'not-known' && its.change === 'same') {
     line(`  The signature is ${asBefore(before)}. Nobody knows whether the rest changed.`);
+    line('');
     printPassages('  Now:', passages, printer);
     return;
   }
@@ -326,6 +329,7 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
   } else {
     line(`  Before, ${asBefore(before)}: it cannot be shown: ${[...new Set((found?.because ?? []).map(whyItIsNotFound))].join('; ')}.`);
   }
+  line('');
   nowTitled('  Now:');
 }
 
@@ -415,7 +419,7 @@ function linesOfPlaces(places: readonly Place[], claim: string): string[] {
           'What is put back, which the claim is not tied to now:',
           ...back.map((place) => `  ${titleOf(place)} (${inWords[place.is]}): ${place.target}`),
           // One sentence with every command, each of which is printed in a line of its own.
-          `If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it: ${back.map(({ kind, target }) => unlinkIt(claim, kind === 'code' ? { code: [target] } : { tests: [target] })).join(' ')}`,
+          `If the claim is not about ${back.length === 1 ? `that ${back[0]?.kind ?? ''}` : 'one of these'} any more, press Enter, which saves nothing, and let go of it: ${back.map(({ kind, target }) => unlinkIt(claim, kind === 'code' ? { code: [target] } : { tests: [target] })).join(' ')}`,
         ]),
   ];
 }

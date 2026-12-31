@@ -187,7 +187,7 @@ describe('the question', () => {
       '     3 | export function price(copies: number): number {',
       '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
       '     5 | }',
-      '  Now:',
+      '', '  Now:',
       '     3 | export function price(copies: number): number {',
       '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
       '     5 | }',
@@ -208,7 +208,7 @@ describe('the question', () => {
       '',
       'What changed:',
       `  Code (has changed): ${price}`,
-      'Who can answer:',
+      '', 'Who can answer:',
       '  Ada Example',
       '  Pedro Example',
       'A yes confirms this claim with its text and its code as they are now, and accepts its test, with your name, the date and that reason.',
@@ -222,7 +222,7 @@ describe('the question', () => {
     await link(price);
     await confirm();
     const result = await ask();
-    expect(question(result)).toContain('\nNothing that it is tied to has changed.\nWho can answer:\n');
+    expect(question(result)).toContain('\nNothing that it is tied to has changed.\n\nWho can answer:\n');
     expect(question(result)).not.toMatch(/Looking in git|What changed|After a yes the claim/);
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now? Only y or yes does it: `);
   });
@@ -271,7 +271,7 @@ describe('what a yes does is in the question and in the last line', () => {
       '     3 | export function price(copies: number): number {',
       '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
       '     5 | }',
-      '  Now:',
+      '', '  Now:',
       '     3 | export function price(copies: number): number {',
       '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
       '     5 | }',
@@ -288,7 +288,7 @@ describe('what a yes does is in the question and in the last line', () => {
     await edit(shop, /export function price[^}]*}\n/, '');
     await unlink(price, '--test', cheaper);
     const result = await ask();
-    expect(question(result)).toContain(lines('     5 | }', '  Now it is not there.', '', `Test let go (said to prove: asserts-real, has not changed): ${cheaper}`));
+    expect(question(result)).toContain(lines('     5 | }', '', '  Now it is not there.', '', `Test let go (said to prove: asserts-real, has not changed): ${cheaper}`));
     expect(question(result)).toContain(lines('What was let go, of which a yes says nothing:', `  Code let go (is not there): ${price}`, `  Test let go (has not changed): ${cheaper}`));
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, not counting 2 places that were let go? Only y or yes does it: `);
   });
@@ -331,7 +331,7 @@ describe('what a yes does is in the question and in the last line', () => {
       '  Pedro Example let go of it on that day: It is not about this.',
       '  Before, only the signature counted, and now the whole piece does. A yes keeps it so.',
       '  The signature is as Pedro Example confirmed it on that day. The rest changed after it was linked, and nobody knows which one was confirmed.',
-      '  Now:',
+      '', '  Now:',
     ));
     expect(question(result)).toContain(lines('What changed:', `  Code (has changed, with no code of before): ${price}`));
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 1 place (it has no code of before to look at), and compare 1 piece of code in another way than before? Only y or yes does both: `);
@@ -392,7 +392,7 @@ describe('what a yes does is in the question and in the last line', () => {
     await edit(shop, 'up: boolean', 'down: boolean');
     await changePrice();
     const result = await ask();
-    expect(question(result)).toContain(lines(`Code (whole piece, has changed): ${rounded}`, '  Before, as Pedro Example confirmed it on that day: it cannot be shown: git has no copy of the code as it was then.', '  Now:', '     7 | export function rounded(cents: number, down: boolean): number {'));
+    expect(question(result)).toContain(lines(`Code (whole piece, has changed): ${rounded}`, '  Before, as Pedro Example confirmed it on that day: it cannot be shown: git has no copy of the code as it was then.', '', '  Now:', '     7 | export function rounded(cents: number, down: boolean): number {'));
     expect(question(result)).toContain(lines('What changed:', `  Code (has changed): ${price}`, `  Code (has changed, with no code of before): ${rounded}`));
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, which changed in 2 places (1 has no code of before to look at)? Only y or yes does it: `);
   });
@@ -406,7 +406,7 @@ describe('what a yes does is in the question and in the last line', () => {
     await change();
     const result = await ask();
     expect(question(result)).toContain(`\nClaim ${id} of capabilities/prices.yaml: Six or more copies.\n`);
-    expect(question(result)).toContain(lines('That text is not the one of before. A yes takes it as it is now. Before, as Pedro Example confirmed it on that day, it was:', `  ${text}`));
+    expect(question(result)).toContain(lines('  The text of the claim is not the one of before. A yes takes it as it is now. Before, as Pedro Example confirmed it on that day, it was:', `    ${text}`));
     expect(prompt(result)).toContain(`Say that ${id} is still true with a text that is not the one of before and with the code of now`);
     await endsWell();
     expect(await readFile(at(capability), 'utf8')).toContain('text: Six or more copies.\n');
@@ -684,7 +684,7 @@ describe('what is said of the code', () => {
       '  Pedro Example let go of it on that day: It is not about this.',
       '  Before, only the signature counted, and now the whole piece does. A yes keeps it so.',
       '  The signature is as Pedro Example confirmed it on that day. Nobody knows whether the rest changed.',
-      '  Now:',
+      '', '  Now:',
     ));
     expect(question(result)).toContain(lines('What may have changed:', `  Code (nobody knows whether it changed, with no code of before): ${price}`));
     expect(prompt(result)).toContain('which may have changed in 1 place (it has no code of before to look at)');
@@ -732,6 +732,16 @@ describe('a tie that the claim lacks', () => {
   const orElse = 'If the claim is not about one of these any more, press Enter, which saves nothing, and let go of it: ';
   const unlinkOf = (named: string): string => `    ctxdoc unlink ${id} ${named} --reason '<why>'`;
 
+  it('names that one test, and not "one of these", when only one tie is put back', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await takeOut(cheaper);
+    await edit(capability, /^ +tests:\n/m, '');
+
+    expect(question(await ask())).toContain(`\nIf the claim is not about that test any more, press Enter, which saves nothing, and let go of it: \n${unlinkOf(`--test '${cheaper}'`)}\n`);
+  });
+
   it('is shown, before and now, said to be put back on the screen and in the last line, and put back by a yes', async () => {
     await link(price, rounded);
     await linkTest(cheaper);
@@ -751,7 +761,7 @@ describe('a tie that the claim lacks', () => {
       '     7 | export function rounded(cents: number): number {',
       '     8 |   return Math.round(cents);',
       '     9 | }',
-      '  Now:',
+      '', '  Now:',
       '     7 | export function rounded(cents: number): number {',
       '     8 |   return Math.floor(cents);',
       '     9 | }',
