@@ -1,0 +1,20 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "Read the notes from every capability in one journal, newest first.",
+  "can": [
+    "Read each change and decision with its local day, capability, author and reason, including what was discarded."
+  ],
+  "rules": [
+    "Reading the journal needs no Git repository and changes nothing.",
+    "If some records cannot be read, the journal gives the notes it could read and tells you to run lint."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Start a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Read the empty journal. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal`",
+    "Add a capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add order-pricing --title \"Order pricing\" --summary \"How an order is priced.\"`",
+    "Record a change. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change order-pricing --text \"Discount starts at six copies\" --why \"Five copies cost too much\" --agent \"Example Agent\"`",
+    "Read the journal again. It shows the note under Order pricing, with its reason and the agent's not validated mark. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal`"
+  ]
+}
