@@ -1,0 +1,26 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "Read the journal of one capability by its id.",
+  "can": [
+    "Read one capability’s change and decision notes in the same order as the full journal.",
+    "Use `--decisions` to read only that capability’s noted decisions."
+  ],
+  "rules": [
+    "When there are no matching notes and no problems, the journal tells you how to add a note.",
+    "An invalid id or more than one id exits 2 without reading records.",
+    "If a capability has neither a file nor readable notes, the journal lists the available ids and exits 2 if all records could be read, or 1 if any could not.",
+    "If the capabilities folder cannot be read, the journal reports that problem without saying the capability is missing.",
+    "When reading notes, the journal reports unreadable records but not problems with other capabilities."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Start a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Add a capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add pricing --title Pricing --summary \"How prices work.\"`",
+    "Read its empty journal. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal pricing`",
+    "Note a change. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change pricing --text \"The discount starts at six copies\" --why-unknown --agent \"Example Agent\"`",
+    "Read the note. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal pricing`",
+    "Read only the noted decisions. There are none yet. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal pricing --decisions`",
+    "Ask for an unknown id. The journal lists pricing. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal delivery`"
+  ]
+}
