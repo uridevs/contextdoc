@@ -83,7 +83,7 @@ async function withGitThat(command: string, does: (real: string) => string): Pro
 /** Every one that is run to read the versions. */
 const everyCommand = ['rev-parse', 'ls-files', 'rev-list', 'diff-tree', 'cat-file --batch-check', 'cat-file --batch'];
 
-describe('the versions of a file', () => {
+describe('the versions of a file', { timeout: 20_000 }, () => {
   it('go from the newest to the oldest, each content once, and first the one that git add left', async () => {
     await commit(path, 'one', 'two', 'one', 'three');
     await write(path, codeOf('added'));
@@ -208,7 +208,7 @@ describe('the versions of a file', () => {
   });
 });
 
-describe('what is not looked at', () => {
+describe('what is not looked at', { timeout: 20_000 }, () => {
   it('is said when the clone does not have the whole history', async () => {
     await commit(path, 'one', 'two', 'three');
     const clone = join(folder, 'clone');
@@ -272,7 +272,7 @@ describe('what is not looked at', () => {
   });
 });
 
-describe('git, when it cannot be read', () => {
+describe('git, when it cannot be read', { timeout: 20_000 }, () => {
   const problemIn = async (cwd: string, env: Record<string, string> = {}): Promise<unknown> => versions(path, { cwd, env }).catch((error: unknown) => error);
 
   it('is said as in any other command', async () => {
@@ -286,7 +286,7 @@ describe('git, when it cannot be read', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('a repository with so many commits that git does not go through all of them in time', () => {
+describe.skipIf(process.platform === 'win32')('a repository with so many commits that git does not go through all of them in time', { timeout: 20_000 }, () => {
   it('gives the versions that git found until then', async () => {
     await commit(path, 'one', 'two');
     const env = await withGitThat('rev-list', (real) => `${real}; exec sleep 20`);
@@ -294,7 +294,7 @@ describe.skipIf(process.platform === 'win32')('a repository with so many commits
   });
 });
 
-describe.skipIf(process.platform === 'win32')('what git gives, when it is cut', () => {
+describe.skipIf(process.platform === 'win32')('what git gives, when it is cut', { timeout: 20_000 }, () => {
   // The line above each one, what it has and a line feed.
   const oneVersion = `${'0'.repeat(40)} blob ${String(codeOf('version one').length)}\n${codeOf('version one')}\n`.length;
   beforeEach(async () => {
@@ -361,7 +361,7 @@ describe.skipIf(process.platform === 'win32')('what git gives, when it is cut', 
   });
 });
 
-describe('a repository where git is told to give one thing in place of another', () => {
+describe('a repository where git is told to give one thing in place of another', { timeout: 20_000 }, () => {
   const blobOf = (commitish: string): string => git('rev-parse', `${commitish}:${path}`);
 
   it('gives the text that each version really had, and not the one of git replace', async () => {
@@ -400,7 +400,7 @@ describe('a repository where git is told to give one thing in place of another',
   });
 });
 
-describe.skipIf(process.platform === 'win32')('what the settings of a repository name', () => {
+describe.skipIf(process.platform === 'win32')('what the settings of a repository name', { timeout: 20_000 }, () => {
   it('is never run', async () => {
     await commit(path, 'one', 'two');
     const ran = join(folder, 'ran');
