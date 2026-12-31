@@ -66,7 +66,7 @@ export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
 export { askToReaffirm, reaffirmClaim, type CodeToReaffirm, type LetGoSince, type NotInClaim, type ReaffirmInput, type ReaffirmQuestion, type TestToReaffirm } from './use-cases/reaffirm.js';
-export { unlinkIt } from './use-cases/reaffirmable.js';
+export { unlinkIt } from './use-cases/answer-commands.js';
 export type { PutBack, TiedTwice } from './use-cases/reaffirmable.js';
 export { askToUnlink, unlinkClaim, type CodeTie, type TestTie, type TiesInQuestion, type UnlinkContext, type UnlinkInput, type UnlinkQuestion } from './use-cases/unlink.js';
 export { lintStore, readRecorded, type LintProblem, type LostRecord, type Recorded } from './use-cases/lint.js';

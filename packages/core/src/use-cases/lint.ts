@@ -308,7 +308,7 @@ async function waysToSay(claim: Claim, recorded: Recorded, { anchoring }: Asked)
   if (claim.status === 'retired' || (!isLost && !lacks && whyNotWhatIsRecorded(claim, recorded).length === 0)) return { ifNobodyHasIt: addAgain };
   const found = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [], tests: [] }, recorded, anchoring);
   return {
-    ...(lacks && { wayBack: wayBackOfATie(claim, recorded, found?.toMend) }),
+    wayBack: wayBackOfATie(claim, recorded, found?.toMend),
     ifNobodyHasIt: ifNobodyHasTheRecord(claim, recorded, found?.toMend, found?.shown.status === 'in-doubt') ?? addAgain,
     letGo: letGoNow(found?.toMend),
   };

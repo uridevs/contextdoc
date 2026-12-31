@@ -1,4 +1,6 @@
 import type { Actor, Anchor, AnswerOp, ChangeRecord, Claim, TestRef } from '../model/schemas.js';
+import { asCommand } from '../model/texts.js';
+import { unlinkIt } from './answer-commands.js';
 import { lostIn } from './lost.js';
 
 /** A change record that counts, with the file that it is in. */
@@ -190,6 +192,23 @@ export function tiesNotThere(claim: Claim, its: ClaimRecords | undefined, change
   });
 }
 
+export function doubtsLeftOut(claim: Claim, its: ClaimRecords | undefined): { target: string; kind: KindOfTie; file: string }[] {
+  if (its === undefined || claim.status === 'retired' || !its.answers.some(({ answer }) => answer.status === 'in-doubt')) return [];
+  const { answers, isWhole } = everyAnswerBack(claim, its);
+  if (!isWhole) return [];
+  const onTheWay = new Set(answers.flat());
+  const resolved = beforeConfirmation(its.answers);
+  const open = its.answers.filter((one) => one.answer.status === 'in-doubt' && !onTheWay.has(one) && !resolved.has(one.change));
+  if (open.length === 0) return [];
+  return (['anchors', 'tests'] as const).flatMap((kind) =>
+    [...new Set((claim[kind] ?? []).map(({ target }) => target))].flatMap((target) => {
+      const said = lastSaid(target, kind, answers);
+      if (said !== undefined && said !== 'let-go') return [];
+      return open.filter(({ answer }) => isTo(target, answer[kind]) || letsGoOf(target, kind, answer)).map(({ file }) => ({ target, kind, file }));
+    }),
+  );
+}
+
 /**
  * The ties that a record of a claim has, the claim does not, and nobody can tell whether somebody let go of them. What an answer
  * on the way back says of a tie is known and, when all of those are there, tiesNotThere gives each one that a record of link
@@ -316,16 +335,21 @@ function comesAfter({ answer }: RecordedAnswer): string[] {
 /** Whether a record says that a claim was left in doubt, and no answer that confirms comes after it: the doubt is there also when somebody wrote another status over it. */
 export function isLeftInDoubt(its: ClaimRecords | undefined): boolean {
   const answers = its?.answers ?? [];
+  const before = beforeConfirmation(answers);
+  return answers.some(({ change, answer: { op, status } }) => op === 'unlink' && status === 'in-doubt' && !before.has(change));
+}
+
+function beforeConfirmation(answers: readonly RecordedAnswer[]): Set<string> {
   const before = new Set<string>();
-  const goBack = (from: readonly RecordedAnswer[]): void => {
-    for (const one of from.flatMap(comesAfter)) {
+  const queue = answers.filter(confirms);
+  for (const answer of queue) {
+    for (const one of comesAfter(answer)) {
       if (before.has(one)) continue;
       before.add(one);
-      goBack(answers.filter(({ change }) => change === one));
+      queue.push(...answers.filter(({ change }) => change === one));
     }
-  };
-  goBack(answers.filter(confirms));
-  return answers.some(({ change, answer: { op, status } }) => op === 'unlink' && status === 'in-doubt' && !before.has(change));
+  }
+  return before;
 }
 
 /** Whether the claim or its last answer says that it is in doubt. If not, it can be a side of a join that was kept whole, which is good. */
@@ -354,7 +378,14 @@ interface Difference {
  * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives. `wayBack`: what to say of having one back.
  */
 export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can'): string[] {
-  return [...inWords(claim, its, differences(claim, its, letGo)), ...whyNotTiedToAll(claim, its, notThere, wayBack)];
+  const leftOut = doubtsLeftOut(claim, its).map(({ target, kind, file }) => {
+    const why = `is tied to ${target}, and ${file} left the claim in doubt and names that tie`;
+    if (wayBack === 'check-says' || letGo === 'check-says') return `${why}. To see what to do, run: ${asCommand('ctxdoc check', true)}`;
+    if (wayBack !== 'a-yes') return why;
+    const unlink = unlinkIt(claim.id, kind === 'anchors' ? { code: [target] } : { tests: [target] }, true);
+    return `${why}. If the claim should not have that tie, let it go: ${unlink}`;
+  });
+  return [...inWords(claim, its, differences(claim, its, letGo)), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut];
 }
 
 /**

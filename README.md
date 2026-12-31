@@ -140,7 +140,7 @@ The rule is guidance, not a check. ContextDoc does not detect notes Claude Code 
 A claim is in doubt when at least one of these is so:
 
 1. **Its code is not the same.** Some of it changed, is no longer there, or has its name on something else.
-2. **It is not what its change records say.** For example, somebody changed its text by hand, or [one of its ties is not there](#a-tie-that-is-not-there).
+2. **Its change records show a problem.** For example, somebody changed its text by hand, [one of its ties is not there](#a-tie-that-is-not-there), or an answer left out of a join left one of its ties in doubt. The check names the tie and the answer. Reaffirm the claim if it is still true, or let go of the tie if the claim should not have it. Letting go alone leaves the claim in doubt.
 3. **A change record that it needs is missing or cannot be read.** If nobody has answered about the claim, it needs the record that brought it. If somebody has, it needs the last answer and those before it, back to the last one that confirmed it, with `confirm` or `reaffirm`. It also needs the record of a `link` when no other has that tie.
 4. **It was answered by somebody that no change record ever added** to the list of [who can answer](#who-can-answer). Only its last answer and those before it, back to the one that confirmed the claim, count for this.
 5. **A tie was let go of while the claim was in doubt,** or while the code of that tie could not be read or compared.

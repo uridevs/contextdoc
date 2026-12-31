@@ -1,16 +1,16 @@
 import { claimId, repositoryTarget, type Actor, type Anchor, type AnchorMode, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
-import { whyNotOneLine } from '../model/texts.js';
+import { asCommand, whyNotOneLine } from '../model/texts.js';
 import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
+import { reaffirmIt, unlinkIt } from './answer-commands.js';
 import { tiesNotTold, type TieNotThere } from './as-recorded.js';
 import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
 import { assertNamesCanBeStored, readRecorded, tiesNotThereOf, whyNotEveryAnswer, } from './lint.js';
-import { reaffirmIt, unlinkIt } from './reaffirmable.js';
 
 export interface LinkContext extends ClaimContext {
   anchoring: Anchoring;
@@ -177,7 +177,7 @@ function itsIn(notThere: readonly TieNotThere[], tie: Anchor | TestRef): TieNotT
 }
 
 /** The write of a claim whose record is already saved. When it fails, that is said too, with what to do. */
-export async function afterItsRecord(write: Promise<void>, { claim, what, changeFile }: { claim: string; what: 'link' | 'answer'; changeFile: string }): Promise<void> {
+export async function afterItsRecord(write: Promise<void>, { claim, what, changeFile, inDoubt = false }: { claim: string; what: 'link' | 'answer'; changeFile: string; inDoubt?: boolean }): Promise<void> {
   try {
     await write;
   } catch (error) {
@@ -186,7 +186,9 @@ export async function afterItsRecord(write: Promise<void>, { claim, what, change
       ...error.problems,
       what === 'link'
         ? 'then run this again: until then the claim is not tied to what that record says, also when ctxdoc check names nothing'
-        : 'then run this again: the answer is saved with a new record, and the one of now does no harm',
+        : inDoubt
+          ? `then run this again: the answer is saved with a new record. To see what the first record left in doubt, run: ${asCommand('ctxdoc check', true)}`
+          : 'then run this again: the answer is saved with a new record, and the one of now does no harm',
     ]);
   }
 }

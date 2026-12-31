@@ -1,7 +1,8 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
-import { asCommand, visible } from '../model/texts.js';
+import { asCommand } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
+import { reaffirmIt, unlinkIt, why } from './answer-commands.js';
+import { doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -53,7 +54,7 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   // One that an answer already said is lost is not named as missing any more.
   const stored = saidToBeLost(claim, recorded.byClaim.get(claim.id));
   const isLost = lostRecordsOf(claim, recorded).some(({ change }) => !stored.has(change)) ? 'what is missing cannot be put back and ' : '';
-  return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
+  return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id, doubtsLeftOut(claim, recorded.byClaim.get(claim.id)).length > 0)}`;
 }
 
 /**
@@ -133,24 +134,6 @@ export function tiesPutBack(claim: Claim, recorded: Recorded): { anchors: Anchor
 export function withItsTies(claim: Claim, recorded: Recorded): Claim {
   const { anchors, tests } = tiesPutBack(claim, recorded);
   return { ...claim, anchors: [...claim.anchors, ...anchors], ...(tests.length > 0 && { tests: [...(claim.tests ?? []), ...tests] }) };
-}
-
-const why = "--reason '<why>'";
-export const reaffirmIt = (id: string): string => asCommand(`ctxdoc reaffirm ${id} ${why}`);
-
-/**
- * The command that lets go of those, to be copied. Between single quotes a shell reads nothing but a single quote, so what cannot
- * be seen is all that is left for the person to write. A target that starts with a hyphen would be read as an option, so it goes after --.
- */
-export function unlinkIt(id: string, { code = [], tests = [] }: { code?: readonly string[]; tests?: readonly string[] }): string {
-  const quoted = (its: string): string => `'${its.replaceAll("'", String.raw`'\''`)}'`;
-  const named = (target: string, inWords: string): string => {
-    if (visible(target) !== target) return quoted(inWords);
-    return /^[\w./@+][\w./@+#-]*$/.test(target) ? target : quoted(target);
-  };
-  const last = code.filter((target) => target.startsWith('-')).map((target) => quoted(visible(target) === target ? target : '<that code>'));
-  const those = [...code.filter((target) => !target.startsWith('-')).map((target) => named(target, '<that code>')), ...tests.map((target) => `--test ${named(target, '<that test>')}`)];
-  return asCommand(['ctxdoc unlink', id, ...those, why, ...(last.length === 0 ? [] : ['--', ...last])].join(' '));
 }
 
 /** Whatever its status is: one that is in doubt for some of its code can have other code that is not there. */

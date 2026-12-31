@@ -54,6 +54,6 @@ export async function saveAnswer(store: Store, { capability, before, claim, ...g
   const changeName = `${operation.recordedAt.slice(0, 10)}-${change}`;
   await store.write('change', changeName, changeText);
   const changeFile = documentPath('change', changeName);
-  await afterItsRecord(store.write('capability', capability.id, capabilityText), { claim: before.id, what: 'answer', changeFile });
+  await afterItsRecord(store.write('capability', capability.id, capabilityText), { claim: before.id, what: 'answer', changeFile, inDoubt: claim.status === 'in-doubt' });
   return { claim, changeRecord, changeFile };
 }

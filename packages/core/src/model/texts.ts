@@ -13,13 +13,13 @@ const notSeen = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable
 const mark = `\u0000${Math.random().toString(36).slice(2)}\u0000`;
 
 /** A command of the tool, to be put inside a sentence. */
-export function asCommand(command: string): string {
-  return `${mark}${command}${mark}`;
+export function asCommand(command: string, inStore = false): string {
+  return `${mark}${inStore ? '\u0000' : ''}${command}${mark}`;
 }
 
 /** A sentence in the parts around its commands: those at an odd index are the commands. */
-export function partsAroundCommands(sentence: string): string[] {
-  return sentence.split(mark);
+export function partsAroundCommands(sentence: string, inStore: (command: string) => string = (command) => command): string[] {
+  return sentence.split(mark).map((part, index) => index % 2 === 1 && part.startsWith('\u0000') ? inStore(part.slice(1)) : part);
 }
 
 /** A text as it is shown to a person: one line, with {U+000A} in the place of a character that is not seen. */
@@ -40,7 +40,8 @@ export function visibleCode(line: string): string {
 /** JSON with the same data, where the characters that visible() marks are escaped. The line feeds are those between its fields. */
 export function jsonOf(value: unknown, filter?: (key: string, value: unknown) => unknown): string {
   // As JSON writes the mark inside a string.
-  return JSON.stringify(value, filter, 2).replaceAll(JSON.stringify(mark).slice(1, -1), '').replace(notSeen, (character) =>
+  const escapedMark = JSON.stringify(mark).slice(1, -1);
+  return JSON.stringify(value, filter, 2).replaceAll(`${escapedMark}\\u0000`, '').replaceAll(escapedMark, '').replace(notSeen, (character) =>
     character === '\n' ? character : character.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''),
   );
 }
