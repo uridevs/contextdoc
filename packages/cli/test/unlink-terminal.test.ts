@@ -81,6 +81,7 @@ describe('the question of unlink in a real terminal', { timeout: 60_000 }, () =>
     ['the end of the input', '\u0004', 1],
     ['Ctrl-C', '\u0003', 130],
     ['Ctrl-C after a y', 'y\u0003', 130],
+    ['Ctrl-C just after y and Enter', 'y\r\u0003', 130],
   ])('changes nothing with any other, says so, and leaves the terminal as it was: %s', async (_, keys, expected) => {
     const before = await stored();
     const terminal = open();
@@ -90,6 +91,20 @@ describe('the question of unlink in a real terminal', { timeout: 60_000 }, () =>
     expect(rest).toEqual({ code: expected, asItWas: true });
     expect(screen.replaceAll('\r\n      ', '')).toContain(`\r\nNothing was saved: ${tax} is tied to the same as before.\r\n`);
     expect(await stored()).toEqual(before);
+  });
+
+  // All in one write, so that the Ctrl-Z comes just after the Enter whatever the computer does.
+  it('stops with a Ctrl-Z just after y and Enter, saves nothing, and asks again after fg', async () => {
+    const before = await stored();
+    const terminal = open({ through: fg });
+    await terminal.seen(prompt);
+    await terminal.answer('y\r\u001a');
+    await terminal.seen(stoppedByCtrlZ);
+    await terminal.seen(prompt, 2);
+    expect(await stored()).toEqual(before);
+    await terminal.answer('y\r');
+    expect((await terminal.ended).code).toBe(0);
+    expect(await stored()).not.toEqual(before);
   });
 
   it('does not count what was typed before the question, and asks again', async () => {

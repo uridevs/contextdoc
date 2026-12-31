@@ -116,7 +116,7 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
   const given = new Promise<Outcome>((resolve) => {
     give = resolve;
   });
-  let [wentOn, leftAfter] = [false, false];
+  let [wentOn, leftAfter, awayAfter] = [false, false, false];
   const goOn = (): void => {
     wentOn = true;
     give({ is: 'continued' });
@@ -136,7 +136,6 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
   const counted = new PassThrough();
   const lines = createInterface({ input: counted, output: process.stdout, terminal: true, historySize: 0 });
   lines.on('SIGINT', () => {
-    leftAfter = true;
     give({ is: 'stopped' });
   });
   lines.on('SIGTSTP', () => {
@@ -152,7 +151,12 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
   let counts = false;
   const read = (data: Buffer): void => {
     seen += 1;
-    if (counts) void aTurn().then(() => counted.write(data));
+    if (counts) {
+      // Noted at once: what counts gets to readline a turn later, and by then the wait after an answer can be over.
+      leftAfter ||= data.includes(ctrlC);
+      awayAfter ||= data.includes(ctrlZ);
+      void aTurn().then(() => counted.write(data));
+    }
     // Ctrl-C and Ctrl-Z do not answer: they are somebody who leaves, also in the middle of what is thrown away.
     else [ctrlC, ctrlZ].filter((key) => data.includes(key)).forEach((key) => counted.write(key));
   };
@@ -178,8 +182,9 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
     const outcome = await Promise.race([given, gone]);
     if (outcome.is !== 'typed') return orTooSoon(outcome);
     for (let turns = 0; turns < quietTurns; turns += 1) await aTurn();
-    // A Ctrl-C just after the Enter is still somebody who leaves.
+    // A Ctrl-C or a Ctrl-Z just after the Enter is still somebody who leaves.
     if (leftAfter) return { is: 'stopped' };
+    if (awayAfter) return { is: 'suspended' };
     return wentOn ? orTooSoon({ is: 'continued' }) : outcome;
   } finally {
     input.off('data', read);
