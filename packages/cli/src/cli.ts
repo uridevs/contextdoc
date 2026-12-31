@@ -39,6 +39,7 @@ import {
   showPeople,
   startPeople,
   statusInWords,
+  storeLayout,
   testStrengths,
   unlinkClaim,
   waysOut,
@@ -683,46 +684,73 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('journal')
-    .description("read all change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable.")
+    .description("read change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability cannot be read. Exits 2 for an invalid id or a capability with no file or notes.")
+    .usage('[capability] [--decisions]')
+    .argument('[capability...]', 'the id of one capability; omit it to read the whole journal')
     .option('--decisions', 'show only noted decisions, not decision claims')
-    .allowExcessArguments(false)
     .configureOutput({
-      outputError: () => { outError('ctxdoc: journal accepts only --decisions and no arguments. Run:', { command: 'ctxdoc journal --help' }); },
+      outputError: () => { outError('ctxdoc: journal accepts one optional capability id and only the --decisions option. Run:', { command: 'ctxdoc journal --help' }); },
     })
-    .action(async ({ decisions }: { decisions?: boolean }) => {
+    .action(async (ids: string[], { decisions }: { decisions?: boolean }) => {
       const store = await openStore();
+      const [capability] = ids;
+      const refusal = ids.length > 1 ? 'journal accepts only one capability id'
+        : capability !== undefined && !validCapabilityId(capability) ? 'the capability id is not valid' : undefined;
       const problems = new Set<string>();
-      const recorded = await readRecorded(store).catch((error: unknown) => {
+      const recorded = refusal === undefined ? await readRecorded(store).catch((error: unknown) => {
         if (!(error instanceof CommandError)) throw error;
         problems.add(error.message);
         return undefined;
-      });
+      }) : undefined;
       for (const { file } of recorded?.notRead ?? []) problems.add(`${file} cannot be read as a change record`);
-      const notes = notesOf(recorded?.records ?? []);
+      const allNotes = notesOf(recorded?.records ?? []);
+      const notes = capability === undefined ? allNotes : allNotes.filter((note) => note.capability === capability);
       let shown = 0;
-      if (notes.length > 0) {
+      if (capability !== undefined || notes.length > 0) {
         const files = await store.files('capability').catch((error: unknown) => {
           if (!(error instanceof CommandError)) throw error;
           problems.add(error.message);
           return undefined;
         });
         const byName = new Map(files?.map((file) => [file.name, file]));
+        const refuseCapability = (message: string): void => {
+          const { extension } = storeLayout.capability;
+          const available = (files ?? []).flatMap(({ name }) => name.endsWith(extension)
+            ? [name.slice(0, -extension.length)].filter(validCapabilityId) : []);
+          const choices = files === undefined ? 'Available capability ids could not be read.'
+            : available.length === 0 ? 'There are no capabilities.' : `Available capability ids: ${available.join(', ')}`;
+          outError(`ctxdoc: ${message}.`, choices, 'For usage, run:', { command: 'ctxdoc journal --help' });
+          exitCode = BAD_USAGE;
+        };
+        if (refusal !== undefined) {
+          refuseCapability(refusal);
+          return;
+        }
         const labels = new Map<string, string>();
-        for (const note of notes) {
-          const id = note.capability;
-          let label = labels.get(id);
-          if (label === undefined) {
-            const path = documentPath('capability', id);
-            const file = byName.get(basename(path));
-            const read = file?.ok === true ? parseDocument('capability', file.text) : undefined;
-            if (read?.ok === true && read.value.id === id) {
-              label = read.value.title;
-            } else {
-              label = id;
-              if (files !== undefined) problems.add(`${path} ${file === undefined ? 'is missing' : 'cannot be read as this capability'}`);
-            }
-            labels.set(id, label);
+        const labelOf = (id: string): string => {
+          const known = labels.get(id);
+          if (known !== undefined) return known;
+          const path = documentPath('capability', id);
+          const file = byName.get(basename(path));
+          const read = file?.ok === true ? parseDocument('capability', file.text) : undefined;
+          const readable = read?.ok === true && read.value.id === id;
+          const label = readable ? read.value.title : id;
+          if (!readable && files !== undefined) {
+            problems.add(`${path} ${file === undefined ? 'is missing' : 'cannot be read as this capability'}`);
           }
+          labels.set(id, label);
+          return label;
+        };
+        if (capability !== undefined && notes.length === 0) {
+          if (byName.has(basename(documentPath('capability', capability)))) {
+            labelOf(capability);
+          } else if (problems.size === 0) {
+            refuseCapability(`capability ${capability} does not exist`);
+            return;
+          }
+        }
+        for (const note of notes) {
+          const label = labelOf(note.capability);
           if (decisions === true && note.kind !== 'decision') continue;
           shown += 1;
           const lines = linesOfNote(note);
@@ -737,7 +765,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), advice, { command: 'ctxdoc lint' });
         exitCode = PROBLEMS_FOUND;
       } else if (shown === 0) {
-        out(decisions === true ? 'No decisions noted yet. To note one, run:' : 'No notes yet. To add one, run:');
+        const scope = capability === undefined ? '' : ` for ${capability}`;
+        out(decisions === true ? `No decisions noted${scope} yet. To note one, run:` : `No notes${scope} yet. To add one, run:`);
         out({ command: decisions === true ? 'ctxdoc note decision --help' : 'ctxdoc note --help' });
       }
     });
@@ -794,6 +823,16 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     }
     outError('ctxdoc: unexpected error. This is a bug in ContextDoc, not in your store or in how you called it.', ...detailsOf(error));
     return BUG;
+  }
+}
+
+function validCapabilityId(id: string): boolean {
+  try {
+    assertCapabilityId(id);
+    return true;
+  } catch (error) {
+    if (error instanceof CommandError) return false;
+    throw error;
   }
 }
 
