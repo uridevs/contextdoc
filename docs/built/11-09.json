@@ -1,0 +1,21 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "Note a new decision that replaces an earlier one.",
+  "can": [
+    "Use the earlier decision’s id to note what replaces it, without editing it.",
+    "See both decisions in the journal. The earlier one keeps its text, reason and date."
+  ],
+  "rules": [
+    "Only a noted decision can replace another noted decision.",
+    "If two decisions replace the same one, the journal lists both replacements on the earlier decision, oldest first."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Start a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Add a capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add notices --title Notices --summary \"How customers get notices.\"`",
+    "Note the earlier decision and copy its id from the output. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision notices --text \"Send notices by email\" --why \"Every customer has email\" --agent \"Example Agent\"`",
+    "Note what replaces it, using the id in place of NOTE_ID. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision notices --text \"Send notices by email and SMS\" --why \"Use both channels\" --replaces NOTE_ID --agent \"Example Agent\"`",
+    "See the replacement id on the earlier decision. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal --decisions`"
+  ]
+}

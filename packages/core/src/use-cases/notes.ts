@@ -13,7 +13,7 @@ import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 type NoteInput = Omit<NoteOp, 'op' | 'recordedAt'>;
 type ShownReason = Pick<ReasonOp, 'recordedAt' | 'why'> & Pick<ReasonRecord, 'id' | 'actor'>;
-export type ShownNote = NoteOp & Pick<NoteRecord, 'id' | 'actor'> & { reasons?: ShownReason[] };
+export type ShownNote = NoteOp & Pick<NoteRecord, 'id' | 'actor'> & { reasons?: ShownReason[]; replacedBy?: string[] };
 export class NoteCapabilityError extends CommandError {}
 
 const noteLimit = 2000;
@@ -73,7 +73,13 @@ export async function writeNote(context: ClaimContext, input: NoteInput, given: 
     }
     if (!capabilities.includes(input.capability)) throw unavailable();
     await readListedCapability(store, input.capability);
-    assertNamesCanBeStored(await readRecorded(store));
+    const recorded = await readRecorded(store);
+    assertNamesCanBeStored(recorded);
+    if (input.replaces !== undefined && (input.kind !== 'decision' || !recorded.records.some(({ record }) =>
+      record.id === input.replaces && !('status' in record) && record.delta[0].op === 'note' && record.delta[0].kind === 'decision'
+    ))) {
+      throw new CommandError('only a noted decision can replace another noted decision. Nothing was saved: run ctxdoc journal --decisions and use the id on the first line of the decision');
+    }
     const operation: NoteOp = { op: 'note', ...input, recordedAt: timestampOf(clock) };
     const id = await saveNoteOperation(context, actor, operation);
     return { id, actor, ...operation };
@@ -114,11 +120,18 @@ async function saveNoteOperation({ store, ids }: ClaimContext, actor: Actor, ope
 export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
   const notes: ShownNote[] = [];
   const reasons = new Map<string, ShownReason[]>();
+  const replacements = new Map<string, ShownNote[]>();
   for (const { record } of records) {
     if ('status' in record) continue;
     const { id, actor, delta: [operation] } = record;
     if (operation.op === 'note') {
-      notes.push({ id, actor, ...operation });
+      const note = { id, actor, ...operation };
+      notes.push(note);
+      if (note.replaces !== undefined) {
+        const list = replacements.get(note.replaces) ?? [];
+        list.push(note);
+        replacements.set(note.replaces, list);
+      }
     } else {
       const { note, recordedAt, why } = operation;
       const list = reasons.get(note) ?? [];
@@ -128,15 +141,21 @@ export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
   }
   return notes.map((note) => {
     const later = reasons.get(note.id);
-    return later === undefined ? note : {
+    const newer = replacements.get(note.id);
+    return {
       ...note,
-      reasons: later.sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || byId(a, b)),
+      ...(later === undefined ? {} : { reasons: later.sort(oldestFirst) }),
+      ...(newer === undefined ? {} : { replacedBy: newer.sort(oldestFirst).map(({ id }) => id) }),
     };
   })
     .sort((a, b) => {
       if (a.recordedAt !== b.recordedAt) return a.recordedAt < b.recordedAt ? 1 : -1;
       return byId(a, b);
     });
+}
+
+function oldestFirst(a: { id: string; recordedAt: string }, b: { id: string; recordedAt: string }): number {
+  return Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || byId(a, b);
 }
 
 function byId(a: { id: string }, b: { id: string }): number {

@@ -349,7 +349,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       ].join('\n'))
       .configureOutput({ outputError: (message) => { outError(...noteUsage(kind, message)); } })
       .argument('<capability>', 'the capability id');
-    noteOptionsOnce(command, singleNoteOptions, decision);
+    noteOptionsOnce(command, decision ? decisionOptions : singleNoteOptions, decision);
     command
       .requiredOption('--text <text>', decision ? 'what was decided, on one line' : 'what changed, on one line', (value) => noteTextValue('--text', value, decision))
       .option('--why <text>', decision ? 'why it was decided, on one line' : 'why it changed, on one line', (value) => noteTextValue('--why', value, decision))
@@ -358,9 +358,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     if (decision) {
       command.option('--alternative <text>', 'a discarded option, on one line (repeatable)', (value, previous?: string[]) =>
         collect(noteTextValue('--alternative', value, true), previous ?? []));
+      command.option('--replaces <id>', 'the id of the noted decision this one replaces (from journal --decisions)', (value) => {
+        if (value === '' || value.startsWith('-')) throw new CommandError(replacesValueNeeded);
+        return value;
+      });
     }
-    command.action(async (capability: string, options: { text: string; why?: string; whyUnknown?: boolean; agent?: string; alternative?: string[] }) => {
-      const { text, why, whyUnknown, agent, alternative } = options;
+    command.action(async (capability: string, options: { text: string; why?: string; whyUnknown?: boolean; agent?: string; alternative?: string[]; replaces?: string }) => {
+      const { text, why, whyUnknown, agent, alternative, replaces } = options;
       if ((why !== undefined) === (whyUnknown === true)) {
         throw new CommandError('give either --why <text> or --why-unknown, not both. Nothing was saved');
       }
@@ -369,6 +373,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const saved = await writeNote({ store, clock: environment.clock, ids: environment.ids }, {
         kind, capability, text, ...(why === undefined ? {} : { why }),
         ...(alternative?.length ? { alternatives: alternative } : {}),
+        ...(replaces === undefined ? {} : { replaces }),
       }, actor);
       out(`Noted in ${capability}:`);
       linesOfNote(saved).forEach(out);
@@ -856,12 +861,20 @@ function knownAgent(env: CliEnvironment['env']): boolean {
 }
 
 const singleNoteOptions: readonly string[] = ['--text', '--why', '--why-unknown', '--agent'];
+const decisionOptions: readonly string[] = [...singleNoteOptions, '--replaces'];
 const reasonOptions: readonly string[] = ['--why', '--agent'];
+const replacesValueNeeded = '--replaces needs an id. Nothing was saved: run ctxdoc journal --decisions and give the id of a noted decision';
 
 function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Line[] {
   const help = { command: `ctxdoc note ${kind} --help` };
   if (kind === 'change' && message.startsWith("error: unknown option '--alternative'")) {
     return ['ctxdoc: --alternative is not accepted by note change. Nothing was saved'];
+  }
+  if (kind === 'change' && /^error: unknown option '--replaces['=]/.test(message)) {
+    return ['ctxdoc: --replaces is not accepted by note change. Nothing was saved: use ctxdoc note decision to replace a decision'];
+  }
+  if (kind === 'decision' && message.startsWith("error: option '--replaces <id>' argument missing")) {
+    return [`ctxdoc: ${replacesValueNeeded}`];
   }
   if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
     return ['ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', help];
@@ -885,9 +898,10 @@ function noteOptionsOnce(command: Command, flags: readonly string[], decision: b
 function noteTextValue(option: '--text' | '--why' | '--alternative' | '--agent', value: string, decision: boolean | 'reason'): string {
   const flag = decision === true ? /^--(?:agent|why|text|alternative|help)|^-h$/ : /^--(?:agent|why|text)/;
   const [name = ''] = value.split('=', 1);
-  const options = decision === 'reason' ? reasonOptions : singleNoteOptions;
+  const options = decision === 'reason' ? reasonOptions : decision ? decisionOptions : singleNoteOptions;
   const isOption = options.includes(name) || name === '--help' || name === '-h' || (decision === true && name === '--alternative');
-  const consumed = option === '--agent' || decision === 'reason' ? (isOption ? name : undefined) : flag.exec(value)?.[0];
+  const consumed = option === '--agent' || decision === 'reason' || (decision && name === '--replaces')
+    ? (isOption ? name : undefined) : flag.exec(value)?.[0];
   if (consumed !== undefined) {
     throw new CommandError(`missing a value for ${option} before ${consumed}. Nothing was saved: give each text between quotes`);
   }
