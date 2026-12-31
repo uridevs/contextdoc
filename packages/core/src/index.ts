@@ -70,7 +70,7 @@ export { unlinkIt } from './use-cases/reaffirmable.js';
 export type { PutBack, TiedTwice } from './use-cases/reaffirmable.js';
 export { askToUnlink, unlinkClaim, type CodeTie, type TestTie, type TiesInQuestion, type UnlinkContext, type UnlinkInput, type UnlinkQuestion } from './use-cases/unlink.js';
 export { lintStore, readRecorded, type LintProblem, type LostRecord, type Recorded } from './use-cases/lint.js';
-export { NoteCapabilityError, notesOf, writeNote, type ShownNote } from './use-cases/notes.js';
+export { NoteCapabilityError, notesOf, writeNote, writeReason, type ShownNote } from './use-cases/notes.js';
 export { everythingOfThem, nameForText } from './use-cases/names.js';
 export { listCapabilities, showCapability, type CapabilitySummary, type ShowContext, type ShownCapability } from './use-cases/show.js';
 export { isAccepted, isNotTied, linesOfWhy, statusInWords, type CodeReason, type Reason, type ShownClaim, type ShownStatus, type TieNow, type Why } from './use-cases/shown.js';

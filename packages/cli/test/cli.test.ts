@@ -127,7 +127,7 @@ describe('ctxdoc journal', () => {
     await addDecisionClaim();
     const before = await everyFile();
     const journal = await run(['journal'], withoutGit);
-    const entries = journal.stdout.match(/^- (?:Change|Decision),[^\n]*\n(?: {2}[^\n]*\n)+/gm) ?? [];
+    const entries = journal.stdout.match(/^- (?:Change|Decision) chg-[0-9a-z]{8},[^\n]*\n(?: {2}[^\n]*\n)+/gm) ?? [];
     expect(entries).toHaveLength(3);
     expect(entries[0]).toContain('  Capability: Precio del pedido\n  Keep one price.\n');
     expect(entries[2]).toContain('  Capability: Avisos\n  Use email.\n  Reason: It leaves a record.\n  Discarded: Use SMS.\n');
@@ -212,15 +212,15 @@ describe('ctxdoc journal', () => {
         encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
       });
       expect(output).toBe([
-        `- Change, ${day} 2027 — Example One (agent, not validated)`,
+        `- Change chg-00000011, ${day} 2027 — Example One (agent, not validated)`,
         '  Capability: Precio del pedido',
         '  El descuento empieza en seis ejemplares.',
         '  Reason: con cinco se perdía dinero',
-        `- Change, ${day} 2027 — Example One (agent, not validated)`,
+        `- Change chg-00000013, ${day} 2027 — Example One (agent, not validated)`,
         '  Capability: Avisos',
         '  Se añadió un aviso.',
         '  Reason unknown',
-        '- Decision, 9 January 2027 — Pedro Example',
+        '- Decision chg-00000012, 9 January 2027 — Pedro Example',
         '  Capability: Avisos',
         '  Avisar por correo.',
         '  Reason: Queda por escrito.',
@@ -1583,7 +1583,7 @@ delta:
       const output = execFileSync(process.execPath, [program, 'show', 'order-pricing'], {
         cwd: workspace, env: { ...env, TZ }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
       });
-      expect(output).toContain(`Change, ${day} 2027 — Ada Lovelace`);
+      expect(output).toContain(`Change chg-00000009, ${day} 2027 — Ada Lovelace`);
     }
     expect(await everyFile()).toEqual(before);
   });
@@ -1688,7 +1688,7 @@ describe('e-mail in notes', () => {
     [`--alternative=${address}`, 'note', 'decision', 'order-pricing'],
     [`--text=${address}`, `--why=${address}`, 'note', 'change', 'order-pricing'],
   ])('does not echo mistyped note input: %j %j %j', async (...args) => {
-    await refused(args, 'ctxdoc: put change or decision first, right after note. Nothing was saved', address);
+    await refused(args, 'ctxdoc: put change, decision or reason first, right after note. Nothing was saved', address);
   });
 
   it.each(['show', 'claim'])('keeps the existing unknown option error for %s', async (command) => {
@@ -1852,7 +1852,7 @@ describe('ctxdoc note decision', () => {
     const result = await run([...withReason, '--alternative', discarded, '--agent', 'Example Agent'], { env: { CODEX_CI: '1' } });
     expect(result).toEqual({ code: 0, stderr: '', stdout: [
       'Noted in order-pricing:',
-      '- Decision, 17 December 2026 — Example Agent (agent, not validated)',
+      '- Decision chg-00000001, 17 December 2026 — Example Agent (agent, not validated)',
       '  Los avisos van solo por correo',
       '  Reason: todos los clientes tienen correo',
       '  Discarded: SMS, por el precio',
@@ -1885,7 +1885,7 @@ describe('ctxdoc note decision', () => {
     const result = await run([...command, '--text', text, '--why-unknown']);
     expect(result).toEqual({ code: 0, stderr: '', stdout: [
       'Noted in order-pricing:',
-      '- Decision, 17 December 2026 — Ada Lovelace',
+      '- Decision chg-00000001, 17 December 2026 — Ada Lovelace',
       '  Los avisos van solo por correo',
       '  Reason unknown',
       '',
@@ -2046,7 +2046,7 @@ describe('diagnostics for unreadable change records', () => {
   });
 
   it('tells both checks to update for a short record with an unknown operation, not to recover or remove it', async () => {
-    await writeFile(store('changes', file), short + 'delta:\n  - op: reason\n');
+    await writeFile(store('changes', file), short + 'delta:\n  - op: future\n');
     const before = await everyFile();
     for (const command of ['lint', 'check']) {
       const result = await run([command]);
@@ -2059,7 +2059,7 @@ describe('diagnostics for unreadable change records', () => {
   });
 
   it('does not overlook a present but invalid value beside an unknown operation', async () => {
-    await writeFile(store('changes', file), short + 'refs: null\ndelta:\n  - op: reason\n');
+    await writeFile(store('changes', file), short + 'refs: null\ndelta:\n  - op: future\n');
     for (const command of ['lint', 'check']) {
       const result = await run([command]);
       expect(result).toMatchObject({ code: 1, stderr: '' });

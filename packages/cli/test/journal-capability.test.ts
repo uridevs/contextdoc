@@ -62,7 +62,7 @@ afterEach(async () => {
 });
 
 function entry(kind: 'Change' | 'Decision', day: number, title: string, text: string) {
-  return `- ${kind}, ${String(day)} January 2027 — Pedro Example\n  Capability: ${title}\n  ${text}\n  Reason unknown\n`;
+  return `- ${kind} chg-${String(day - 10).padStart(8, '0')}, ${String(day)} January 2027 — Pedro Example\n  Capability: ${title}\n  ${text}\n  Reason unknown\n`;
 }
 
 it('keeps only the named capability in the same journal order, in both modes', async () => {
