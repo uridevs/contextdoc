@@ -1,3 +1,4 @@
+import { holdsEmail } from '../model/person-names.js';
 import type { Actor, NoteOp, NoteRecord } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { problemsOfNewTexts, withoutNotSeen, whyNotOneLine } from '../model/texts.js';
@@ -33,6 +34,16 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
   const problems = problemsOfNewTexts({ text: input.text, why: input.why, alternatives: input.alternatives });
   if (problems.length > 0) {
     throw new CommandError('the note must use one line for each text. Nothing was saved: remove line breaks and control characters', problems);
+  }
+  const looksLikeEmail = (value: string): boolean => holdsEmail(withoutNotSeen(value));
+  const parts: string[] = [];
+  if (looksLikeEmail(input.text)) parts.push('the text');
+  if (input.why !== undefined && looksLikeEmail(input.why)) parts.push('the reason');
+  if (input.alternatives?.some(looksLikeEmail)) parts.push('what was discarded');
+  const last = parts.pop();
+  if (last !== undefined) {
+    const where = parts.length === 0 ? last : `${parts.join(', ')} and ${last}`;
+    throw new CommandError(`e-mail or something that looks like one in ${where}. A quote or backtick just before @ counts too. Nothing was saved: remove the e-mail. For other text, leave out @ or put a space before it`);
   }
   assertNoteLength(input);
   const nameProblem = whyNotOneLine(given.name);
@@ -71,5 +82,8 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
 
 export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
   return records.flatMap(({ record }) => 'status' in record ? [] : [{ id: record.id, actor: record.actor, ...record.delta[0] }])
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      if (a.recordedAt !== b.recordedAt) return a.recordedAt < b.recordedAt ? 1 : -1;
+      return a.id < b.id ? -1 : b.id < a.id ? 1 : 0;
+    });
 }

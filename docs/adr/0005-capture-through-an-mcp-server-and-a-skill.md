@@ -22,3 +22,4 @@ The MCP server with three tools: `context_for_files` returns what is recorded ab
 - No per-agent code is needed for the main path.
 - Capture depends on the agent calling the tools. Hooks reinforce it where an agent supports them (ADR-0014) and a fallback drafter covers changes that left no record (ADR-0009).
 - The SDK and protocol versions are checked against the current documentation when the server is built in milestone 4.
+- Until the MCP server and the skill are built, an agent notes through the command line, told by an instructions file that is copied into the project (`agents/claude-code/contextdoc.md`). It is only for Claude Code and only for what is noted (ADR-0028). When the skill is built, it takes its place.

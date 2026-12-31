@@ -1,0 +1,21 @@
+{
+  "kind": "change",
+  "part": "Notes",
+  "summary": "New notes with an e-mail in the text, reason or a discarded option are refused without saving or repeating the e-mail.",
+  "can": [
+    "See which parts of a refused note need correcting without seeing the e-mail repeated."
+  ],
+  "rules": [
+    "Text that looks like an e-mail, such as react@19, is also refused.",
+    "Notes already saved with an e-mail can still be read."
+  ],
+  "try": [
+    "From the root of a clean clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Make a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Add the customer notice capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add customer-notice --title \"Aviso al cliente\" --summary \"Cómo se avisa al cliente.\"`",
+    "Try a change with an e-mail in its reason. The command names the reason, does not repeat the e-mail and saves nothing. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change customer-notice --text \"El aviso se envía una sola vez\" --why \"se quejó ana@ejemplo.com\" --agent \"Example Agent\"`",
+    "Try a decision with an e-mail in a discarded option. The command names what was discarded and saves nothing. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision customer-notice --text \"El aviso se envía una sola vez\" --why \"se quejó un cliente\" --alternative \"Enviar otro aviso a ana@ejemplo.com\" --agent \"Example Agent\"`",
+    "Try the change without the e-mail. The command saves the note. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change customer-notice --text \"El aviso se envía una sola vez\" --why \"se quejó un cliente\" --agent \"Example Agent\"`",
+    "Read the capability. Only the corrected note appears. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" show customer-notice`"
+  ]
+}

@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, 
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
-import { encodeId } from '@contextdoc/core';
+import { encodeId, serializeDocument, type ShownNote } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
 import { buildProgram } from './real-terminal.js';
@@ -76,6 +76,317 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
 }
 
 const store = (...parts: string[]): string => join(workspace, '.contextdoc', ...parts);
+
+it('gives a way to start an empty journal without changing the store', async () => {
+  expect((await run(['init'])).code).toBe(0);
+  const before = await everyFile();
+  const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
+  expect(await run(['journal'], { replace: { terminal } })).toEqual({
+    code: 0,
+    stdout: 'No notes yet. To add one, run:\n    ctxdoc note --help\n',
+    stderr: '',
+  });
+  expect(await everyFile()).toEqual(before);
+});
+
+describe('ctxdoc journal', () => {
+  type NoteOp = Omit<ShownNote, 'id' | 'actor'>;
+  const person = { type: 'human', name: 'Pedro Example' } as const;
+  const moment = '2027-01-12T23:30:00Z';
+  const gitMustNotRun = (): never => { throw new Error('journal called git'); };
+  const withoutGit = { replace: { git: { config: gitMustNotRun, head: gitMustNotRun, root: gitMustNotRun, history: gitMustNotRun, past: { versionsOf: gitMustNotRun, now: gitMustNotRun } } } };
+
+  async function handNote(id: string, parts: Partial<NoteOp> = {}): Promise<void> {
+    const operation: NoteOp = {
+      op: 'note', kind: 'change', capability: 'order-pricing', recordedAt: moment, text: 'Price changed.', ...parts,
+    };
+    const actor = operation.kind === 'change' ? { type: 'agent', name: 'Example One' } as const : person;
+    await writeFile(store('changes', `${operation.recordedAt.slice(0, 10)}-${id}.yaml`),
+      serializeDocument('changeRecord', { contextdoc: 1, id, actor, delta: [operation] }));
+  }
+
+  beforeEach(async () => {
+    expect((await run(['init'])).code).toBe(0);
+    for (const [id, title] of [['order-pricing', 'Precio del pedido'], ['billing', 'Avisos']] as const) {
+      expect((await run(['capability', 'add', id, '--title', title, '--summary', 'Example.'])).code).toBe(0);
+    }
+    await mkdir(store('changes'), { recursive: true });
+  });
+
+  const addDecisionClaim = async (): Promise<void> => {
+    const result = await run(['claim', 'add', 'billing', '--kind', 'decision', '--audience', 'both',
+      '--text', 'Claim, not a note.', '--source', 'ticket:SHOP-1']);
+    expect(result.code).toBe(0);
+  };
+
+  it('filters the journal to noted decisions across capabilities without changing their lines or order', async () => {
+    await handNote('chg-00000001', { kind: 'decision', capability: 'billing', text: 'Use email.',
+      recordedAt: '2027-01-09T12:00:00Z', why: 'It leaves a record.', alternatives: ['Use SMS.'] });
+    await handNote('chg-00000002');
+    await handNote('chg-00000003', { kind: 'decision', text: 'Keep one price.', recordedAt: '2027-01-13T12:00:00Z' });
+    await addDecisionClaim();
+    const before = await everyFile();
+    const journal = await run(['journal'], withoutGit);
+    const entries = journal.stdout.match(/^- (?:Change|Decision),[^\n]*\n(?: {2}[^\n]*\n)+/gm) ?? [];
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toContain('  Capability: Precio del pedido\n  Keep one price.\n');
+    expect(entries[2]).toContain('  Capability: Avisos\n  Use email.\n  Reason: It leaves a record.\n  Discarded: Use SMS.\n');
+    const expected = { code: 0, stdout: `${entries[0] ?? ''}${entries[2] ?? ''}`, stderr: '' };
+    expect(await run(['journal', '--decisions'], withoutGit)).toEqual(expected);
+    expect(await run(['journal', '--decisions', '--decisions'], withoutGit)).toEqual(expected);
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it.each(['changes', 'nothing', 'a decision claim'] as const)('reports no noted decisions with only %s', async (content) => {
+    if (content === 'changes') await handNote('chg-00000001');
+    if (content === 'a decision claim') await addDecisionClaim();
+    const before = await everyFile();
+    expect(await run(['journal', '--decisions'], withoutGit)).toEqual({
+      code: 0,
+      stdout: 'No decisions noted yet. To note one, run:\n    ctxdoc note decision --help\n',
+      stderr: '',
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('keeps the command to note a decision copyable in a narrow terminal', async () => {
+    const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
+    const { code, stdout, stderr } = await run(['journal', '--decisions'], { replace: { ...withoutGit.replace, terminal } });
+    expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+    expect(stdout.endsWith('\n    ctxdoc note decision --help\n')).toBe(true);
+  });
+
+  it.each(['decision', 'change', undefined] as const)('reports an unreadable record beside %s', async (kind) => {
+    if (kind !== undefined) await handNote('chg-00000001', { kind });
+    await writeFile(store('changes', 'broken.yaml'), Buffer.from([255]));
+    const before = await everyFile();
+    const journal = await run(['journal'], withoutGit);
+    const ordered: string[] = [];
+    const result = await run(['journal', '--decisions'], { replace: {
+      ...withoutGit.replace,
+      stdout: (text) => { ordered.push(text); },
+      stderr: (text) => { ordered.push(text); },
+    } });
+    expect(journal.stderr).toContain('broken.yaml cannot be read as a change record\n');
+    expect(result.code).toBe(1);
+    expect(ordered.join('')).toBe((kind === 'decision' ? journal.stdout : '') + journal.stderr);
+    expect(await run(['journal', '--decisions'], withoutGit)).toEqual({
+      code: 1, stdout: kind === 'decision' ? journal.stdout : '', stderr: journal.stderr,
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('only prints notes, ordered by instant then id, with local dates and titles', async () => {
+    await handNote('chg-00000013', { capability: 'billing', text: 'Se añadió un aviso.' });
+    await handNote('chg-00000011', { text: 'El descuento empieza en seis ejemplares.', why: 'con cinco se perdía dinero' });
+    // Both records can be read, but file order no longer agrees with id order.
+    await rename(store('changes', '2027-01-12-chg-00000011.yaml'), store('changes', '2027-01-12-later.yaml'));
+    await handNote('chg-00000012', {
+      kind: 'decision', capability: 'billing', text: 'Avisar por correo.', why: 'Queda por escrito.', alternatives: ['Avisar por teléfono.'],
+      recordedAt: '2027-01-09T12:00:00Z',
+    });
+    const claim = await run(['claim', 'add', 'billing', '--kind', 'decision', '--audience', 'both', '--text', 'Claim, not a note.', '--source', 'ticket:SHOP-1']);
+    expect(claim.code).toBe(0);
+    const claimId = /clm-[0-9a-z]{8}/.exec(claim.stdout)?.[0] ?? '';
+    expect(claimId).not.toBe('');
+    const capability = store('capabilities', 'billing.yaml');
+    const withClaim = await readFile(capability, 'utf8');
+    expect(withClaim).toContain('status: inferred');
+    await writeFile(capability, withClaim.replace('status: inferred', 'status: retired'));
+    const anchor = { target: 'delivery.ts', mode: 'file' as const, fingerprint: 'v1:delivery' };
+    const base = { contextdoc: 1 as const, origin: 'manual' as const, actor: person, intent: 'Not a note', decisions: [], rules: [], refs: { commits: [] }, files: [], status: 'applied' as const };
+    const other = [
+      { op: 'link' as const, claim: claimId, recordedAt: moment, anchors: [anchor] },
+      { op: 'confirm' as const, claim: claimId, recordedAt: moment, status: 'confirmed' as const, text: 'Not a note', anchors: [] },
+      { op: 'people' as const, recordedAt: moment, list: [person.name] },
+    ];
+    for (const [index, op] of other.entries()) {
+      const id = encodeId('chg', [0, 0, 0, 0, 20 + index]);
+      await writeFile(store('changes', `2027-01-12-${id}.yaml`), serializeDocument('changeRecord', { ...base, id, delta: [op] }));
+    }
+    const before = await everyFile();
+    const program = await buildProgram(workspace);
+    for (const [TZ, day] of [['Europe/Madrid', '13 January'], ['UTC', '12 January'], ['America/New_York', '12 January']] as const) {
+      const output = execFileSync(process.execPath, [program, 'journal'], {
+        cwd: workspace, env: { ...process.env, TZ, CLAUDE_CODE_CHILD_SESSION: undefined, CODEX_CI: undefined, CLAUDECODE: undefined },
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
+      });
+      expect(output).toBe([
+        `- Change, ${day} 2027 — Example One (agent, not validated)`,
+        '  Capability: Precio del pedido',
+        '  El descuento empieza en seis ejemplares.',
+        '  Reason: con cinco se perdía dinero',
+        `- Change, ${day} 2027 — Example One (agent, not validated)`,
+        '  Capability: Avisos',
+        '  Se añadió un aviso.',
+        '  Reason unknown',
+        '- Decision, 9 January 2027 — Pedro Example',
+        '  Capability: Avisos',
+        '  Avisar por correo.',
+        '  Reason: Queda por escrito.',
+        '  Discarded: Avisar por teléfono.',
+        '',
+      ].join('\n'));
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('prints every readable note before naming unread records and unavailable capabilities', async () => {
+    await handNote('chg-00000001');
+    await handNote('chg-00000002', { capability: 'not-there', text: 'Still shown without a title.' });
+    await handNote('chg-00000003', { capability: 'billing', text: 'Still shown with a broken capability.' });
+    await writeFile(store('capabilities', 'billing.yaml'), 'broken');
+    await writeFile(store('changes', 'broken.yaml'), Buffer.from([255]));
+    await writeFile(store('changes', 'newer.yaml'), 'contextdoc: 2\n');
+    await writeFile(store('changes', 'empty.yaml'), '');
+    const before = await everyFile();
+    const ordered: string[] = [];
+    let stdout = '';
+    let stderr = '';
+    const { code } = await run(['journal'], { replace: {
+      ...withoutGit.replace,
+      stdout: (text) => { stdout += text; ordered.push('stdout'); },
+      stderr: (text) => { stderr += text; ordered.push('stderr'); },
+    } });
+    const result = { code, stdout, stderr };
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  Capability: Precio del pedido\n  Price changed.\n');
+    expect(result.stdout).toContain('  Capability: not-there\n  Still shown without a title.\n');
+    expect(result.stdout).toContain('  Capability: billing\n  Still shown with a broken capability.\n');
+    for (const file of ['changes/broken.yaml', 'changes/newer.yaml', 'changes/empty.yaml']) {
+      expect(result.stderr).toContain(file);
+    }
+    expect(result.stderr).toContain('capabilities/not-there.yaml is missing\n');
+    expect(result.stderr).toContain('capabilities/billing.yaml cannot be read as this capability\n');
+    expect(result.stderr).not.toContain('--store');
+    expect(result.stderr).toContain('\n    ctxdoc lint\n');
+    expect(ordered.lastIndexOf('stdout')).toBeLessThan(ordered.indexOf('stderr'));
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('points lint at the explicitly selected store even if the default store is healthy', async () => {
+    const alternate = 'other store';
+    const options = ['--store', alternate];
+    expect((await run([...options, 'init'])).code).toBe(0);
+    await mkdir(join(workspace, alternate, 'changes'));
+    await writeFile(join(workspace, alternate, 'changes', 'empty.yaml'), '');
+    expect((await run(['lint'])).code).toBe(0);
+    expect((await run([...options, 'lint'])).code).toBe(1);
+    expect(await run([...options, 'journal'], withoutGit)).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'ctxdoc: changes/empty.yaml cannot be read as a change record\n'
+        + 'ctxdoc: to see what to fix, run this with the same --store:\n    ctxdoc lint\n',
+    });
+  });
+
+  it('orders tied ids as plain text in journal and show, even when locale sort disagrees', async () => {
+    await handNote('chg-000000ab', { text: 'Second note.' });
+    await handNote('chg-000000aa', { text: 'First note.' });
+    const collator = new Intl.Collator();
+    const collation = vi.spyOn(String.prototype, 'localeCompare').mockImplementation(function (this: string, other: string) {
+      if (this === 'chg-000000aa' && other === 'chg-000000ab') return 1;
+      if (this === 'chg-000000ab' && other === 'chg-000000aa') return -1;
+      return collator.compare(this, other);
+    });
+    try {
+      for (const args of [['journal'], ['show', 'order-pricing']]) {
+        const { code, stdout, stderr } = await run(args);
+        expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+        expect(stdout.match(/(?:First|Second) note\./g)).toEqual(['First note.', 'Second note.']);
+        if (args[0] === 'show') expect(stdout).not.toContain('  Capability:');
+      }
+    } finally {
+      collation.mockRestore();
+    }
+  });
+
+  it('names an unreadable capabilities folder and still prints notes with their ids', async () => {
+    await handNote('chg-00000001');
+    await rename(store('capabilities'), store('original-capabilities'));
+    await writeFile(store('capabilities'), 'not a folder');
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  Capability: order-pricing\n  Price changed.\n');
+    expect(result.stderr).toContain('capabilities is not a folder');
+    expect(result.stderr).toContain('\n    ctxdoc lint\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('does not use a capability title from a file containing a different id', async () => {
+    await handNote('chg-00000001');
+    const path = store('capabilities', 'order-pricing.yaml');
+    const yaml = await readFile(path, 'utf8');
+    await writeFile(path, yaml.replace('id: order-pricing', 'id: billing'));
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  Capability: order-pricing\n  Price changed.\n');
+    expect(result.stdout).not.toContain('Precio del pedido');
+    expect(result.stderr).toContain('capabilities/order-pricing.yaml cannot be read as this capability\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('refuses invalid settings rather than reading a note from that store', async () => {
+    await handNote('chg-00000001');
+    await writeFile(store('contextdoc.yaml'), 'contextdoc: 2\n');
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain('ctxdoc: contextdoc.yaml cannot be read\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('prints all notes beyond the first hundred', async () => {
+    const texts = Array.from({ length: 101 }, (_, index) => `Note ${String(index + 1)}.`);
+    await Promise.all(texts.map((text, index) => handNote(`chg-${String(index + 1).padStart(8, '0')}`, { text })));
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout.match(/Note \d+\./g)).toEqual(texts);
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('documents why the journal exits 1', async () => {
+    const { code, stdout, stderr } = await run(['journal', '--help'], withoutGit);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+    expect(stdout.replaceAll(/\s+/g, ' ')).toContain('Exits 1 if a record cannot be read or a note\'s capability is missing or unreadable.');
+    expect(stdout.replaceAll(/\s+/g, ' ')).toContain('--decisions show only noted decisions, not decision claims');
+  });
+
+  it('names a changes folder that cannot be read instead of saying the journal is empty', async () => {
+    await rename(store('changes'), store('original-changes'));
+    await writeFile(store('changes'), 'not a folder');
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result).toMatchObject({ code: 1, stdout: '' });
+    expect(result.stderr).toContain('changes is not a folder');
+    expect(result.stderr).toContain('\n    ctxdoc lint\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('escapes controls from a stored note and wraps without dropping words', async () => {
+    await handNote('chg-00000001', { text: 'Antes \u001b[31m ahora no hay colores aunque el texto siga después.' });
+    const capability = store('capabilities', 'order-pricing.yaml');
+    const yaml = await readFile(capability, 'utf8');
+    await writeFile(capability, yaml.replace('title: Precio del pedido', 'title: "Precio \\e[31m del pedido"'));
+    const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
+    const result = await run(['journal'], { replace: { ...withoutGit.replace, terminal } });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).not.toContain('\u001b');
+    const unwrapped = result.stdout.replaceAll(/\n {6}/g, '');
+    expect(unwrapped).toContain('Capability: Precio {U+001B}[31m del pedido');
+    expect(unwrapped).toContain('ahora no hay colores aunque el texto siga después.');
+    expect(result.stdout.split('\n').every((line) => line.length < 40)).toBe(true);
+  });
+
+  it.each([['extra'], ['--json'], ['--decision'], ['--decisions', 'x']].map((args) => ({ args })))('rejects $args instead of ignoring it', async ({ args }) => {
+    const result = await run(['journal', ...args], withoutGit);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain('\n    ctxdoc journal --help\n');
+  });
+});
 
 /** The path and the text of every file of the store. */
 async function everyFile(): Promise<[string, string][]> {
@@ -1291,7 +1602,7 @@ delta:
   it('counts code points across text and reason, and reads a longer stored note', async () => {
     const long = 'é'.repeat(1999);
     expect(await run([...command, '--text', long, '--why', '🙂'])).toMatchObject({ code: 0, stderr: '' });
-    await refused([...command, '--text', long, '--why', '🙂é'], '2,001 characters together, and a note can have 2,000', {}, [long]);
+    await refused([...command, '--text', long, '--why', '🙂é'], '2,001 characters together, and a note can have 2,000. Nothing was saved: say it in fewer words, or note each change on its own', {}, [long]);
     const file = store('changes', '2026-12-17-chg-00000001.yaml');
     await writeFile(file, (await readFile(file, 'utf8')).replace(long, `${long}éé`));
     const shown = await run(['show', 'order-pricing']);
@@ -1328,6 +1639,201 @@ delta:
     }
     await rm(file);
     for (const check of ['lint', 'check']) expect(await run([check])).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe.each(['change', 'decision'])('ctxdoc note %s option-like agent name', (kind) => {
+  beforeEach(initWithCapability);
+
+  it('saves an agent name that only starts like an option', async () => {
+    const result = await run(['note', kind, 'order-pricing', '--text', 'New pricing', '--why-unknown', '--agent=--textual']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('--textual (agent, not validated)');
+    const show = await run(['show', 'order-pricing', '--json']);
+    expect(show).toMatchObject({ code: 0, stderr: '' });
+    expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ kind, actor: { type: 'agent', name: '--textual' } }] });
+  });
+});
+
+describe('e-mail in notes', () => {
+  const address = 'ana@ejemplo.com';
+  const text = 'El aviso se envía una sola vez';
+  const reason = 'se quejó un cliente';
+  const fields = ['the text', 'the reason', 'what was discarded'] as const;
+  const note = (kind: string, value: string, why: string, ...alternatives: string[]): string[] =>
+    ['note', kind, 'order-pricing', '--text', value, '--why', why, ...alternatives.flatMap((alternative) => ['--alternative', alternative])];
+
+  beforeEach(initWithCapability);
+
+  async function refused(args: string[], advice: string, ...hidden: string[]): Promise<void> {
+    const before = await everyFile();
+    const result = await run(args);
+    expect(await everyFile()).toEqual(before);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain(advice);
+    for (const value of hidden) expect(result.stderr).not.toContain(value);
+  }
+
+  function emailIn(parts: string): string {
+    return `e-mail or something that looks like one in ${parts}. A quote or backtick just before @ counts too. Nothing was saved: remove the e-mail. For other text, leave out @ or put a space before it`;
+  }
+
+  it.each([
+    ['note', `se quejó ${address}`],
+    ['note', `--text=${address}`, 'change', 'order-pricing'],
+    ['note', `--why=${address}`, 'change', 'order-pricing'],
+    ['note', `--alternative=${address}`, 'decision', 'order-pricing'],
+    [`--text=${address}`, 'note', 'change', 'order-pricing'],
+    [`--why=${address}`, 'note', 'change', 'order-pricing'],
+    [`--alternative=${address}`, 'note', 'decision', 'order-pricing'],
+    [`--text=${address}`, `--why=${address}`, 'note', 'change', 'order-pricing'],
+  ])('does not echo mistyped note input: %j %j %j', async (...args) => {
+    await refused(args, 'ctxdoc: put change or decision first, right after note. Nothing was saved', address);
+  });
+
+  it.each(['show', 'claim'])('keeps the existing unknown option error for %s', async (command) => {
+    const option = '--text=example';
+    const before = await everyFile();
+    expect(await run([option, command, 'note'])).toEqual({ code: 2, stdout: '', stderr: `error: unknown option '${option}'\n` });
+    expect(await everyFile()).toEqual(before);
+  });
+
+  const forms = [
+    ['alone', address],
+    ['in a sentence', `se quejó ${address}`],
+    ['between angle brackets', `<${address}>`],
+    ['with U+FEFF before @', 'ana\uFEFF@ejemplo.com'],
+    ['with U+FEFF after @', 'ana@\uFEFFejemplo.com'],
+    ['with U+200B before @', 'ana\u200B@ejemplo.com'],
+    ['with U+200B after @', 'ana@\u200Bejemplo.com'],
+    ['in capitals', 'ANA@EJEMPLO.COM'],
+    ['with a wide at sign', 'ana\uFF20ejemplo.com'],
+  ] as const;
+
+  describe.each(['change', 'decision'])('note %s', (kind) => {
+    it('explains in help that react@19 is refused', async () => {
+      const help = await run(['note', kind, '--help']);
+      expect(help).toMatchObject({ code: 0, stderr: '' });
+      expect(help.stdout).toContain('Text that looks like an e-mail, such as react@19, is also refused.');
+    });
+
+    it('lets the reader fix an e-mail by removing it', async () => {
+      await refused(note(kind, text, `se quejó un cliente (${address})`), emailIn(fields[1]), address);
+      expect(await run(note(kind, text, reason))).toMatchObject({ code: 0, stderr: '' });
+      const show = await run(['show', 'order-pricing', '--json']);
+      expect(show).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ kind, text, why: reason }] });
+    });
+
+    it.each([
+      ['`@acme/payments`', '` @acme/payments`'],
+      ['"@acme/payments"', '"acme/payments"'],
+    ])('lets the reader fix the lookalike %s without losing the name', async (value, corrected) => {
+      await refused(note(kind, value, reason), emailIn(fields[0]), '@acme/payments');
+      expect(await run(note(kind, corrected, reason))).toMatchObject({ code: 0, stderr: '' });
+      const show = await run(['show', 'order-pricing', '--json']);
+      expect(show).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ kind, text: corrected, why: reason }] });
+    });
+
+    it.each(forms)('refuses an e-mail %s in the text', async (_label, value) => {
+      await refused(note(kind, value, reason), emailIn(fields[0]), value, address);
+    });
+
+    it.each(forms)('refuses an e-mail %s in the reason', async (_label, value) => {
+      await refused(note(kind, text, value), emailIn(fields[1]), value, address);
+    });
+
+    it('refuses several parts together', async () => {
+      const parts = kind === 'decision' ? 'the text, the reason and what was discarded' : 'the text and the reason';
+      const alternatives = kind === 'decision' ? ['Use SMS', `Ask ${address}`] : [];
+      await refused(note(kind, `Avisar a ${address}`, `se quejó ${address}`, ...alternatives), emailIn(parts), address);
+    });
+
+    it('does not repeat an e-mail left unquoted', async () => {
+      await refused(['note', kind, 'order-pricing', '--text', 'Avisar', 'a', address, '--why', reason], 'put each text between quotes', address);
+    });
+
+    it.each(['react@19', 'node_modules/@acme/x', 'git@github.com:a/b'])('refuses text that looks like an e-mail: %s', async (value) => {
+      await refused(note(kind, value, reason), emailIn(fields[0]), value);
+    });
+
+    it.each(['ana (arroba) ejemplo.com', 'a las 5 @ la oficina', '@acme', 'react@\u200B'])('saves text that does not look like an e-mail: %s', async (value) => {
+      const result = await run(note(kind, value, reason));
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      expect(result.stdout).toContain(value.replace('\u200B', '{U+200B}'));
+      const show = await run(['show', 'order-pricing', '--json']);
+      expect(show).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ kind, text: value, why: reason }] });
+    });
+
+    it('gives one refusal for 2,001 characters with an e-mail, then saves after removal', async () => {
+      const prefix = 'x'.repeat(2001 - reason.length - address.length - 1);
+      const value = `${prefix} ${address}`;
+      await refused(note(kind, value, reason), emailIn(fields[0]), address, '2,001');
+      expect(await run(note(kind, prefix, reason))).toMatchObject({ code: 0, stderr: '' });
+    });
+
+    it('gives one refusal for an e-mail with no reason, and accepts a corrected note', async () => {
+      await refused(['note', kind, 'order-pricing', '--text', address], 'give either --why <text> or --why-unknown, not both. Nothing was saved', address, 'looks like');
+      expect(await run(note(kind, text, reason))).toMatchObject({ code: 0, stderr: '' });
+    });
+  });
+
+  describe.each([0, 1, 2])('discarded option at index %s', (index) => {
+    it.each(forms)('refuses an e-mail %s', async (_label, value) => {
+      const alternatives = ['Use SMS', 'Call', 'Send a letter'];
+      alternatives[index] = value;
+      await refused(note('decision', text, reason, ...alternatives), emailIn(fields[2]), address, value);
+    });
+  });
+
+  it('keeps the longest refusal within four lines at 80 columns', async () => {
+    const terminal = { input: false, columns: () => 80, ask: () => Promise.reject(new Error('asked for an answer')) };
+    const result = await run(note('decision', address, address, address), { replace: { terminal } });
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    const lines = result.stderr.trimEnd().split('\n');
+    expect(lines.length).toBeLessThanOrEqual(4);
+    expect(lines.every((line) => line.length <= 80)).toBe(true);
+    expect(lines.map((line) => line.trim()).join(' ')).toBe(`ctxdoc: ${emailIn('the text, the reason and what was discarded')}`);
+  });
+
+  describe('an e-mail in a stored note', () => {
+    const path = () => store('changes', '2026-12-17-chg-00000001.yaml');
+    const old = `se quejó ${address}`;
+
+    beforeEach(async () => {
+      expect(await run(note('change', text, reason))).toMatchObject({ code: 0, stderr: '' });
+      await writeFile(path(), (await readFile(path(), 'utf8')).replace(reason, old));
+    });
+
+    it.each(['lint', 'check'])('does not report it in %s', async (command) => {
+      const before = await everyFile();
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      expect(result.stdout).not.toContain(address);
+      expect(await everyFile()).toEqual(before);
+    });
+
+    it('reads it in show and show --json', async () => {
+      const before = await everyFile();
+      const show = await run(['show', 'order-pricing']);
+      expect(show).toMatchObject({ code: 0, stderr: '' });
+      expect(show.stdout).toContain(`Reason: ${old}`);
+      const json = await run(['show', 'order-pricing', '--json']);
+      expect(json).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(json.stdout)).toMatchObject({ notes: [{ text, why: old }] });
+      expect(await everyFile()).toEqual(before);
+    });
+
+    it('saves another note without changing the old one', async () => {
+      const before = await everyFile();
+      const result = await run(note('decision', 'Avisar por otro canal', reason), { replace: { ids: { next: () => 'chg-00000002' } } });
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      const after = await everyFile();
+      expect(after).toHaveLength(before.length + 1);
+      expect(after).toEqual(expect.arrayContaining(before));
+    });
   });
 });
 

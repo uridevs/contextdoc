@@ -1,0 +1,23 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "Read only the noted decisions in the journal.",
+  "can": [
+    "Read noted decisions across capabilities, newest first, with their reasons and discarded options."
+  ],
+  "rules": [
+    "The decisions filter does not show change notes or decision claims.",
+    "If there are no noted decisions and no problems, the journal tells you how to note one.",
+    "If a record cannot be read, the journal names it and exits 1, even when the filter finds no decisions."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Start a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Check how to note your first decision. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal --decisions`",
+    "Add a capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add delivery --title \"Delivery\" --summary \"How orders arrive.\"`",
+    "Note a decision. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision delivery --text \"Offer pickup\" --why \"It avoids shipping fees\" --alternative \"Delivery only\" --agent \"Example Agent\"`",
+    "Note a change. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change delivery --text \"Pickup closes at six\" --why-unknown --agent \"Example Agent\"`",
+    "Read the journal. Both notes appear. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal`",
+    "Read just the decision, its reason and the discarded option. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal --decisions`"
+  ]
+}

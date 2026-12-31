@@ -29,8 +29,10 @@ import {
   linkClaim,
   lintStore,
   listCapabilities,
+  notesOf,
   oneInEachLine,
   parseDocument,
+  readRecorded,
   reaffirmClaim,
   renderStoreViews,
   showCapability,
@@ -83,6 +85,8 @@ const BUG = 70;
 const STOPPED = 130;
 
 const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
+const noteKindFirst = 'ctxdoc: put change or decision first, right after note. Nothing was saved';
+const noteTextOptionWithValue = /^--(?:text|why|alternative)=/;
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
@@ -121,7 +125,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       writeOut: environment.stdout,
       writeErr: environment.stderr,
       outputError: (message) => {
-        outError(...usageError(message));
+        // A text option before note prevents Commander from dispatching to the note command.
+        const firstOther = program.args.findIndex((arg) => !noteTextOptionWithValue.test(arg));
+        if (firstOther > 0 && program.args[firstOther] === 'note' && message.startsWith('error: unknown option')) {
+          outError(noteKindFirst);
+        } else {
+          outError(...usageError(message));
+        }
       },
     })
     .showHelpAfterError(false);
@@ -321,7 +331,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Created ${documentPath('capability', added.id)}`);
     });
 
-  const note = program.command('note').description('record a change or a decision and why');
+  const note = program.command('note').description('record a change or a decision and why')
+    .configureOutput({ outputError: () => { outError(noteKindFirst); } });
   for (const kind of ['change', 'decision'] as const) {
     const decision = kind === 'decision';
     const command = note.command(kind)
@@ -330,6 +341,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         '',
         'Use either --why or --why-unknown.',
         decision ? 'Use up to 2,000 characters together for text, reason and discarded options.' : 'The text and reason may have up to 2,000 characters together.',
+        decision ? 'Leave e-mails out of the text, reason and discarded options.' : 'Leave e-mails out of the text and reason.',
+        'Text that looks like an e-mail, such as react@19, is also refused.',
         'A person leaves --agent out.',
       ].join('\n'))
       .configureOutput({
@@ -666,6 +679,67 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         });
       }
       sayNotLookedAt(summaries.reduce((sum, summary) => sum + totalOf(summary), 0));
+    });
+
+  program
+    .command('journal')
+    .description("read all change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable.")
+    .option('--decisions', 'show only noted decisions, not decision claims')
+    .allowExcessArguments(false)
+    .configureOutput({
+      outputError: () => { outError('ctxdoc: journal accepts only --decisions and no arguments. Run:', { command: 'ctxdoc journal --help' }); },
+    })
+    .action(async ({ decisions }: { decisions?: boolean }) => {
+      const store = await openStore();
+      const problems = new Set<string>();
+      const recorded = await readRecorded(store).catch((error: unknown) => {
+        if (!(error instanceof CommandError)) throw error;
+        problems.add(error.message);
+        return undefined;
+      });
+      for (const { file } of recorded?.notRead ?? []) problems.add(`${file} cannot be read as a change record`);
+      const notes = notesOf(recorded?.records ?? []);
+      let shown = 0;
+      if (notes.length > 0) {
+        const files = await store.files('capability').catch((error: unknown) => {
+          if (!(error instanceof CommandError)) throw error;
+          problems.add(error.message);
+          return undefined;
+        });
+        const byName = new Map(files?.map((file) => [file.name, file]));
+        const labels = new Map<string, string>();
+        for (const note of notes) {
+          const id = note.capability;
+          let label = labels.get(id);
+          if (label === undefined) {
+            const path = documentPath('capability', id);
+            const file = byName.get(basename(path));
+            const read = file?.ok === true ? parseDocument('capability', file.text) : undefined;
+            if (read?.ok === true && read.value.id === id) {
+              label = read.value.title;
+            } else {
+              label = id;
+              if (files !== undefined) problems.add(`${path} ${file === undefined ? 'is missing' : 'cannot be read as this capability'}`);
+            }
+            labels.set(id, label);
+          }
+          if (decisions === true && note.kind !== 'decision') continue;
+          shown += 1;
+          const lines = linesOfNote(note);
+          lines.splice(1, 0, `  Capability: ${label}`);
+          lines.forEach(out);
+        }
+      }
+      if (problems.size > 0) {
+        const advice = storeOption() === undefined
+          ? 'ctxdoc: to see what to fix, run:'
+          : 'ctxdoc: to see what to fix, run this with the same --store:';
+        outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), advice, { command: 'ctxdoc lint' });
+        exitCode = PROBLEMS_FOUND;
+      } else if (shown === 0) {
+        out(decisions === true ? 'No decisions noted yet. To note one, run:' : 'No notes yet. To add one, run:');
+        out({ command: decisions === true ? 'ctxdoc note decision --help' : 'ctxdoc note --help' });
+      }
     });
 
   program
