@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, 
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
-import { encodeId } from '@contextdoc/core';
+import { encodeId, serializeDocument, type ShownNote } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
 import { buildProgram } from './real-terminal.js';
@@ -75,6 +75,154 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
 }
 
 const store = (...parts: string[]): string => join(workspace, '.contextdoc', ...parts);
+
+it('gives a way to start an empty journal without changing the store', async () => {
+  expect((await run(['init'])).code).toBe(0);
+  const before = await everyFile();
+  expect(await run(['journal'])).toEqual({
+    code: 0,
+    stdout: 'No notes yet. To add one, run: ctxdoc note --help\n',
+    stderr: '',
+  });
+  expect(await everyFile()).toEqual(before);
+});
+
+describe('ctxdoc journal', () => {
+  type NoteOp = Omit<ShownNote, 'id' | 'actor'>;
+  const person = { type: 'human', name: 'Pedro Example' } as const;
+  const moment = '2027-01-12T23:30:00Z';
+  const gitMustNotRun = (): never => { throw new Error('journal called git'); };
+  const withoutGit = { replace: { git: { config: gitMustNotRun, head: gitMustNotRun, root: gitMustNotRun, history: gitMustNotRun } } };
+
+  async function handNote(id: string, parts: Partial<NoteOp> = {}): Promise<void> {
+    const operation: NoteOp = {
+      op: 'note', kind: 'change', capability: 'order-pricing', recordedAt: moment, text: 'Price changed.', ...parts,
+    };
+    const actor = operation.kind === 'change' ? { type: 'agent', name: 'Example One' } as const : person;
+    await writeFile(store('changes', `${operation.recordedAt.slice(0, 10)}-${id}.yaml`),
+      serializeDocument('changeRecord', { contextdoc: 1, id, actor, delta: [operation] }));
+  }
+
+  beforeEach(async () => {
+    expect((await run(['init'])).code).toBe(0);
+    for (const [id, title] of [['order-pricing', 'Precio del pedido'], ['billing', 'Avisos']] as const) {
+      expect((await run(['capability', 'add', id, '--title', title, '--summary', 'Example.'])).code).toBe(0);
+    }
+    await mkdir(store('changes'), { recursive: true });
+  });
+
+  it('only prints notes, ordered by instant then id, with local dates and titles', async () => {
+    await handNote('chg-00000013', { capability: 'billing', text: 'Se añadió un aviso.' });
+    await handNote('chg-00000011', { text: 'El descuento empieza en seis ejemplares.', why: 'con cinco se perdía dinero' });
+    // Both records can be read, but file order no longer agrees with id order.
+    await rename(store('changes', '2027-01-12-chg-00000011.yaml'), store('changes', '2027-01-12-later.yaml'));
+    await handNote('chg-00000012', {
+      kind: 'decision', capability: 'billing', text: 'Avisar por correo.', why: 'Queda por escrito.', alternatives: ['Avisar por teléfono.'],
+      recordedAt: '2027-01-09T12:00:00Z',
+    });
+    const claim = await run(['claim', 'add', 'billing', '--kind', 'decision', '--audience', 'both', '--text', 'Claim, not a note.', '--source', 'ticket:SHOP-1']);
+    expect(claim.code).toBe(0);
+    const claimId = /clm-[0-9a-z]{8}/.exec(claim.stdout)?.[0] ?? '';
+    expect(claimId).not.toBe('');
+    const capability = store('capabilities', 'billing.yaml');
+    const withClaim = await readFile(capability, 'utf8');
+    expect(withClaim).toContain('status: inferred');
+    await writeFile(capability, withClaim.replace('status: inferred', 'status: retired'));
+    const anchor = { target: 'delivery.ts', mode: 'file' as const, fingerprint: 'v1:delivery' };
+    const base = { contextdoc: 1 as const, origin: 'manual' as const, actor: person, intent: 'Not a note', decisions: [], rules: [], refs: { commits: [] }, files: [], status: 'applied' as const };
+    const other = [
+      { op: 'link' as const, claim: claimId, recordedAt: moment, anchors: [anchor] },
+      { op: 'confirm' as const, claim: claimId, recordedAt: moment, status: 'confirmed' as const, text: 'Not a note', anchors: [] },
+      { op: 'people' as const, recordedAt: moment, list: [person.name] },
+    ];
+    for (const [index, op] of other.entries()) {
+      const id = encodeId('chg', [0, 0, 0, 0, 20 + index]);
+      await writeFile(store('changes', `2027-01-12-${id}.yaml`), serializeDocument('changeRecord', { ...base, id, delta: [op] }));
+    }
+    const before = await everyFile();
+    const program = await buildProgram(workspace);
+    for (const [TZ, day] of [['Europe/Madrid', '13 January'], ['UTC', '12 January'], ['America/New_York', '12 January']] as const) {
+      const output = execFileSync(process.execPath, [program, 'journal'], {
+        cwd: workspace, env: { ...process.env, TZ, CLAUDE_CODE_CHILD_SESSION: undefined, CODEX_CI: undefined, CLAUDECODE: undefined },
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
+      });
+      expect(output).toBe([
+        `- Change, ${day} 2027 — Example One (agent, not validated)`,
+        '  Capability: Precio del pedido',
+        '  El descuento empieza en seis ejemplares.',
+        '  Reason: con cinco se perdía dinero',
+        `- Change, ${day} 2027 — Example One (agent, not validated)`,
+        '  Capability: Avisos',
+        '  Se añadió un aviso.',
+        '  Reason unknown',
+        '- Decision, 9 January 2027 — Pedro Example',
+        '  Capability: Avisos',
+        '  Avisar por correo.',
+        '  Reason: Queda por escrito.',
+        '  Discarded: Avisar por teléfono.',
+        '',
+      ].join('\n'));
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('prints every readable note before naming unread records and unavailable capabilities', async () => {
+    await handNote('chg-00000001');
+    await handNote('chg-00000002', { capability: 'not-there', text: 'Still shown without a title.' });
+    await handNote('chg-00000003', { capability: 'billing', text: 'Still shown with a broken capability.' });
+    await writeFile(store('capabilities', 'billing.yaml'), 'broken');
+    await writeFile(store('changes', 'broken.yaml'), Buffer.from([255]));
+    await writeFile(store('changes', 'newer.yaml'), 'contextdoc: 2\n');
+    await writeFile(store('changes', 'empty.yaml'), '');
+    const before = await everyFile();
+    const ordered: string[] = [];
+    let stdout = '';
+    let stderr = '';
+    const { code } = await run(['journal'], { replace: {
+      ...withoutGit.replace,
+      stdout: (text) => { stdout += text; ordered.push('stdout'); },
+      stderr: (text) => { stderr += text; ordered.push('stderr'); },
+    } });
+    const result = { code, stdout, stderr };
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  Capability: Precio del pedido\n  Price changed.\n');
+    expect(result.stdout).toContain('  Capability: not-there\n  Still shown without a title.\n');
+    expect(result.stdout).toContain('  Capability: billing\n  Still shown with a broken capability.\n');
+    for (const file of ['changes/broken.yaml', 'changes/newer.yaml', 'changes/empty.yaml', 'capabilities/not-there.yaml', 'capabilities/billing.yaml']) {
+      expect(result.stderr).toContain(file);
+    }
+    expect(result.stderr).toContain('\n    ctxdoc lint\n');
+    expect(ordered.lastIndexOf('stdout')).toBeLessThan(ordered.indexOf('stderr'));
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('names a changes folder that cannot be read instead of saying the journal is empty', async () => {
+    await rename(store('changes'), store('original-changes'));
+    await writeFile(store('changes'), 'not a folder');
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result).toMatchObject({ code: 1, stdout: '' });
+    expect(result.stderr).toContain('changes is not a folder');
+    expect(result.stderr).toContain('\n    ctxdoc lint\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('escapes controls from a stored note and wraps without dropping words', async () => {
+    await handNote('chg-00000001', { text: 'Antes \u001b[31m ahora no hay colores aunque el texto siga después.' });
+    const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
+    const result = await run(['journal'], { replace: { ...withoutGit.replace, terminal } });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).not.toContain('\u001b');
+    expect(result.stdout.replaceAll(/\n {6}/g, '')).toContain('ahora no hay colores aunque el texto siga después.');
+    expect(result.stdout.split('\n').every((line) => line.length < 40)).toBe(true);
+  });
+
+  it.each([['extra'], ['--json']])('rejects %s instead of ignoring it', async (arg) => {
+    const result = await run(['journal', arg], withoutGit);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain('\n    ctxdoc journal --help\n');
+  });
+});
 
 /** The path and the text of every file of the store. */
 async function everyFile(): Promise<[string, string][]> {

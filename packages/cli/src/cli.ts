@@ -27,8 +27,10 @@ import {
   linkClaim,
   lintStore,
   listCapabilities,
+  notesOf,
   oneInEachLine,
   parseDocument,
+  readRecorded,
   renderStoreViews,
   showCapability,
   showPeople,
@@ -634,6 +636,59 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         });
       }
       sayNotLookedAt(summaries.reduce((sum, summary) => sum + totalOf(summary), 0));
+    });
+
+  program
+    .command('journal')
+    .description('read all change and decision notes, newest first, with their local day and capability. Changes no file')
+    .allowExcessArguments(false)
+    .configureOutput({
+      outputError: () => { outError('ctxdoc: journal takes no arguments or options. Run:', { command: 'ctxdoc journal --help' }); },
+    })
+    .action(async () => {
+      const store = await openStore();
+      const problems = new Set<string>();
+      const recorded = await readRecorded(store).catch((error: unknown) => {
+        if (!(error instanceof CommandError)) throw error;
+        problems.add(error.message);
+        return undefined;
+      });
+      for (const { file } of recorded?.notRead ?? []) problems.add(`${file} cannot be read as a change record`);
+      const notes = notesOf(recorded?.records ?? []);
+      if (notes.length > 0) {
+        const files = await store.files('capability').catch((error: unknown) => {
+          if (!(error instanceof CommandError)) throw error;
+          problems.add(error.message);
+          return undefined;
+        });
+        const byName = new Map(files?.map((file) => [file.name, file]));
+        const labels = new Map<string, string>();
+        for (const note of notes) {
+          const id = note.capability;
+          let label = labels.get(id);
+          if (label === undefined) {
+            const path = documentPath('capability', id);
+            const file = byName.get(basename(path));
+            const read = file?.ok === true ? parseDocument('capability', file.text) : undefined;
+            if (read?.ok === true && read.value.id === id) {
+              label = read.value.title;
+            } else {
+              label = id;
+              if (files !== undefined) problems.add(`${path} ${file === undefined ? 'is missing' : 'cannot be read as this capability'}`);
+            }
+            labels.set(id, label);
+          }
+          const lines = linesOfNote(note);
+          lines.splice(1, 0, `  Capability: ${label}`);
+          lines.forEach(out);
+        }
+      }
+      if (problems.size > 0) {
+        outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), 'ctxdoc: to see what to fix, run:', { command: 'ctxdoc lint' });
+        exitCode = PROBLEMS_FOUND;
+      } else if (notes.length === 0) {
+        out('No notes yet. To add one, run: ctxdoc note --help');
+      }
     });
 
   program
