@@ -117,6 +117,15 @@ async function readOnce(store: Store): Promise<StoreReading> {
   const { changeFiles, byClaim, names } = recorded;
   const capabilities = readCapabilities(capabilityFiles, report);
 
+  const capabilityNames = new Set([...capabilities.map(({ rightName }) => rightName), ...capabilityFiles.map(({ name }) => name)]);
+  for (const { file, record } of recorded.records) {
+    if ('status' in record) continue;
+    const [{ capability }] = record.delta;
+    if (!capabilityNames.has(`${capability}${storeLayout.capability.extension}`)) {
+      report(file, `notes something in capability ${capability}, which is not there: put back the capability or create it with ctxdoc capability add`);
+    }
+  }
+
   const claimFiles = new Map<string, CapabilityFile>();
   for (const capability of capabilities) {
     const { file, claims } = capability;
@@ -450,9 +459,10 @@ function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded
 
 /** What a record says that another one of the same change does not: of a claim that both speak of, the ties to other targets. */
 function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecord {
-  type Operation = Exclude<ChangeRecord['delta'][number], { op: 'people' }>;
+  if (!('status' in record)) return record;
+  type Operation = Exclude<ChangeRecord['delta'][number], { op: 'people' | 'note' }>;
   // The list is whole in one record, so nothing of the other one counts.
-  const isOfClaim = (operation: ChangeRecord['delta'][number]): operation is Operation => operation.op !== 'people';
+  const isOfClaim = (operation: ChangeRecord['delta'][number]): operation is Operation => operation.op !== 'people' && operation.op !== 'note';
   const before = other.delta.filter(isOfClaim);
   const claimOf = (operation: Operation): string => (operation.op === 'add' ? operation.claim.id : operation.claim);
   const tiesOf = (operation: Operation): Pick<Claim, 'anchors' | 'tests'> => (operation.op === 'add' ? operation.claim : { ...operation, anchors: operation.anchors ?? [] });
@@ -567,7 +577,7 @@ function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], its: ClaimR
   if (one === undefined) {
     return [`refers to change ${first.record.id}, and ${first.file} did not bring it: put back ${its?.added[0]?.claim.provenance.changeId ?? 'the id of the change that did'}`];
   }
-  if (those.some(({ record }) => record.status !== 'discarded')) return [];
+  if (those.some(({ record }) => 'status' in record && record.status !== 'discarded')) return [];
   const wasDiscarded = `refers to change ${one.record.id}, and ${one.file} was discarded`;
   const putBack = 'put that record back from git as it was';
   return [claim.status === 'in-doubt' || isLeftInDoubt(its) ? `${wasDiscarded}: ${putBack}. ${staysInDoubt}` : `${wasDiscarded}: take the claim out, or ${putBack}`];

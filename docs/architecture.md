@@ -124,7 +124,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // one per claim: add | link | confirm | unlink | reaffirm | correct | retire; or one people, for the list. Built: add, link, confirm, unlink and people (ADR-0024)
+  delta: DeltaOp[];           // one per claim: add | link | confirm | unlink | reaffirm | correct | retire; or one people, for the list; or one note, for what somebody noted (ADR-0028). Built: add, link, confirm, unlink, people and note (ADR-0024)
   status: 'open' | 'applied' | 'discarded';
 }
 ```
@@ -137,7 +137,7 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 <store>/
   contextdoc.yaml           # policy profile and settings
   capabilities/<id>.yaml    # canonical model: capability, claims, anchors
-  changes/<date>-<id>.yaml  # change records with their deltas, also those of the answers and of the list of who can answer: they are the log, and nothing edits one
+  changes/<date>-<id>.yaml  # change records with their deltas, also those of the answers, of the list of who can answer and of what is noted: they are the log, and nothing edits one
   views/                    # generated Markdown, never edited by hand
   .lock/                    # only while a command writes: empty folders, which git does not see (ADR-0024)
 ```
@@ -168,6 +168,10 @@ Nothing retires a claim yet, and nothing takes out a doubt that was stored: `rea
 **Who confirmed a claim, and which tests were accepted,** is shown only while the claim is what its records say and is as the person confirmed it, but for the ties let go of or made with `link` since. When the code changes or cannot be read, both are still shown, with the claim in doubt or not checked. In any other case, that name would stand next to something that this person never saw.
 
 Only a person confirms a claim, with a name that is on the list. While its code is not the one a person last saw, only a person, or a test that a person accepted, takes it out of doubt.
+
+## What is noted
+
+A person or an agent can note a change of what the product does, or a decision, in a capability, with the reason and, in a decision, what was discarded ([ADR-0028](adr/0028-what-is-noted.md)). Each note is a change record with one `note`, which nothing edits, and of the fields of `ChangeRecord` it has only `id`, `actor` and `delta`. It is no claim: it is tied to no code, nobody confirms it, and it is in no view. One of an agent is shown as not validated. `show` gives the notes of a capability, and `journal` all of them by date.
 
 ## Who can answer
 

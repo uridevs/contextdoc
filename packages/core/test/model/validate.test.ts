@@ -238,9 +238,9 @@ describe('validateModel', () => {
     ]);
   });
 
-  it('has five delta operations: add, link, confirm, unlink and people', () => {
+  it('lists every known operation when it finds one it does not know', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link, confirm, unlink or people',
+      'delta[0].op: must be add, link, confirm, unlink, people or note',
     ]);
   });
 

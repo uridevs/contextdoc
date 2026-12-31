@@ -3,6 +3,7 @@ import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readCapability, readListedCapability } from './capabilities.js';
 import { readWithRecords } from './lint.js';
+import { notesOf, type ShownNote } from './notes.js';
 import { shownClaims, type ShownClaim, type ShownStatus } from './shown.js';
 
 export interface ShowContext {
@@ -14,6 +15,7 @@ export interface ShowContext {
 /** A capability with what is shown of each of its claims. */
 export interface ShownCapability extends Omit<Capability, 'claims'> {
   claims: ShownClaim[];
+  notes?: ShownNote[];
 }
 
 export interface CapabilitySummary {
@@ -24,7 +26,7 @@ export interface CapabilitySummary {
 }
 
 export async function showCapability(context: ShowContext, id: string): Promise<ShownCapability> {
-  const [shown] = await shownIn(context, async () => [await readCapability(context.store, id)]);
+  const [shown] = await shownIn(context, async () => [await readCapability(context.store, id)], true);
   if (shown === undefined) throw new Error('what was read is not shown');
   return shown;
 }
@@ -44,9 +46,13 @@ export async function everyCapability(store: Store): Promise<Capability[]> {
 }
 
 /** What is shown of the capabilities that `read` gives. It may be called twice: see readWithRecords. */
-export async function shownIn({ store, anchoring }: ShowContext, read: () => Promise<Capability[]>): Promise<ShownCapability[]> {
+export async function shownIn({ store, anchoring }: ShowContext, read: () => Promise<Capability[]>, includeNotes = false): Promise<ShownCapability[]> {
   const { found: capabilities, recorded } = await readWithRecords(store, read, (found) => found);
   const shown = await shownClaims(capabilities.flatMap(({ claims }) => claims), recorded, anchoring);
   let next = 0;
-  return capabilities.map((capability) => ({ ...capability, claims: shown.slice(next, (next += capability.claims.length)) }));
+  const notes = includeNotes ? notesOf(recorded.records) : [];
+  return capabilities.map((capability) => {
+    const itsNotes = notes.filter((note) => note.capability === capability.id);
+    return { ...capability, claims: shown.slice(next, (next += capability.claims.length)), ...(itsNotes.length > 0 && { notes: itsNotes }) };
+  });
 }
