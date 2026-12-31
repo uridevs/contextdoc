@@ -142,7 +142,7 @@ describe('ctxdoc journal', () => {
     const before = await everyFile();
     expect(await run(['journal', '--decisions'], withoutGit)).toEqual({
       code: 0,
-      stdout: 'No decisions noted yet. To note one, run: ctxdoc note decision --help\n',
+      stdout: 'No decisions noted yet. To note one, run:\n    ctxdoc note decision --help\n',
       stderr: '',
     });
     expect(await everyFile()).toEqual(before);

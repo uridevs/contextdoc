@@ -694,19 +694,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), advice, { command: 'ctxdoc lint' });
         exitCode = PROBLEMS_FOUND;
       } else if (shown === 0) {
-        if (decisions !== true) {
-          out('No notes yet. To add one, run:');
-          out({ command: 'ctxdoc note --help' });
-        } else {
-          const message = 'No decisions noted yet. To note one, run:';
-          const command = 'ctxdoc note decision --help';
-          if (environment.terminal?.columns('stdout') === undefined) {
-            out(`${message} ${command}`);
-          } else {
-            out(message);
-            out({ command });
-          }
-        }
+        out(decisions === true ? 'No decisions noted yet. To note one, run:' : 'No notes yet. To add one, run:');
+        out({ command: decisions === true ? 'ctxdoc note decision --help' : 'ctxdoc note --help' });
       }
     });
 
