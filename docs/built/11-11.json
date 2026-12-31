@@ -2,6 +2,9 @@
   "kind": "change",
   "part": "Notes",
   "summary": "New notes with an e-mail in the text, reason or a discarded option are refused without saving or repeating the e-mail.",
+  "can": [
+    "See which parts of a refused note need correcting without seeing the e-mail repeated."
+  ],
   "rules": [
     "Text that looks like an e-mail, such as react@19, is also refused.",
     "Notes already saved with an e-mail can still be read."
