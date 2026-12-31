@@ -1,7 +1,7 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
 import { asCommand, visible } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, tiesNotKnown, type ClaimRecords, type TieNotThere } from './as-recorded.js';
+import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type TieNotThere } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -50,7 +50,9 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   const first = whatComesFirst(claim, recorded, toMend ?? []);
   if (first !== undefined) return first.whatToDo;
   if (toMend === undefined && withItsTies(claim, recorded).anchors.length > 0) return 'its code was not looked at. In the git repository of that code, ctxdoc check says what to do';
-  const isLost = lostRecordsOf(claim, recorded).length > 0 ? 'what is missing cannot be put back and ' : '';
+  // One that an answer already said is lost is not named as missing any more.
+  const stored = saidToBeLost(claim, recorded.byClaim.get(claim.id));
+  const isLost = lostRecordsOf(claim, recorded).some(({ change }) => !stored.has(change)) ? 'what is missing cannot be put back and ' : '';
   return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
 }
 
@@ -122,7 +124,7 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[]): ComesFirst | u
   ];
   return {
     message: `${id} cannot be reaffirmed, because some of its code is not there, or cannot be read or compared. Nothing was saved`,
-    lines: steps.flatMap(({ its, step }) => [...said(its), step]),
+    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, if it is still true: ${reaffirmIt(id)}`],
     whatToDo: steps.map(({ step }) => step).join('. Then '),
   };
 }

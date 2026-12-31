@@ -986,13 +986,13 @@ describe('what is refused, with nothing saved', () => {
       code.delete(price);
       const why = await refused();
       expect(why).toContain(`${price}: the code is no longer there`);
-      expect(why).toMatch(/ctxdoc link.*ctxdoc unlink/);
+      expect(why).toMatch(/\nWhat to do: tie the claim to .*ctxdoc link.*ctxdoc unlink.*\nAfter that, if it is still true: ctxdoc reaffirm \S+ --reason '<why>'$/);
     });
 
     it('that is not there, next to other that cannot be read: what cannot be read goes first', async () => {
       code.delete(price);
       code.set(notice, unreadable);
-      expect(await refused()).toMatch(new RegExp(`${notice}: line 2.*\nmend first what cannot be read or compared or, if the claim is not about that code, let go of it: ctxdoc unlink ${rule} ${notice} --reason '<why>'\n${price}: the code is no longer there\n.*ctxdoc link ${rule} and that code, .*ctxdoc unlink ${rule} ${price} --reason '<why>'`));
+      expect(await refused()).toMatch(new RegExp(`${notice}: line 2.*\nWhat to do: mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ctxdoc unlink ${rule} ${notice} --reason '<why>'\n${price}: the code is no longer there\nThen tie the claim.*ctxdoc link ${rule} and that code, .*ctxdoc unlink ${rule} ${price} --reason '<why>'`));
     });
 
     it('that cannot be tied to any more', async () => {
@@ -1485,6 +1485,46 @@ describe('what to do about a claim in doubt', () => {
     await editClaim((claim) => ({ ...claim, status: 'proposed' }));
     expect((await shown()).status).toBe('in-doubt');
     expect(await whatToDo()).toBeUndefined();
+  });
+
+  it('says nothing is missing once an answer stored that the record is lost', async () => {
+    await link([price]);
+    lose(await confirm());
+    await reaffirm();
+    code.set(price, 'other');
+    expect(await whatToDo()).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'`);
+  });
+
+  describe('is to confirm it, for an inferred claim whose record of claim add is lost', () => {
+    const lost = `claim ${rule} refers to change chg-00000001, which has no change record: put back ${added}, for example from git. If nobody has that record, `;
+    const addAgain = 'take the claim out and add it again, and delete the records that ctxdoc lint then names for it';
+    const inCheck = async (): Promise<string[]> => (await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
+    const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    beforeEach(async () => {
+      await link([price, notice]);
+      await letGo({ targets: [notice] });
+      lose(added);
+    });
+
+    it('when confirm can: check says so, lint sends to check, and after the yes both end well', async () => {
+      expect(await inCheck()).toEqual([`${lost}run ctxdoc confirm ${rule}: a yes stores that it is lost`]);
+      expect(await inLint()).toEqual([`${lost}ctxdoc check says what to do`]);
+      await confirm();
+      expect(await inCheck()).toEqual([]);
+      expect(await inLint()).toEqual([]);
+    });
+
+    it('and not when its code changed, which confirm refuses', async () => {
+      code.set(price, 'other');
+      expect(await inCheck()).toEqual([`${lost}${addAgain}`]);
+      expect(await refused(() => askToConfirm(context, rule))).toContain('cannot be confirmed');
+    });
+
+    it('and not when nobody can answer', async () => {
+      await store.write('change', '2026-12-26-chg-0000000z', 'nothing');
+      expect(await inCheck()).toContain(`${lost}${addAgain}`);
+      expect(await inLint()).toContain(`${lost}${addAgain}`);
+    });
   });
 
   it('is to reaffirm it when its last answer is lost for ever: no message says to confirm it again, which is refused', async () => {
