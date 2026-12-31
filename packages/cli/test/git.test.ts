@@ -154,7 +154,7 @@ describe('joining notes from two branches', () => {
     expect(shown.stdout).toContain(title);
     if (extra) expect(shown.stdout).toContain('El pedido tiene moneda.');
     const heading = kind === 'change' ? 'Change' : 'Decision';
-    const blocks = shown.stdout.split(`- ${heading}, `).slice(1);
+    const blocks = shown.stdout.split(new RegExp(`^- ${heading} chg-[0-9a-z]{8}, `, 'm')).slice(1);
     expect(blocks).toHaveLength(notes.length);
     for (const { agent, text, why } of notes) {
       expect(blocks.filter((block) => block.includes(` — ${agent} (agent, not validated)\n  ${text}\n  Reason: ${why}\n`)))

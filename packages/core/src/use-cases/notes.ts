@@ -1,5 +1,5 @@
 import { holdsEmail } from '../model/person-names.js';
-import type { Actor, NoteOp, NoteRecord } from '../model/schemas.js';
+import type { Actor, NoteOp, NoteRecord, ReasonOp, ReasonRecord } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { problemsOfNewTexts, withoutNotSeen, whyNotOneLine } from '../model/texts.js';
 import { timestampOf } from '../ports/clock.js';
@@ -12,32 +12,26 @@ import { CommandError } from './command-error.js';
 import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 type NoteInput = Omit<NoteOp, 'op' | 'recordedAt'>;
-export type ShownNote = NoteOp & Pick<NoteRecord, 'id' | 'actor'>;
+type ShownReason = Pick<ReasonOp, 'recordedAt' | 'why'> & Pick<ReasonRecord, 'id' | 'actor'>;
+export type ShownNote = NoteOp & Pick<NoteRecord, 'id' | 'actor'> & { reasons?: ShownReason[] };
 export class NoteCapabilityError extends CommandError {}
 
 const noteLimit = 2000;
 const noteNumbers = new Intl.NumberFormat('en-US');
 
 /** Counts Unicode code points, not UTF-16 code units. A record already in the store has no size limit. */
-function assertNoteLength({ kind, text, why, alternatives = [] }: NoteInput): void {
-  const length = [text, why ?? '', ...alternatives].reduce((sum, value) => sum + Array.from(value).length, 0);
-  if (length > noteLimit) {
-    throw new CommandError(`the text, the reason and what was discarded have ${noteNumbers.format(length)} characters together, and a note can have ${noteNumbers.format(noteLimit)}. Nothing was saved: say it in fewer words, or note each ${kind} on its own`);
-  }
-}
-
-export async function writeNote({ store, clock, ids }: ClaimContext, input: NoteInput, given: Actor): Promise<ShownNote> {
+function checkedAuthor(input: Omit<Partial<NoteInput>, 'kind' | 'capability'> & { kind: NoteInput['kind'] | 'reason' }, given: Actor): Actor {
   const texts = [['--text', input.text], ['--why', input.why], ...(input.alternatives ?? []).map((value) => ['--alternative', value] as const)] as const;
   for (const [option, value] of texts) {
     if (value !== undefined && withoutNotSeen(value).trim() === '') throw new CommandError(`${option} must not be empty. Nothing was saved: give it a text`);
   }
   const problems = problemsOfNewTexts({ text: input.text, why: input.why, alternatives: input.alternatives });
   if (problems.length > 0) {
-    throw new CommandError('the note must use one line for each text. Nothing was saved: remove line breaks and control characters', problems);
+    throw new CommandError(`the ${input.kind === 'reason' ? 'reason' : 'note'} must use one line for each text. Nothing was saved: remove line breaks and control characters`, problems);
   }
   const looksLikeEmail = (value: string): boolean => holdsEmail(withoutNotSeen(value));
   const parts: string[] = [];
-  if (looksLikeEmail(input.text)) parts.push('the text');
+  if (input.text !== undefined && looksLikeEmail(input.text)) parts.push('the text');
   if (input.why !== undefined && looksLikeEmail(input.why)) parts.push('the reason');
   if (input.alternatives?.some(looksLikeEmail)) parts.push('what was discarded');
   const last = parts.pop();
@@ -45,14 +39,26 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
     const where = parts.length === 0 ? last : `${parts.join(', ')} and ${last}`;
     throw new CommandError(`e-mail or something that looks like one in ${where}. A quote or backtick just before @ counts too. Nothing was saved: remove the e-mail. For other text, leave out @ or put a space before it`);
   }
-  assertNoteLength(input);
+  const length = texts.reduce((sum, [, value]) => sum + Array.from(value ?? '').length, 0);
+  if (length > noteLimit) {
+    const count = noteNumbers.format(length);
+    const limit = noteNumbers.format(noteLimit);
+    throw new CommandError(input.kind === 'reason'
+      ? `the reason has ${count} characters and can have at most ${limit}. Nothing was saved: say it in fewer words`
+      : `the text, the reason and what was discarded have ${count} characters together, and a note can have ${limit}. Nothing was saved: say it in fewer words, or note each ${input.kind} on its own`);
+  }
   const nameProblem = whyNotOneLine(given.name);
   if (nameProblem !== undefined) throw new CommandError(`the name of the author ${nameProblem}. Nothing was saved: give the name on one line`);
   if (withoutNotSeen(given.name).trim() === '') {
     throw new CommandError('the name of the author must not be empty. Nothing was saved: give a name, or use --agent unknown if nobody knows it');
   }
   const { type, name } = authorToStore(given);
-  const actor = { type, name };
+  return { type, name };
+}
+
+export async function writeNote(context: ClaimContext, input: NoteInput, given: Actor): Promise<ShownNote> {
+  const { store, clock } = context;
+  const actor = checkedAuthor(input, given);
   return store.exclusively(async () => {
     const capabilities = await store.list('capability');
     const unavailable = (problems?: readonly string[]): CommandError => {
@@ -68,22 +74,71 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
     if (!capabilities.includes(input.capability)) throw unavailable();
     await readListedCapability(store, input.capability);
     assertNamesCanBeStored(await readRecorded(store));
-    const recordedAt = timestampOf(clock);
-    const id = ids.next('chg');
-    const operation: NoteOp = { op: 'note', ...input, recordedAt };
-    const file = `${recordedAt.slice(0, 10)}-${id}`;
-    if (await store.read('change', file) !== undefined) {
-      throw new CommandError(`${documentPath('change', file)} already exists. Nothing was saved: run the command again`);
-    }
-    await store.write('change', file, serializeDocument('changeRecord', { contextdoc: 1, id, actor, delta: [operation] }));
+    const operation: NoteOp = { op: 'note', ...input, recordedAt: timestampOf(clock) };
+    const id = await saveNoteOperation(context, actor, operation);
     return { id, actor, ...operation };
   });
 }
 
+export async function writeReason(context: ClaimContext, note: string, why: string, given: Actor): Promise<ShownNote> {
+  const { store, clock } = context;
+  const actor = checkedAuthor({ kind: 'reason', why }, given);
+  return store.exclusively(async () => {
+    const recorded = await readRecorded(store);
+    assertNamesCanBeStored(recorded);
+    const original = notesOf(recorded.records).find(({ id }) => id === note);
+    if (original === undefined) {
+      throw new CommandError('no note has that id. Nothing was saved: run ctxdoc journal and use the id on the first line of the note');
+    }
+    if (original.why !== undefined || original.reasons !== undefined) {
+      throw new CommandError('that note already has a reason. Nothing was saved: run ctxdoc journal to read it');
+    }
+    const recordedAt = timestampOf(clock);
+    const id = await saveNoteOperation(context, actor, { op: 'reason', note, recordedAt, why });
+    return { ...original, reasons: [{ id, actor, recordedAt, why }] };
+  });
+}
+
+async function saveNoteOperation({ store, ids }: ClaimContext, actor: Actor, operation: NoteOp | ReasonOp): Promise<string> {
+  const id = ids.next('chg');
+  const file = `${operation.recordedAt.slice(0, 10)}-${id}`;
+  if (await store.read('change', file) !== undefined) {
+    throw new CommandError(`${documentPath('change', file)} already exists. Nothing was saved: run the command again`);
+  }
+  const fields = { contextdoc: 1 as const, id, actor };
+  const record: NoteRecord | ReasonRecord = operation.op === 'note' ? { ...fields, delta: [operation] } : { ...fields, delta: [operation] };
+  await store.write('change', file, serializeDocument('changeRecord', record));
+  return id;
+}
+
 export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
-  return records.flatMap(({ record }) => 'status' in record ? [] : [{ id: record.id, actor: record.actor, ...record.delta[0] }])
+  const notes: ShownNote[] = [];
+  const reasons = new Map<string, ShownReason[]>();
+  for (const { record } of records) {
+    if ('status' in record) continue;
+    const { id, actor, delta: [operation] } = record;
+    if (operation.op === 'note') {
+      notes.push({ id, actor, ...operation });
+    } else {
+      const { note, recordedAt, why } = operation;
+      const list = reasons.get(note) ?? [];
+      list.push({ id, actor, recordedAt, why });
+      reasons.set(note, list);
+    }
+  }
+  return notes.map((note) => {
+    const later = reasons.get(note.id);
+    return later === undefined ? note : {
+      ...note,
+      reasons: later.sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || byId(a, b)),
+    };
+  })
     .sort((a, b) => {
       if (a.recordedAt !== b.recordedAt) return a.recordedAt < b.recordedAt ? 1 : -1;
-      return a.id < b.id ? -1 : b.id < a.id ? 1 : 0;
+      return byId(a, b);
     });
+}
+
+function byId(a: { id: string }, b: { id: string }): number {
+  return a.id < b.id ? -1 : b.id < a.id ? 1 : 0;
 }

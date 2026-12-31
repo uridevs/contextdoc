@@ -124,7 +124,7 @@ interface ChangeRecord {
   rules: { text: string; kind: 'rule' | 'edge-case' }[];
   refs: { branch?: string; commits: string[]; pr?: string; ticket?: string };
   files: string[];
-  delta: DeltaOp[];           // one per claim: add | link | confirm | unlink | reaffirm | correct | retire; or one people, for the list; or one note, for what somebody noted (ADR-0028). Built: add, link, confirm, reaffirm, unlink, people and note (ADR-0024)
+  delta: DeltaOp[];           // one per claim: add | link | confirm | unlink | reaffirm | correct | retire; or one people, for the list; or one note, for what somebody noted; or one reason, written later for a note (ADR-0028). Built: add, link, confirm, reaffirm, unlink, people, note and reason (ADR-0024)
   status: 'open' | 'applied' | 'discarded';
 }
 ```
@@ -175,7 +175,7 @@ Only a person confirms a claim, with a name that is on the list. While its code 
 
 ## What is noted
 
-A person or an agent can note a change of what the product does, or a decision, in a capability, with the reason and, in a decision, what was discarded ([ADR-0028](adr/0028-what-is-noted.md)). Each note is a change record with one `note`, which nothing edits, and of the fields of `ChangeRecord` it has only `id`, `actor` and `delta`. It is no claim: it is tied to no code, nobody confirms it, and it is in no view. One of an agent is shown as not validated. `show` gives the notes of a capability, and `journal` all of them by date.
+A person or an agent can note a change of what the product does, or a decision, in a capability, with the reason and, in a decision, what was discarded ([ADR-0028](adr/0028-what-is-noted.md)). Each note is a change record with one `note`, which nothing edits, and of the fields of `ChangeRecord` it has only `id`, `actor` and `delta`. It is no claim: it is tied to no code, nobody confirms it, and it is in no view. One of an agent is shown as not validated. `show` gives the notes of a capability, and `journal` all of them by date. A reason that was missing is another record, with one `reason` that names the note by its id, and it is shown in that note with who wrote it and when.
 
 An agent notes without being asked when the project has the instructions of `agents/claude-code/contextdoc.md`, copied to `.claude/rules/`. They are guidance and not a barrier: what an agent forgets is not detected, and that it leaves out secrets and personal data depends on them, but for e-mails, which the command refuses.
 

@@ -34,7 +34,7 @@ export function validateModel<K extends ModelKind>(kind: K, data: unknown): Vali
       return { ok: false, problems: [`contextdoc: written by a newer ContextDoc (format ${String(newer)}): update ContextDoc to read it`] };
     }
   }
-  const result = (kind === 'changeRecord' && hasNote(data) ? schemas.noteRecord : schemaOf[kind]).safeParse(data);
+  const result = (kind === 'changeRecord' ? changeSchema(data) : schemaOf[kind]).safeParse(data);
   if (result.success) {
     return { ok: true, value: result.data as ModelOf<K> };
   }
@@ -46,9 +46,14 @@ export function validateModel<K extends ModelKind>(kind: K, data: unknown): Vali
 }
 
 // Keep the diagnostics of the other record shape, including ones from a later version.
-function hasNote(data: unknown): boolean {
+function changeSchema(data: unknown) {
   const delta = (data as { delta?: unknown } | null)?.delta;
-  return Array.isArray(delta) && delta.some((operation: unknown) => (operation as { op?: unknown } | null)?.op === 'note');
+  if (Array.isArray(delta)) {
+    const ops = delta.map((operation: unknown) => (operation as { op?: unknown } | null)?.op);
+    if (ops.includes('note')) return schemas.noteRecord;
+    if (ops.includes('reason')) return schemas.reasonRecord;
+  }
+  return schemas.changeRecord;
 }
 
 function isUnknownOperation(issue: z.core.$ZodIssue, data: unknown): boolean {

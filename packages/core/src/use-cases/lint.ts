@@ -135,7 +135,9 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
   const capabilityNames = new Set([...capabilities.map(({ rightName }) => rightName), ...capabilityFiles.map(({ name }) => name)]);
   for (const { file, record } of recorded.records) {
     if ('status' in record) continue;
-    const [{ capability }] = record.delta;
+    const [operation] = record.delta;
+    if (operation.op !== 'note') continue;
+    const { capability } = operation;
     if (!capabilityNames.has(`${capability}${storeLayout.capability.extension}`)) {
       report(file, `notes something in capability ${capability}, which is not there: put back the capability or create it with ctxdoc capability add`);
     }
@@ -524,9 +526,9 @@ function readRecords(files: readonly StoreFile[], report: Report): Omit<Recorded
 /** What a record says that another one of the same change does not: of a claim that both speak of, the ties to other targets. */
 function withoutClaimsOf(other: ChangeRecord, record: ChangeRecord): ChangeRecord {
   if (!('status' in record)) return record;
-  type Operation = Exclude<ChangeRecord['delta'][number], { op: 'people' | 'note' }>;
+  type Operation = Exclude<ChangeRecord['delta'][number], { op: 'people' | 'note' | 'reason' }>;
   // The list is whole in one record, so nothing of the other one counts.
-  const isOfClaim = (operation: ChangeRecord['delta'][number]): operation is Operation => operation.op !== 'people' && operation.op !== 'note';
+  const isOfClaim = (operation: ChangeRecord['delta'][number]): operation is Operation => operation.op !== 'people' && operation.op !== 'note' && operation.op !== 'reason';
   const before = other.delta.filter(isOfClaim);
   const claimOf = (operation: Operation): string => (operation.op === 'add' ? operation.claim.id : operation.claim);
   const tiesOf = (operation: Operation): Pick<Claim, 'anchors' | 'tests'> => (operation.op === 'add' ? operation.claim : { ...operation, anchors: operation.anchors ?? [] });

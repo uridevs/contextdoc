@@ -303,6 +303,15 @@ export const noteRecord = z.strictObject({
   delta: z.tuple([noteOp]),
 });
 
+const reasonOp = z.strictObject({
+  op: z.literal('reason'),
+  note: changeId,
+  recordedAt: timestamp,
+  why: text,
+});
+
+export const reasonRecord = noteRecord.extend({ delta: z.tuple([reasonOp]) });
+
 export type Settings = z.infer<typeof settings>;
 export type Capability = z.infer<typeof capability>;
 export type Claim = z.infer<typeof claim>;
@@ -314,5 +323,7 @@ export type SourceRef = z.infer<typeof sourceRef>;
 export type Actor = z.infer<typeof actor>;
 export type NoteOp = z.infer<typeof noteOp>;
 export type NoteRecord = z.infer<typeof noteRecord>;
-export type DeltaOp = z.infer<typeof deltaOp> | NoteOp;
-export type ChangeRecord = z.infer<typeof changeRecord> | NoteRecord;
+export type ReasonOp = z.infer<typeof reasonOp>;
+export type ReasonRecord = z.infer<typeof reasonRecord>;
+export type DeltaOp = z.infer<typeof deltaOp> | NoteOp | ReasonOp;
+export type ChangeRecord = z.infer<typeof changeRecord> | NoteRecord | ReasonRecord;

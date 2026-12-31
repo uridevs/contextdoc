@@ -1,0 +1,22 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "Add the missing reason to a change or decision note.",
+  "can": [
+    "Use the note’s id to add a missing reason without editing the note.",
+    "Read who wrote the reason and when in the journal, under the original note."
+  ],
+  "rules": [
+    "A note with a reason cannot be given another one.",
+    "A reason is one line, up to 2,000 characters, with no e-mail or text that looks like one.",
+    "When two branches each added a reason, the journal gives both, oldest first."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Start a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Add a capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add pricing --title Pricing --summary \"How prices work.\"`",
+    "Write a note without a reason. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note change pricing --text \"The discount starts at six copies\" --why-unknown --agent \"Example Agent\"`",
+    "Copy the id on the first line of the note. Run this command, replacing NOTE_ID with the id you copied: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note reason NOTE_ID --why \"At five copies we lost money\" --agent \"Example Agent\"`",
+    "Read the note with its reason and the author and day of the reason. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal pricing`"
+  ]
+}
