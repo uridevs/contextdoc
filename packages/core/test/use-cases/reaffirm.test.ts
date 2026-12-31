@@ -1535,7 +1535,7 @@ describe('two records of link with the same tie and another value', () => {
     deleted.clear();
     await takeOut(notice);
     expect((await shown()).why?.records).toEqual([
-      `is not tied to ${notice}, and ${second} and ${first} have that tie, not with the same values: put it back as one of them has it, or let it go with ctxdoc unlink`,
+      `is not tied to ${notice}, and ${second} and ${first} have that tie, not with the same values: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`,
     ]);
     const { goes } = await askToUnlink(context, { claim: rule, targets: [notice], tests: [], reason: 'It is another.' });
     expect(goes.code).toMatchObject([{ target: notice, onlyIn: [second, first] }]);
@@ -1547,7 +1547,7 @@ describe('two records of link with the same tie and another value', () => {
     await leftOut(() => link([notice]));
     const second = await link([notice]);
     await takeOut(notice);
-    expect((await shown()).why?.records).toEqual([`is not tied to ${notice}, and ${second} has that tie: put it back as it is there, or let it go with ctxdoc unlink`]);
+    expect((await shown()).why?.records).toEqual([`is not tied to ${notice}, and ${second} has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`]);
     expect((await askToUnlink(context, { claim: rule, targets: [notice], tests: [], reason: 'It is another.' })).goes.code).toMatchObject([{ onlyIn: [second] }]);
   });
 });
@@ -1757,7 +1757,7 @@ describe('what unlink, link and check say after a reaffirm', () => {
     await link([notice]);
     const last = await reaffirm();
     await takeOut(notice);
-    expect(await problems()).toEqual([expect.stringContaining(`is not tied to ${notice}, and ${last}, its last answer, has that tie: put it back`)]);
+    expect(await problems()).toEqual([expect.stringContaining(`is not tied to ${notice}, and ${last}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back`)]);
   });
 
   it('an unlink of the side that was left out does not count against the reaffirm of the one that stays', async () => {

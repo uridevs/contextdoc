@@ -206,7 +206,7 @@ describe('a claim whose last answer reaffirms it', () => {
       [{ provenance: { ...good.provenance, confirmedBy: { type: 'human', name: ada } } }, `has another confirmedBy than ${file}, its last answer: put back "${pedro}"`],
       [{ provenance: { ...good.provenance, confirmedAt: '2026-12-26T09:20:00Z' } }, `has another confirmedAt than ${file}, its last answer: put back "${now}"`],
       [{ anchors: [{ target: price, mode: 'body', fingerprint: 'v1:mine' }] }, `is tied to ${price} with another fingerprint than ${file}: put back "v1:sum"`],
-      [{ anchors: [] }, `is not tied to ${price}, and ${file}, its last answer, has that tie: put it back as it is there, or let it go with ctxdoc unlink`],
+      [{ anchors: [] }, `is not tied to ${price}, and ${file}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`],
     ];
     for (const [change, reason] of cases) {
       await editClaim(() => ({ ...good, ...change }));

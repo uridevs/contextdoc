@@ -769,13 +769,13 @@ describe('what somebody writes by hand', () => {
     await confirm();
     code.set(price, { value: 'another sum' });
     await edit('capability', pricing, `      - target: ${price}\n        mode: body\n        fingerprint: v1:sum\n`, '');
-    await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: put it back as it is there`);
+    await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`);
   });
 
   it('is an error on a confirmed claim: the tie to a test, taken out', async () => {
     await confirm();
     await edit('capability', pricing, `      - target: ${taxTest}\n        fingerprint: v1:9360\n        strength: runs-only\n        acceptedIn: ${answer}\n`, '');
-    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: put it back as it is there`);
+    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`);
   });
 
   it('is an error on a confirmed claim: the acceptance of a test that was not accepted, and of one tied later', async () => {

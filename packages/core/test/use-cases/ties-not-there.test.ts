@@ -156,10 +156,10 @@ async function asIfAdded(file: string): Promise<string> {
 }
 
 const problems = async (where = store): Promise<string[]> => (await lintStore(where)).map(({ file, problem }) => `${file}: ${problem}`);
-const isNot = (target: string, file: string, its = ''): string => `is not tied to ${target}, and ${file}${its} has that tie: put it back as it is there, or let it go with ctxdoc unlink`;
+const isNot = (target: string, file: string, its = ''): string => `is not tied to ${target}, and ${file}${its} has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`;
 /** The same when an answer that the claim does not go back to let it go. */
 const wasLetGoIn = (target: string, file: string, other: string): string =>
-  `is not tied to ${target}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: put it back as it is there, or let it go with ctxdoc unlink`;
+  `is not tied to ${target}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`;
 /** The same when only a record has a doubt, which putting back the tie alone would hide. */
 const inDoubt = 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was';
 /** Lint and check name it, with the claim, the target and the file, and show and the views have the claim in doubt. */
@@ -293,7 +293,7 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     let other = '';
     await leftOut(async () => { other = await letGo({ targets: [notice] }); });
     await takeOut(notice);
-    const [is] = wasLetGoIn(notice, file, other).split(': put it back');
+    const [is] = wasLetGoIn(notice, file, other).split(': a yes to');
     await isNamed(`${String(is)}: ${inDoubt}`);
   });
 

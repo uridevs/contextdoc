@@ -258,7 +258,7 @@ describe('the question', () => {
     const asked = await unlink({ id: tax, code: [order], tests: [taxTest] });
     const said = whole(asked).split('\n');
     const [, file = ''] = /and (changes\/\S+\.yaml) has that tie/.exec(whole(asked)) ?? [];
-    expect(said).toContain(`  In doubt: it is not tied to ${order}, and ${file} has that tie: put it back as it is there, or let it go with ctxdoc unlink`);
+    expect(said).toContain(`  In doubt: it is not tied to ${order}, and ${file} has that tie: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`);
     const start = said.indexOf('What is let go of:');
     expect(said.slice(start, start + 5)).toEqual([
       'What is let go of:',

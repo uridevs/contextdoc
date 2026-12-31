@@ -359,7 +359,7 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
 
 /** The part of it that is about the ties that are not there. */
 export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, notThere: readonly TieNotThere[]): string[] {
-  return inWords(claim, its, notThere.map(isNotThere));
+  return inWords(claim, its, notThere.map((one) => isNotThere(claim, one)));
 }
 
 function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[]): string[] {
@@ -369,13 +369,17 @@ function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly 
   return reasons.map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`);
 }
 
-function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere): Difference {
+function isNotThere({ status }: Claim, { target, file, in: where, letGoIn, ties }: TieNotThere): Difference {
   const files = filesOfTie(ties);
   const [areSeveral, isLast] = [files.length > 1, where === 'last-answer' ? ', its last answer,' : ''];
   const doesNotCount = letGoIn === undefined ? '' : `. ${letGoIn} let it go, and is not among the answers that the claim goes back to`;
   return {
     is: `is not tied to ${target}, and ${areSeveral ? `${files.join(' and ')}${isLast} have that tie, not with the same values` : `${file}${isLast} has that tie`}${doesNotCount}`,
-    mend: `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`,
+    // A yes to reaffirm puts the tie back, so nobody has to do it by hand. No answer takes a claim that is proposed or retired.
+    mend:
+      status === 'proposed' || status === 'retired'
+        ? `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`
+        : 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
     inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was',
   };
 }
