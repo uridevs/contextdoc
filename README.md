@@ -57,6 +57,8 @@ To see a complete example first, run `node packages/cli/dist/bin.js show order-p
 
 An **answer about a claim** is a yes that a person gave in the terminal to `confirm` or to `unlink`. Each one is kept in a change record, which is a file in the `changes/` folder of the store.
 
+Notes on the same existing capability can be merged from two Git branches without a conflict. Each note has its own file and leaves the capability file unchanged.
+
 | Command | What it does |
 |---|---|
 | `ctxdoc init [--store <dir>]` | Creates a store: `contextdoc.yaml` in `.contextdoc/` here, or in `<dir>`. Refuses to overwrite one. Then it asks the person at the terminal whether to start the list of who can answer for the claims, with them alone, as `people start` does. What was typed before the question, or just as it appears, does not answer it, but for a key that a very slow connection, such as SSH, delivers late. When something was typed too soon, the program says so and asks again. When nobody can be asked, for the same reasons as in `confirm`, or the answer is not `y` or `yes`, the store stays with no list, and `init` says why and how to start it. When the folder already has a list, it asks nothing and says who is on it, or which of its files has to be mended first. Exits 0 when the store was created, with a list or without one, 130 with Ctrl-C at the question, and 2 when it is refused or when something changed while it asked: then the store is there, with nothing of that answer. |

@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, systemEnvironment } from '../src/index.js';
+import { expectOwnRepository } from './own-repository.js';
 
 // The real git, read through the real environment, in a folder of its own.
 
@@ -25,6 +26,9 @@ const author = { CONTEXTDOC_ACTOR_NAME: 'Ada Lovelace' };
 function environmentWith(extra: Record<string, string>): Record<string, string | undefined> {
   return {
     ...process.env,
+    CLAUDE_CODE_CHILD_SESSION: undefined,
+    CLAUDECODE: undefined,
+    CODEX_CI: undefined,
     GIT_CONFIG_GLOBAL: join(workspace, 'no-such-config'),
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CEILING_DIRECTORIES: tmpdir(),
@@ -68,6 +72,104 @@ const addRule = [
 ];
 
 const refused = (message: string): object => ({ code: 2, stdout: '', stderr: `ctxdoc: ${message}\n` });
+
+describe('joining notes from two branches', () => {
+  const scenarios = [
+    { name: 'changes', kind: 'change', id: 'order-pricing', title: 'Precio del pedido', texts: ['El descuento empieza en seis ejemplares', 'El descuento se calcula antes del envío'], extra: false },
+    { name: 'decisions', kind: 'decision', id: 'customer-notice', title: 'Aviso al cliente', texts: ['Los avisos van solo por correo', 'El aviso se envía una sola vez'], extra: false },
+    { name: 'four same-text notes at the same second and a claim on one branch', kind: 'change', id: 'order-pricing', title: 'Precio del pedido', texts: ['Se revisó el descuento', 'Se revisó el descuento'], extra: true },
+  ] as const;
+
+  const identity = ['-c', 'user.name=Merge Example', '-c', 'user.email=merge@example.com'];
+  const env = () => environmentWith({});
+  const changes = () => join(workspace, '.contextdoc', 'changes');
+
+  async function noProblems(): Promise<void> {
+    expect(await run(['lint'], env())).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(await run(['check'], env())).toEqual({
+      code: 0, stdout: 'Nothing to review: no claim is tied to code or tests yet.\n', stderr: '',
+    });
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(scenarios)('joins $name without editing or losing notes', async ({ kind, id, title, texts, extra }) => {
+    git('init', '--quiet', '--initial-branch=first');
+    expectOwnRepository(git('rev-parse', '--show-toplevel'), workspace);
+    git('config', 'core.autocrlf', 'false');
+    expect(await run(['capability', 'add', id, '--title', title, '--summary', 'Example capability.'], env()))
+      .toMatchObject({ code: 0, stderr: '' });
+    git('add', '.contextdoc');
+    git(...identity, 'commit', '--quiet', '-m', 'Create the store');
+    git('branch', 'second');
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-17T12:00:00Z'));
+    const capability = join(workspace, '.contextdoc', 'capabilities', `${id}.yaml`);
+    const expected = new Map<string, Buffer>();
+    const notes: { agent: string; text: string; why: string }[] = [];
+
+    async function note(agent: string, text: string, why: string): Promise<void> {
+      const before = await readFile(capability);
+      expect(await run(['note', kind, id, '--agent', agent, '--text', text, '--why', why], env()))
+        .toMatchObject({ code: 0, stderr: '' });
+      expect(await readFile(capability), 'a note must not edit its capability').toEqual(before);
+      notes.push({ agent, text, why });
+    }
+
+    async function commitBranch(count: number): Promise<void> {
+      const files = await readdir(changes());
+      expect(files).toHaveLength(count);
+      for (const file of files) {
+        expect(expected.has(file), `both branches wrote ${file}`).toBe(false);
+        expected.set(file, await readFile(join(changes(), file)));
+      }
+      git('add', '.contextdoc');
+      git(...identity, 'commit', '--quiet', '-m', 'Record branch changes');
+    }
+
+    await note('Example One', texts[0], kind === 'change' ? 'con cinco se perdía dinero' : 'todos los clientes tienen correo');
+    if (extra) await note('Example One', texts[0], 'se comprobó el margen');
+    await commitBranch(extra ? 2 : 1);
+    git('switch', '--quiet', 'second');
+    if (extra) {
+      expect(await run([
+        'claim', 'add', id, '--kind', 'rule', '--audience', 'both',
+        '--text', 'El pedido tiene moneda.', '--source', 'ticket:SHOP-1',
+      ])).toMatchObject({ code: 0, stderr: '' });
+    }
+    await note('Example Two', texts[1], kind === 'change' ? 'el envío no tiene descuento' : 'así no se repite el mensaje');
+    if (extra) await note('Example Two', texts[1], 'se revisó el cálculo');
+    await commitBranch(extra ? 3 : 1);
+
+    git('switch', '--quiet', 'first');
+    git(...identity, 'merge', '--no-edit', 'second');
+    expect(git('ls-files', '--unmerged')).toBe('');
+    expect(git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(3);
+    expect((await readdir(changes())).sort()).toEqual([...expected.keys()].sort());
+    for (const [file, bytes] of expected) expect(await readFile(join(changes(), file))).toEqual(bytes);
+
+    const shown = await run(['show', id], env());
+    expect(shown).toMatchObject({ code: 0, stderr: '' });
+    expect(shown.stdout).toContain(title);
+    if (extra) expect(shown.stdout).toContain('El pedido tiene moneda.');
+    const heading = kind === 'change' ? 'Change' : 'Decision';
+    const blocks = shown.stdout.split(`- ${heading}, `).slice(1);
+    expect(blocks).toHaveLength(notes.length);
+    for (const { agent, text, why } of notes) {
+      expect(blocks.filter((block) => block.includes(` — ${agent} (agent, not validated)\n  ${text}\n  Reason: ${why}\n`)))
+        .toHaveLength(1);
+    }
+    await noProblems();
+
+    if (extra) {
+      await note('Example Three', 'El descuento sigue vigente', 'se comprobó después de juntar las ramas');
+      expect(await readdir(changes())).toHaveLength(expected.size + 1);
+      expect((await run(['show', id], env())).stdout).toContain('El descuento sigue vigente');
+      await noProblems();
+    }
+  });
+});
 
 describe('ctxdoc claim add, when git cannot be read', () => {
   afterEach(async () => {
