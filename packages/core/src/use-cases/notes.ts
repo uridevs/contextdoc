@@ -1,3 +1,4 @@
+import { holdsEmail } from '../model/person-names.js';
 import type { Actor, NoteOp, NoteRecord } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { problemsOfNewTexts, withoutNotSeen, whyNotOneLine } from '../model/texts.js';
@@ -33,6 +34,16 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
   const problems = problemsOfNewTexts({ text: input.text, why: input.why, alternatives: input.alternatives });
   if (problems.length > 0) {
     throw new CommandError('the note must use one line for each text. Nothing was saved: remove line breaks and control characters', problems);
+  }
+  const looksLikeEmail = (value: string): boolean => holdsEmail(withoutNotSeen(value));
+  const parts: string[] = [];
+  if (looksLikeEmail(input.text)) parts.push('the text');
+  if (input.why !== undefined && looksLikeEmail(input.why)) parts.push('the reason');
+  if (input.alternatives?.some(looksLikeEmail)) parts.push('what was discarded');
+  const last = parts.pop();
+  if (last !== undefined) {
+    const where = parts.length === 0 ? last : `${parts.join(', ')} and ${last}`;
+    throw new CommandError(`An e-mail or something that looks like one is in ${where}. An @ joined to the text before and after it can count as an e-mail. Nothing was saved: note it without the e-mail.`);
   }
   assertNoteLength(input);
   const nameProblem = whyNotOneLine(given.name);

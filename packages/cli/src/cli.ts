@@ -317,6 +317,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         '',
         'Use either --why or --why-unknown.',
         decision ? 'Use up to 2,000 characters together for text, reason and discarded options.' : 'The text and reason may have up to 2,000 characters together.',
+        decision ? 'Leave e-mails out of the text, reason and discarded options.' : 'Leave e-mails out of the text and reason.',
+        'Text that looks like an e-mail, such as react@19, is also refused.',
         'A person leaves --agent out.',
       ].join('\n'))
       .configureOutput({

@@ -1337,6 +1337,131 @@ describe.each(['change', 'decision'])('ctxdoc note %s option-like agent name', (
   });
 });
 
+describe('e-mail in notes', () => {
+  const address = 'ana@ejemplo.com';
+  const text = 'El aviso se envía una sola vez';
+  const reason = 'se quejó un cliente';
+  const fields = ['the text', 'the reason', 'what was discarded'] as const;
+  const note = (kind: string, value: string, why: string, ...alternatives: string[]): string[] =>
+    ['note', kind, 'order-pricing', '--text', value, '--why', why, ...alternatives.flatMap((alternative) => ['--alternative', alternative])];
+
+  beforeEach(initWithCapability);
+
+  async function refused(args: string[], advice: string, ...hidden: string[]): Promise<void> {
+    const before = await everyFile();
+    const result = await run(args);
+    expect(await everyFile()).toEqual(before);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain(advice);
+    for (const value of hidden) expect(result.stderr).not.toContain(value);
+  }
+
+  function emailIn(parts: string): string {
+    return `An e-mail or something that looks like one is in ${parts}. An @ joined to the text before and after it can count as an e-mail. Nothing was saved: note it without the e-mail.`;
+  }
+
+  const forms = [
+    ['alone', address],
+    ['in a sentence', `se quejó ${address}`],
+    ['between angle brackets', `<${address}>`],
+    ['with U+FEFF before @', 'ana\uFEFF@ejemplo.com'],
+    ['with U+FEFF after @', 'ana@\uFEFFejemplo.com'],
+    ['with U+200B before @', 'ana\u200B@ejemplo.com'],
+    ['with U+200B after @', 'ana@\u200Bejemplo.com'],
+    ['in capitals', 'ANA@EJEMPLO.COM'],
+  ] as const;
+
+  describe.each(['change', 'decision'])('note %s', (kind) => {
+    it.each(forms)('refuses an e-mail %s in the text', async (_label, value) => {
+      await refused(note(kind, value, reason), emailIn(fields[0]), value, address);
+    });
+
+    it.each(forms)('refuses an e-mail %s in the reason', async (_label, value) => {
+      await refused(note(kind, text, value), emailIn(fields[1]), value, address);
+    });
+
+    it('refuses several parts together', async () => {
+      const parts = kind === 'decision' ? 'the text, the reason and what was discarded' : 'the text and the reason';
+      const alternatives = kind === 'decision' ? ['Use SMS', `Ask ${address}`] : [];
+      await refused(note(kind, `Avisar a ${address}`, `se quejó ${address}`, ...alternatives), emailIn(parts), address);
+    });
+
+    it('does not repeat an e-mail left unquoted', async () => {
+      await refused(['note', kind, 'order-pricing', '--text', 'Avisar', 'a', address, '--why', reason], 'put each text between quotes', address);
+    });
+
+    it.each(['react@19', 'node_modules/@acme/x', 'git@github.com:a/b'])('refuses text that looks like an e-mail: %s', async (value) => {
+      await refused(note(kind, value, reason), emailIn(fields[0]), value);
+    });
+
+    it.each(['ana (arroba) ejemplo.com', 'a las 5 @ la oficina', '@acme'])('saves text that does not look like an e-mail: %s', async (value) => {
+      const result = await run(note(kind, value, reason));
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      expect(result.stdout).toContain(value);
+      const show = await run(['show', 'order-pricing', '--json']);
+      expect(show).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ kind, text: value, why: reason }] });
+    });
+
+    it('gives one refusal for 2,001 characters with an e-mail, then saves after removal', async () => {
+      const prefix = 'x'.repeat(2001 - reason.length - address.length - 1);
+      const value = `${prefix} ${address}`;
+      await refused(note(kind, value, reason), emailIn(fields[0]), address, '2,001');
+      expect(await run(note(kind, prefix, reason))).toMatchObject({ code: 0, stderr: '' });
+    });
+
+    it('gives one refusal for an e-mail with no reason, and accepts a corrected note', async () => {
+      await refused(['note', kind, 'order-pricing', '--text', address], 'give either --why <text> or --why-unknown, not both. Nothing was saved', address, 'looks like');
+      expect(await run(note(kind, text, reason))).toMatchObject({ code: 0, stderr: '' });
+    });
+  });
+
+  describe.each([0, 1])('discarded option at index %s', (index) => {
+    it.each(forms)('refuses an e-mail %s', async (_label, value) => {
+      const alternatives = index === 0 ? [value, 'Use SMS'] : ['Use SMS', value];
+      await refused(note('decision', text, reason, ...alternatives), emailIn(fields[2]), address, value);
+    });
+  });
+
+  describe('an e-mail in a stored note', () => {
+    const path = () => store('changes', '2026-12-17-chg-00000001.yaml');
+    const old = `se quejó ${address}`;
+
+    beforeEach(async () => {
+      expect(await run(note('change', text, reason))).toMatchObject({ code: 0, stderr: '' });
+      await writeFile(path(), (await readFile(path(), 'utf8')).replace(reason, old));
+    });
+
+    it.each(['lint', 'check'])('does not report it in %s', async (command) => {
+      const before = await everyFile();
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      expect(result.stdout).not.toContain(address);
+      expect(await everyFile()).toEqual(before);
+    });
+
+    it('reads it in show and show --json', async () => {
+      const before = await everyFile();
+      const show = await run(['show', 'order-pricing']);
+      expect(show).toMatchObject({ code: 0, stderr: '' });
+      expect(show.stdout).toContain(`Reason: ${old}`);
+      const json = await run(['show', 'order-pricing', '--json']);
+      expect(json).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(json.stdout)).toMatchObject({ notes: [{ text, why: old }] });
+      expect(await everyFile()).toEqual(before);
+    });
+
+    it('saves another note without changing the old one', async () => {
+      const before = await everyFile();
+      const result = await run(note('decision', 'Avisar por otro canal', reason), { replace: { ids: { next: () => 'chg-00000002' } } });
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      const after = await everyFile();
+      expect(after).toHaveLength(before.length + 1);
+      expect(after).toEqual(expect.arrayContaining(before));
+    });
+  });
+});
+
 describe('ctxdoc note decision', () => {
   const command = ['note', 'decision', 'order-pricing'];
   const text = 'Los avisos van solo por correo';
