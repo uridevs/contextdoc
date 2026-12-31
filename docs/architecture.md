@@ -173,6 +173,8 @@ Only a person confirms a claim, with a name that is on the list. While its code 
 
 A person or an agent can note a change of what the product does, or a decision, in a capability, with the reason and, in a decision, what was discarded ([ADR-0028](adr/0028-what-is-noted.md)). Each note is a change record with one `note`, which nothing edits, and of the fields of `ChangeRecord` it has only `id`, `actor` and `delta`. It is no claim: it is tied to no code, nobody confirms it, and it is in no view. One of an agent is shown as not validated. `show` gives the notes of a capability, and `journal` all of them by date.
 
+An agent notes without being asked when the project has the instructions of `agents/claude-code/contextdoc.md`, copied to `.claude/rules/`. They are guidance and not a barrier: what an agent forgets is not detected, and that it leaves out secrets and personal data depends on them, but for e-mails, which the command refuses.
+
 ## Who can answer
 
 Each project has one list of who can answer for its claims ([ADR-0024](adr/0024-who-resolves-a-claim.md)). It is in the change records and nowhere else: each change of the list writes a `people` record with the whole list as it leaves it. `owners` says whom to ask about a capability, and gives no permission.

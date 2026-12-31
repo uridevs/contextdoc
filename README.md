@@ -83,6 +83,45 @@ Notes on the same existing capability can be merged from two Git branches withou
 
 Every command but `init` finds the store through `--store <dir>`, then the `CONTEXTDOC_STORE` variable, then the nearest `.contextdoc/` above the current directory. When that `.contextdoc` is a broken link, a file or a folder that you have no permission to read or enter, every command, `init` too, exits 2 and names it: the store of a folder above is never used in its place. The author of a claim or a link is `git config user.name`, or `CONTEXTDOC_ACTOR_NAME` when it is set. Of the author, only that name is stored; when it holds an e-mail, both commands exit 2, write nothing and ask for a name and surname. Who confirms a claim, lets go of a tie, or starts or changes the list, is always `git config user.name`, and `CONTEXTDOC_ACTOR_NAME` does not count there: when git has no name, or it holds an e-mail or a control character, `confirm`, `unlink`, `people start`, `people add` and `people remove` are refused, and `init` makes the store with no list. A store written by an earlier version may also have the e-mail of an author in the field `email`: it is still read and stays as it is, and `show --json` leaves that field out. When git cannot be read, `claim add`, `link`, `confirm`, `unlink`, `check` and `show --file` exit 2 and say why and what to do next: not a git repository, git not found or not working, or git's own words. `people start`, `people add` and `people remove` need git only for your name, and work outside a repository. Only `claim add` needs a commit: it exits 2 too when the repository has none yet. Something in `capabilities/` that looks like a capability and is not a plain file called `<id>.yaml`, such as a symbolic link, a folder or a file ending in `.yml`, is never left out in silence: every command that reads or writes capabilities names it, exits 2 and writes nothing, but for `check` and `lint`, which name it, go on with the rest and exit 1. All of them exit 2 when `capabilities/` is a symbolic link that leads nowhere or to something that is not a folder; a project with no `capabilities/` yet is a new one, and `check` exits 0. A change record in a file with another name, such as one ending in `.yml`, counts all the same: `check` and `lint` say the name it must have, or that the file with that name is there too and is the one that counts. When two or more files, records or capabilities, would take the same name, each one is named with the others. Those of the same record or capability are to be compared, to keep one with everything that any of them has: the claims, and of each one its ties to code and to tests; the claims of all of them are checked. When another record or capability has the name, the line says so, and to give that one its own name first; when their names go round, one of them goes aside first, with a name that no file has. A change record that is empty, cannot be opened or is not valid is named too, with what to do, and until it is mended no command stores a name, an owner or an answer: `claim add`, `link`, `capability add` with `--owner`, `confirm`, `unlink`, `people start`, `people add` and `people remove` exit 2. A claim that needs that record is [in doubt](#when-a-claim-is-in-doubt) until it is mended. `check`, `lint`, `show`, `people` and the commands that write exit 2 when `changes/` itself is such a link. When it is a file, or a folder that you have no permission to read, `check`, `lint`, `show`, `render` and `people` exit 2 too, say which of the two it is and how to mend it, and write no view. While `capabilities/`, `changes/` or `views/` is a file, every command that writes in the store exits 2, says the same and saves nothing; `confirm`, `unlink`, `people start`, `people add` and `people remove` say it before they ask. When there is no permission to write in the store or in one of those folders, they exit 2 and name the folder. If `confirm`, `unlink` or `link` had already saved its change record, it also says that the claim did not change, and to run it again. A capability or a change record that is not UTF-8 is one that cannot be read, and no command writes it again. What Emacs and macOS put beside a file, called `.#<name>` and `._<name>`, is left aside, and in `capabilities/` so is anything else that starts with a dot: no id does. Nothing is repaired or renamed for you. Exit codes: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or written, 70 an unexpected error, which is a bug in ContextDoc and is printed as one, 130 when you press Ctrl-C while the command writes, waits for another one to end or asks you, 143 when another program stops it then (SIGTERM), and 129 when its terminal is closed then (SIGHUP). `ctxdoc --help` and `ctxdoc <command> --help` describe every option.
 
+### Let Claude Code keep the journal
+
+Claude Code can use a rule to read what was decided before editing and to note changes and decisions without being asked. There is no rule for other agents yet.
+
+1. **Keep a clone just for running ContextDoc.** Set `CONTEXTDOC_SOURCE` to the absolute path of a local ContextDoc clone, and `CONTEXTDOC_COMMIT` to an accepted commit that includes [the rule](agents/claude-code/contextdoc.md). Do not develop in this copy: a build would change the tool your agent runs.
+
+   ```sh
+   git clone "$CONTEXTDOC_SOURCE" "$HOME/contextdoc-use"
+   git -C "$HOME/contextdoc-use" switch --detach "$CONTEXTDOC_COMMIT"
+   pnpm --dir "$HOME/contextdoc-use" install --frozen-lockfile
+   pnpm --dir "$HOME/contextdoc-use" build
+   ```
+
+2. **Put the launcher on your path.** These commands write it to `~/.local/bin` with the absolute paths of Node.js and the built CLI. Keep that folder on the `PATH` Claude Code inherits when it starts.
+
+   ```sh
+   mkdir -p "$HOME/.local/bin"
+   printf '#!/bin/sh\nexec "%s" "%s/packages/cli/dist/bin.js" "$@"\n' \
+     "$(node -p process.execPath)" "$HOME/contextdoc-use" > "$HOME/.local/bin/ctxdoc"
+   chmod +x "$HOME/.local/bin/ctxdoc"
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+3. **Set up the project where Claude Code works.** Start at the root of that Git project with a clean working tree. Check that Git does not ignore `.claude/rules/contextdoc.md`. Run `ctxdoc init` by itself if the project does not have a store. Add the parts your application has; here is one example. Copy the rule and commit it with the store.
+
+   ```sh
+   ctxdoc capability add delivery --title 'Delivery' --summary 'How orders arrive.'
+   mkdir -p .claude/rules
+   cp "$HOME/contextdoc-use/agents/claude-code/contextdoc.md" .claude/rules/contextdoc.md
+   git add .contextdoc/ .claude/rules/contextdoc.md
+   git commit -m 'docs: set up the project journal'
+   ```
+
+Make worktrees from a commit that already contains `.contextdoc/`. A worktree inside the project made from an older commit can silently write notes to the store in the parent folder.
+
+Claude Code may ask before running a command. You can choose to allow these four commands in that project: `Bash(ctxdoc show *)`, `Bash(ctxdoc journal *)`, `Bash(ctxdoc note *)` and `Bash(ctxdoc capability add *)`. The rule does not grant those permissions.
+
+The rule is guidance, not a check. ContextDoc does not detect notes Claude Code forgets to write. The note command refuses e-mail addresses; leaving out keys and other personal data depends on the agent following the rule.
+
 ### When a claim is in doubt
 
 A claim is in doubt when at least one of these is so:
