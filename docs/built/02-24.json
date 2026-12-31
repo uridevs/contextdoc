@@ -1,12 +1,12 @@
 {
   "kind": "fix",
   "part": "Check",
-  "summary": "Check names an answer that was left out of a join and still leaves a tie in doubt.",
+  "summary": "Check names an answer left out of a join that still puts the claim in doubt.",
   "can": [
     "See which tie and answer put a claim in doubt, and what to do about it."
   ],
   "rules": [
-    "Reaffirming the claim clears the warning. Letting go of the tie alone leaves the claim in doubt."
+    "Reaffirming the claim with the tie clears the warning, even if the tie is later let go and made again. Letting go of the tie alone leaves the claim in doubt."
   ],
   "try": [
     "In the repository with the joined branches, run `ctxdoc check`. If it names an answer left out of the join, read the tie and answer it names.",

@@ -187,7 +187,7 @@ export async function afterItsRecord(write: Promise<void>, { claim, what, change
       what === 'link'
         ? 'then run this again: until then the claim is not tied to what that record says, also when ctxdoc check names nothing'
         : inDoubt
-          ? `then run this again: the answer is saved with a new record. To see what the first record left in doubt, run: ${asCommand('ctxdoc check', true)}`
+          ? `then run this again: the answer is saved with a new record. If you want to check the claim first, run: ${asCommand('ctxdoc check', true)}`
           : 'then run this again: the answer is saved with a new record, and the one of now does no harm',
     ]);
   }

@@ -204,7 +204,8 @@ export function doubtsLeftOut(claim: Claim, its: ClaimRecords | undefined): { ta
     [...new Set((claim[kind] ?? []).map(({ target }) => target))].flatMap((target) => {
       const said = lastSaid(target, kind, answers);
       if (said !== undefined && said !== 'let-go') return [];
-      return open.filter(({ answer }) => isTo(target, answer[kind]) || letsGoOf(target, kind, answer)).map(({ file }) => ({ target, kind, file }));
+      const confirmedWith = answers.flat().filter((one) => confirms(one) && isTo(target, one.answer[kind]));
+      return open.filter((one) => (isTo(target, one.answer[kind]) || letsGoOf(target, kind, one.answer)) && !isSettled(one, confirmedWith, its.answers)).map(({ file }) => ({ target, kind, file }));
     }),
   );
 }
@@ -337,6 +338,23 @@ export function isLeftInDoubt(its: ClaimRecords | undefined): boolean {
   const answers = its?.answers ?? [];
   const before = beforeConfirmation(answers);
   return answers.some(({ change, answer: { op, status } }) => op === 'unlink' && status === 'in-doubt' && !before.has(change));
+}
+
+/** A confirming answer with the tie counts unless the doubt comes after it or its history is incomplete. */
+function isSettled(doubt: RecordedAnswer, confirmedWith: readonly RecordedAnswer[], all: readonly RecordedAnswer[]): boolean {
+  if (confirmedWith.length === 0) return false;
+  const behind = new Set<string>();
+  const queue = [doubt];
+  for (const one of queue) {
+    for (const change of comesAfter(one)) {
+      if (behind.has(change)) continue;
+      behind.add(change);
+      const those = all.filter((other) => other.change === change);
+      if (those.length === 0 && !lostIn(one.answer).includes(change)) return false;
+      queue.push(...those);
+    }
+  }
+  return confirmedWith.some(({ change }) => !behind.has(change));
 }
 
 function beforeConfirmation(answers: readonly RecordedAnswer[]): Set<string> {

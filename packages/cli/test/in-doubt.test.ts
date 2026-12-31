@@ -272,7 +272,7 @@ describe('a claim that a person confirmed', () => {
 });
 
 describe('a claim of which a tie was let go while it was in doubt', () => {
-  it.each(['reaffirm', 'unlink'])('prints a command for the store being checked: %s', async (action) => {
+  it.each(['reaffirm', 'unlink', 'missing code'])('prints a command for the store being checked: %s', async (action) => {
     const path = "another store's files";
     await rename(at('.contextdoc'), at(path));
     const name = 'Pedro Example';
@@ -287,9 +287,10 @@ describe('a claim of which a tie was let go while it was in doubt', () => {
     const notSaved: typeof store = { ...store, write: (kind, ...args) => kind === 'capability' ? Promise.reject(new CommandError('no room')) : store.write(kind, ...args) };
     await expect(unlinkClaim({ ...context, store: notSaved }, question)).rejects.toMatchObject({
       message: expect.stringContaining('only the record of the answer was saved') as string,
-      problems: [expect.stringContaining('To see what the first record left in doubt') as string],
+      problems: [expect.stringContaining('to check the claim') as string],
     });
     await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
+    if (action === 'missing code') await edit(pricing, 'export const BULK_QUANTITY = 5;', 'export const BULK_QUANTITY_MOVED = 5;');
 
     async function cli(args: string[], answer = false): Promise<{ code: number; stdout: string; stderr: string }> {
       let [stdout, stderr] = ['', ''];
@@ -309,19 +310,53 @@ describe('a claim of which a tie was let go while it was in doubt', () => {
     expect(lint.stdout).not.toMatch(/^ {4}ctxdoc .* (reaffirm|unlink) /m);
     const printed = await check();
     expect(printed).toMatchObject({ code: 1, stderr: '' });
-    const line = printed.stdout.split('\n').find((one) => one.startsWith('    ctxdoc --store=') && one.includes(` ${action} ${bulk} ${action === 'unlink' ? target : '--reason'}`));
-    expect(line).toBeDefined();
-    const command = (line ?? '').trim().replace(/^ctxdoc /, '').replace("'<why>'", "'Reviewed the rule.'");
-    const argv = execFileSync('bash', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { env, encoding: 'utf8' }).split('\0').slice(0, -1);
-    expect(await cli(argv, true)).toMatchObject({ code: 0, stderr: '' });
+    async function follow(stdout: string, operation: string): Promise<void> {
+      const line = stdout.split('\n').find((one) => one.startsWith('    ctxdoc --store=') && one.includes(` ${operation} ${bulk} ${operation === 'unlink' ? target : '--reason'}`));
+      expect(line).toBeDefined();
+      const command = (line ?? '').trim().replace(/^ctxdoc /, '').replace("'<why>'", "'Reviewed the rule.'");
+      const argv = execFileSync('bash', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { env, encoding: 'utf8' }).split('\0').slice(0, -1);
+      expect(await cli(argv, true)).toMatchObject({ code: 0, stderr: '' });
+    }
+    await follow(printed.stdout, action === 'reaffirm' ? action : 'unlink');
     const after = await check();
     expect(after.stdout).not.toContain('left the claim in doubt and names that tie');
     if (action === 'reaffirm') expect(after).toMatchObject({ code: 0, stdout: 'Nothing to review: 9 claims checked.\n' });
     else {
       expect(after.code).toBe(1);
       expect(after.stdout).toContain('Status: in doubt');
+      if (action === 'missing code') await edit(pricing, 'export const BULK_QUANTITY_MOVED = 5;', 'export const BULK_QUANTITY = 5;');
+      await follow((await check()).stdout, 'reaffirm');
+      expect((await check()).code).toBe(0);
+      if (action === 'unlink') {
+        expect((await cli(['--store', path, 'link', bulk, target])).code).toBe(0);
+        const again = await check();
+        expect(again.code).toBe(1);
+        await follow(again.stdout, 'reaffirm');
+        expect((await check()).code).toBe(0);
+        expect((await cli(['--store', path, 'unlink', bulk, target, '--reason', 'Reviewed the rule.'], true)).code).toBe(0);
+        expect((await cli(['--store', path, 'link', bulk, target])).code).toBe(0);
+        expect((await check()).code).toBe(0);
+      }
     }
   }, 20_000);
+
+  it('gives applicable advice when only an answer was saved', async () => {
+    const store = createDirectoryStore(at('.contextdoc'));
+    const system = systemEnvironment(workspace);
+    const context: ConfirmContext = { store, anchoring: createAnchoring(workspace), clock: system.clock, ids: system.ids, nameInGit: () => Promise.resolve('Pedro Example') };
+    await confirmClaim(context, await askToConfirm(context, bulk));
+    const target = `${pricing}#BULK_QUANTITY`;
+    await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+    const question = await askToUnlink(context, { claim: bulk, targets: [target], tests: [], reason: 'Reviewed the rule.' });
+    const notSaved: typeof store = { ...store, write: (kind, ...args) => kind === 'capability' ? Promise.reject(new CommandError('no room')) : store.write(kind, ...args) };
+    const caught: unknown = await unlinkClaim({ ...context, store: notSaved }, question).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CommandError);
+    if (!(caught instanceof CommandError)) throw new Error('answer was saved');
+    expect(caught.problems.join()).toContain('to check the claim');
+    expect(caught.problems.join()).not.toContain('what the first record left in doubt');
+    await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
+    expect((await run('check')).code).toBe(0);
+  });
 
   it('is in doubt in every place that prints it, which say since which record, also when the code goes back', async () => {
     const context: ConfirmContext = {

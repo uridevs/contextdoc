@@ -217,6 +217,89 @@ it('names the tie and answer in a review and clears the review after reaffirming
   expect(await claimNow()).toEqual(before);
   await confirmAsStillTrue();
   await nothingIsNamed('confirmed');
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  await nothingIsNamed('confirmed');
+});
+
+it('keeps the review settled for a test after it is tied again', async () => {
+  await link([price]);
+  await confirm();
+  await linkTest(taxTest);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(price, 'changed');
+    answer = await letGo({ tests: [taxTest] });
+    code.set(price, 'sum');
+    await linkTest(taxTest);
+  });
+  expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(answerNames(taxTest, answer))]);
+  await letGo({ tests: [taxTest] });
+  await confirmAsStillTrue();
+  await linkTest(taxTest);
+  expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(answerNames(taxTest, answer))]);
+  await confirmAsStillTrue();
+  await letGo({ tests: [taxTest] });
+  await linkTest(taxTest);
+  await nothingIsNamed('confirmed');
+});
+
+it.each(['available', 'missing', 'known lost'])('checks the earlier record when it is %s', async (history) => {
+  await link([price]);
+  await confirm();
+  await link([notice]);
+  let branch = '';
+  let acknowledged = '';
+  let answer = '';
+  await leftOut(async () => {
+    branch = await letGo({ targets: [notice] });
+    await confirmAsStillTrue();
+    acknowledged = (await store.list('change')).at(-1) ?? '';
+    await link([notice]);
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+    code.set(notice, 'twice');
+  });
+  await confirmAsStillTrue();
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  if (history !== 'available') deleted.add(nameOf(branch));
+  if (history === 'known lost') {
+    const read = parseDocument('changeRecord', (await store.read('change', acknowledged)) ?? '');
+    if (!read.ok || !('status' in read.value)) throw new Error('answer record is missing');
+    const delta = read.value.delta.map((op) => op.op === 'reaffirm' && op.after !== undefined ? { ...op, lost: [op.after] } : op);
+    await store.write('change', acknowledged, serializeDocument('changeRecord', { ...read.value, delta }));
+  }
+  if (history === 'missing') expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(answerNames(notice, answer))]);
+  else await nothingIsNamed('confirmed');
+});
+
+it('does not offer to let go of a different tie while code cannot be read', async () => {
+  await link([price]);
+  await confirm();
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+    code.set(notice, 'twice');
+  });
+  code.set(price, 'unreadable');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([answerNames(notice, answer)]);
+});
+
+it('keeps a review open when another answer only lets go of ties', async () => {
+  await link([price, whole]);
+  await confirm();
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+    await letGo({ targets: [whole] });
+  });
+  code.set(notice, 'twice');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([canUnlink(notice, answer)]);
 });
 
 it('names a test of the claim as well as a piece of code', async () => {
