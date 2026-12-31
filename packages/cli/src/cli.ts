@@ -641,11 +641,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   program
     .command('journal')
     .description("read all change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable.")
+    .option('--decisions', 'show only noted decisions, not decision claims')
     .allowExcessArguments(false)
     .configureOutput({
-      outputError: () => { outError('ctxdoc: journal takes no arguments or options. Run:', { command: 'ctxdoc journal --help' }); },
+      outputError: () => { outError('ctxdoc: journal accepts only --decisions and no arguments. Run:', { command: 'ctxdoc journal --help' }); },
     })
-    .action(async () => {
+    .action(async ({ decisions }: { decisions?: boolean }) => {
       const store = await openStore();
       const problems = new Set<string>();
       const recorded = await readRecorded(store).catch((error: unknown) => {
@@ -655,6 +656,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       });
       for (const { file } of recorded?.notRead ?? []) problems.add(`${file} cannot be read as a change record`);
       const notes = notesOf(recorded?.records ?? []);
+      let shown = 0;
       if (notes.length > 0) {
         const files = await store.files('capability').catch((error: unknown) => {
           if (!(error instanceof CommandError)) throw error;
@@ -678,6 +680,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
             }
             labels.set(id, label);
           }
+          if (decisions === true && note.kind !== 'decision') continue;
+          shown += 1;
           const lines = linesOfNote(note);
           lines.splice(1, 0, `  Capability: ${label}`);
           lines.forEach(out);
@@ -689,9 +693,20 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           : 'ctxdoc: to see what to fix, run this with the same --store:';
         outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), advice, { command: 'ctxdoc lint' });
         exitCode = PROBLEMS_FOUND;
-      } else if (notes.length === 0) {
-        out('No notes yet. To add one, run:');
-        out({ command: 'ctxdoc note --help' });
+      } else if (shown === 0) {
+        if (decisions !== true) {
+          out('No notes yet. To add one, run:');
+          out({ command: 'ctxdoc note --help' });
+        } else {
+          const message = 'No decisions noted yet. To note one, run:';
+          const command = 'ctxdoc note decision --help';
+          if (environment.terminal?.columns('stdout') === undefined) {
+            out(`${message} ${command}`);
+          } else {
+            out(message);
+            out({ command });
+          }
+        }
       }
     });
 

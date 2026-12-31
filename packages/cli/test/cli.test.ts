@@ -112,6 +112,69 @@ describe('ctxdoc journal', () => {
     await mkdir(store('changes'), { recursive: true });
   });
 
+  const addDecisionClaim = async (): Promise<void> => {
+    const result = await run(['claim', 'add', 'billing', '--kind', 'decision', '--audience', 'both',
+      '--text', 'Claim, not a note.', '--source', 'ticket:SHOP-1']);
+    expect(result.code).toBe(0);
+  };
+
+  it('filters the journal to noted decisions across capabilities without changing their lines or order', async () => {
+    await handNote('chg-00000001', { kind: 'decision', capability: 'billing', text: 'Use email.',
+      recordedAt: '2027-01-09T12:00:00Z', why: 'It leaves a record.', alternatives: ['Use SMS.'] });
+    await handNote('chg-00000002');
+    await handNote('chg-00000003', { kind: 'decision', text: 'Keep one price.', recordedAt: '2027-01-13T12:00:00Z' });
+    await addDecisionClaim();
+    const before = await everyFile();
+    const journal = await run(['journal'], withoutGit);
+    const entries = journal.stdout.match(/^- (?:Change|Decision),[^\n]*\n(?: {2}[^\n]*\n)+/gm) ?? [];
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toContain('  Capability: Precio del pedido\n  Keep one price.\n');
+    expect(entries[2]).toContain('  Capability: Avisos\n  Use email.\n  Reason: It leaves a record.\n  Discarded: Use SMS.\n');
+    const expected = { code: 0, stdout: `${entries[0] ?? ''}${entries[2] ?? ''}`, stderr: '' };
+    expect(await run(['journal', '--decisions'], withoutGit)).toEqual(expected);
+    expect(await run(['journal', '--decisions', '--decisions'], withoutGit)).toEqual(expected);
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it.each(['changes', 'nothing', 'a decision claim'] as const)('reports no noted decisions with only %s', async (content) => {
+    if (content === 'changes') await handNote('chg-00000001');
+    if (content === 'a decision claim') await addDecisionClaim();
+    const before = await everyFile();
+    expect(await run(['journal', '--decisions'], withoutGit)).toEqual({
+      code: 0,
+      stdout: 'No decisions noted yet. To note one, run: ctxdoc note decision --help\n',
+      stderr: '',
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('keeps the command to note a decision copyable in a narrow terminal', async () => {
+    const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
+    const { code, stdout, stderr } = await run(['journal', '--decisions'], { replace: { ...withoutGit.replace, terminal } });
+    expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+    expect(stdout).toMatch(/\n    ctxdoc note decision --help\n$/);
+  });
+
+  it.each(['decision', 'change', undefined] as const)('reports an unreadable record beside %s', async (kind) => {
+    if (kind !== undefined) await handNote('chg-00000001', { kind });
+    await writeFile(store('changes', 'broken.yaml'), Buffer.from([255]));
+    const before = await everyFile();
+    const journal = await run(['journal'], withoutGit);
+    const ordered: string[] = [];
+    const result = await run(['journal', '--decisions'], { replace: {
+      ...withoutGit.replace,
+      stdout: (text) => { ordered.push(text); },
+      stderr: (text) => { ordered.push(text); },
+    } });
+    expect(journal.stderr).toContain('changes/broken.yaml cannot be read as a change record\n');
+    expect(result.code).toBe(1);
+    expect(ordered.join('')).toBe((kind === 'decision' ? journal.stdout : '') + journal.stderr);
+    expect(await run(['journal', '--decisions'], withoutGit)).toEqual({
+      code: 1, stdout: kind === 'decision' ? journal.stdout : '', stderr: journal.stderr,
+    });
+    expect(await everyFile()).toEqual(before);
+  });
+
   it('only prints notes, ordered by instant then id, with local dates and titles', async () => {
     await handNote('chg-00000013', { capability: 'billing', text: 'Se añadió un aviso.' });
     await handNote('chg-00000011', { text: 'El descuento empieza en seis ejemplares.', why: 'con cinco se perdía dinero' });
@@ -288,6 +351,7 @@ describe('ctxdoc journal', () => {
     const { code, stdout, stderr } = await run(['journal', '--help'], withoutGit);
     expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
     expect(stdout.replaceAll(/\s+/g, ' ')).toContain('Exits 1 if a record cannot be read or a note\'s capability is missing or unreadable.');
+    expect(stdout.replaceAll(/\s+/g, ' ')).toContain('--decisions show only noted decisions, not decision claims');
   });
 
   it('names a changes folder that cannot be read instead of saying the journal is empty', async () => {
@@ -316,8 +380,8 @@ describe('ctxdoc journal', () => {
     expect(result.stdout.split('\n').every((line) => line.length < 40)).toBe(true);
   });
 
-  it.each([['extra'], ['--json']])('rejects %s instead of ignoring it', async (arg) => {
-    const result = await run(['journal', arg], withoutGit);
+  it.each([['extra'], ['--json'], ['--decision'], ['--decisions', 'x']].map((args) => ({ args })))('rejects $args instead of ignoring it', async ({ args }) => {
+    const result = await run(['journal', ...args], withoutGit);
     expect(result).toMatchObject({ code: 2, stdout: '' });
     expect(result.stderr).toContain('\n    ctxdoc journal --help\n');
   });
