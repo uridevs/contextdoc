@@ -640,7 +640,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('journal')
-    .description('read all change and decision notes, newest first, with their local day and capability. Changes no file')
+    .description("read all change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable.")
     .allowExcessArguments(false)
     .configureOutput({
       outputError: () => { outError('ctxdoc: journal takes no arguments or options. Run:', { command: 'ctxdoc journal --help' }); },
@@ -684,10 +684,14 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         }
       }
       if (problems.size > 0) {
-        outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), 'ctxdoc: to see what to fix, run:', { command: 'ctxdoc lint' });
+        const advice = storeOption() === undefined
+          ? 'ctxdoc: to see what to fix, run:'
+          : 'ctxdoc: to see what to fix, run this with the same --store:';
+        outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), advice, { command: 'ctxdoc lint' });
         exitCode = PROBLEMS_FOUND;
       } else if (notes.length === 0) {
-        out('No notes yet. To add one, run: ctxdoc note --help');
+        out('No notes yet. To add one, run:');
+        out({ command: 'ctxdoc note --help' });
       }
     });
 

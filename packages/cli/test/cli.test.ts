@@ -79,9 +79,10 @@ const store = (...parts: string[]): string => join(workspace, '.contextdoc', ...
 it('gives a way to start an empty journal without changing the store', async () => {
   expect((await run(['init'])).code).toBe(0);
   const before = await everyFile();
-  expect(await run(['journal'])).toEqual({
+  const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
+  expect(await run(['journal'], { replace: { terminal } })).toEqual({
     code: 0,
-    stdout: 'No notes yet. To add one, run: ctxdoc note --help\n',
+    stdout: 'No notes yet. To add one, run:\n    ctxdoc note --help\n',
     stderr: '',
   });
   expect(await everyFile()).toEqual(before);
@@ -188,12 +189,105 @@ describe('ctxdoc journal', () => {
     expect(result.stdout).toContain('  Capability: Precio del pedido\n  Price changed.\n');
     expect(result.stdout).toContain('  Capability: not-there\n  Still shown without a title.\n');
     expect(result.stdout).toContain('  Capability: billing\n  Still shown with a broken capability.\n');
-    for (const file of ['changes/broken.yaml', 'changes/newer.yaml', 'changes/empty.yaml', 'capabilities/not-there.yaml', 'capabilities/billing.yaml']) {
+    for (const file of ['changes/broken.yaml', 'changes/newer.yaml', 'changes/empty.yaml']) {
       expect(result.stderr).toContain(file);
     }
+    expect(result.stderr).toContain('capabilities/not-there.yaml is missing\n');
+    expect(result.stderr).toContain('capabilities/billing.yaml cannot be read as this capability\n');
+    expect(result.stderr).not.toContain('--store');
     expect(result.stderr).toContain('\n    ctxdoc lint\n');
     expect(ordered.lastIndexOf('stdout')).toBeLessThan(ordered.indexOf('stderr'));
     expect(await everyFile()).toEqual(before);
+  });
+
+  it('points lint at the explicitly selected store even if the default store is healthy', async () => {
+    const alternate = 'other store';
+    const options = ['--store', alternate];
+    expect((await run([...options, 'init'])).code).toBe(0);
+    await mkdir(join(workspace, alternate, 'changes'));
+    await writeFile(join(workspace, alternate, 'changes', 'empty.yaml'), '');
+    expect((await run(['lint'])).code).toBe(0);
+    expect((await run([...options, 'lint'])).code).toBe(1);
+    expect(await run([...options, 'journal'], withoutGit)).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'ctxdoc: changes/empty.yaml cannot be read as a change record\n'
+        + 'ctxdoc: to see what to fix, run this with the same --store:\n    ctxdoc lint\n',
+    });
+  });
+
+  it('orders tied ids as plain text in journal and show, even when locale sort disagrees', async () => {
+    await handNote('chg-000000ab', { text: 'Second note.' });
+    await handNote('chg-000000aa', { text: 'First note.' });
+    const collator = new Intl.Collator();
+    const collation = vi.spyOn(String.prototype, 'localeCompare').mockImplementation(function (this: string, other: string) {
+      if (this === 'chg-000000aa' && other === 'chg-000000ab') return 1;
+      if (this === 'chg-000000ab' && other === 'chg-000000aa') return -1;
+      return collator.compare(this, other);
+    });
+    try {
+      for (const args of [['journal'], ['show', 'order-pricing']]) {
+        const { code, stdout, stderr } = await run(args);
+        expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+        expect(stdout.match(/(?:First|Second) note\./g)).toEqual(['First note.', 'Second note.']);
+        if (args[0] === 'show') expect(stdout).not.toContain('  Capability:');
+      }
+    } finally {
+      collation.mockRestore();
+    }
+  });
+
+  it('names an unreadable capabilities folder and still prints notes with their ids', async () => {
+    await handNote('chg-00000001');
+    await rename(store('capabilities'), store('original-capabilities'));
+    await writeFile(store('capabilities'), 'not a folder');
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  Capability: order-pricing\n  Price changed.\n');
+    expect(result.stderr).toContain('capabilities is not a folder');
+    expect(result.stderr).toContain('\n    ctxdoc lint\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('does not use a capability title from a file containing a different id', async () => {
+    await handNote('chg-00000001');
+    const path = store('capabilities', 'order-pricing.yaml');
+    const yaml = await readFile(path, 'utf8');
+    await writeFile(path, yaml.replace('id: order-pricing', 'id: billing'));
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('  Capability: order-pricing\n  Price changed.\n');
+    expect(result.stdout).not.toContain('Precio del pedido');
+    expect(result.stderr).toContain('capabilities/order-pricing.yaml cannot be read as this capability\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('refuses invalid settings rather than reading a note from that store', async () => {
+    await handNote('chg-00000001');
+    await writeFile(store('contextdoc.yaml'), 'contextdoc: 2\n');
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain('ctxdoc: contextdoc.yaml cannot be read\n');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('prints all notes beyond the first hundred', async () => {
+    const texts = Array.from({ length: 101 }, (_, index) => `Note ${String(index + 1)}.`);
+    await Promise.all(texts.map((text, index) => handNote(`chg-${String(index + 1).padStart(8, '0')}`, { text })));
+    const before = await everyFile();
+    const result = await run(['journal'], withoutGit);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout.match(/Note \d+\./g)).toEqual(texts);
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('documents why the journal exits 1', async () => {
+    const { code, stdout, stderr } = await run(['journal', '--help'], withoutGit);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+    expect(stdout.replaceAll(/\s+/g, ' ')).toContain('Exits 1 if a record cannot be read or a note\'s capability is missing or unreadable.');
   });
 
   it('names a changes folder that cannot be read instead of saying the journal is empty', async () => {
@@ -209,11 +303,16 @@ describe('ctxdoc journal', () => {
 
   it('escapes controls from a stored note and wraps without dropping words', async () => {
     await handNote('chg-00000001', { text: 'Antes \u001b[31m ahora no hay colores aunque el texto siga después.' });
+    const capability = store('capabilities', 'order-pricing.yaml');
+    const yaml = await readFile(capability, 'utf8');
+    await writeFile(capability, yaml.replace('title: Precio del pedido', 'title: "Precio \\e[31m del pedido"'));
     const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
     const result = await run(['journal'], { replace: { ...withoutGit.replace, terminal } });
     expect(result).toMatchObject({ code: 0, stderr: '' });
     expect(result.stdout).not.toContain('\u001b');
-    expect(result.stdout.replaceAll(/\n {6}/g, '')).toContain('ahora no hay colores aunque el texto siga después.');
+    const unwrapped = result.stdout.replaceAll(/\n {6}/g, '');
+    expect(unwrapped).toContain('Capability: Precio {U+001B}[31m del pedido');
+    expect(unwrapped).toContain('ahora no hay colores aunque el texto siga después.');
     expect(result.stdout.split('\n').every((line) => line.length < 40)).toBe(true);
   });
 

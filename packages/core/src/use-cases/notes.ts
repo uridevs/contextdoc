@@ -82,5 +82,8 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
 
 export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
   return records.flatMap(({ record }) => 'status' in record ? [] : [{ id: record.id, actor: record.actor, ...record.delta[0] }])
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      if (a.recordedAt !== b.recordedAt) return a.recordedAt < b.recordedAt ? 1 : -1;
+      return a.id < b.id ? -1 : b.id < a.id ? 1 : 0;
+    });
 }
