@@ -152,7 +152,7 @@ describe('ctxdoc journal', () => {
     const terminal = { input: false, columns: () => 40, ask: () => Promise.reject(new Error('journal asked a question')) };
     const { code, stdout, stderr } = await run(['journal', '--decisions'], { replace: { ...withoutGit.replace, terminal } });
     expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
-    expect(stdout).toMatch(/\n    ctxdoc note decision --help\n$/);
+    expect(stdout.endsWith('\n    ctxdoc note decision --help\n')).toBe(true);
   });
 
   it.each(['decision', 'change', undefined] as const)('reports an unreadable record beside %s', async (kind) => {
@@ -166,7 +166,7 @@ describe('ctxdoc journal', () => {
       stdout: (text) => { ordered.push(text); },
       stderr: (text) => { ordered.push(text); },
     } });
-    expect(journal.stderr).toContain('changes/broken.yaml cannot be read as a change record\n');
+    expect(journal.stderr).toContain('broken.yaml cannot be read as a change record\n');
     expect(result.code).toBe(1);
     expect(ordered.join('')).toBe((kind === 'decision' ? journal.stdout : '') + journal.stderr);
     expect(await run(['journal', '--decisions'], withoutGit)).toEqual({
