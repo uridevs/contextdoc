@@ -1,0 +1,15 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "A rule for Claude Code explains when to read the journal and what to note without being asked.",
+  "can": [
+    "Copy the rule into a project to give Claude Code instructions for reading and keeping its journal."
+  ],
+  "rules": [
+    "The test reads the command examples from the rule and checks that they succeed on a fresh store. It does not check whether Claude Code follows the rule."
+  ],
+  "try": [
+    "From a ContextDoc clone with Node.js 22.13 or later and the pnpm dependencies installed, run: `pnpm exec vitest run packages/cli/test/agent-instructions.test.ts`",
+    "Look for one passing test. It runs the command examples without starting Claude Code."
+  ]
+}
