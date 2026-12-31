@@ -200,7 +200,7 @@ When a change record that says something of a claim is not there, `check` and `l
    - **`confirm`,** for a claim that nobody has confirmed yet and is not in doubt. For example, somebody let go of one of its ties with `unlink`, which left no doubt, and then the record of its `claim add` is lost. `reaffirm` refuses this claim with no question. `check` names `confirm`, and `lint`, which does not read the code, sends to `check`.
    - **`reaffirm`,** for a claim that is confirmed or in doubt. `confirm` refuses it. A claim that nobody has answered about is in doubt as soon as the record of its `claim add` is lost, so it takes this one.
 
-   `check` names the command. While some code of the claim is not there or cannot be read, it says that this comes first. For a claim that nothing else puts in doubt, it names neither of the two until then, because which of them takes it depends on how the code comes back: run `check` again.
+   `check` names the command. While a change record has to be mended or nobody can answer, it says that this comes first, and names neither of the two: run `check` again after that. While some code of the claim is not there or cannot be read, it says that this comes first too. For a claim that nothing else puts in doubt, it names neither of the two until then, because which of them takes it depends on how the code comes back: run `check` again.
 
 What only that record had cannot be checked again. For example, after the record that brought a claim is stored as lost, a kind changed by hand is not seen.
 

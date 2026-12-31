@@ -18,5 +18,5 @@ export const asLintNames = (problems: readonly LintProblem[]): LintProblem[] =>
     problem: one.problem
       .replace(/a yes to ctxdoc reaffirm puts that tie back\. If the claim should not have it, let it go with ctxdoc unlink$/, 'ctxdoc check says what to do')
       .replace(/(but not over another file), or(, once all of the code of the claim can be read,)? let go of those ties with ctxdoc unlink$/, '$1. If it cannot be, ctxdoc check says what to do')
-      .replace(/(If nobody has that record, ).*a yes stores that it is lost: .*$/, '$1ctxdoc check says what to do'),
+      .replace(/(If nobody has that record, ).*(a yes stores that it is lost: .*|ctxdoc check says what to do)$/, '$1ctxdoc check says what to do'),
   }));

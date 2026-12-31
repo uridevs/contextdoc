@@ -64,12 +64,13 @@ export function ifNobodyHasTheRecord(claim: Claim, recorded: Recorded, toMend: r
   // No answer takes one of these.
   if (claim.status === 'proposed' || claim.status === 'retired') return undefined;
   if (toMend === undefined) return 'ctxdoc check says what to do';
+  // Until those are mended, nobody knows which command takes the claim.
+  const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
+  if (files.length > 0) return `once ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} mended, ctxdoc check says what to do`;
+  if (recorded.people.list.length === 0) return 'once somebody can answer, ctxdoc check says what to do';
   const isForConfirm = claim.status === 'inferred' && !isInDoubt;
   // The command goes last: in a terminal it has a line of its own.
   const yes = `a yes stores that it is lost: ${isForConfirm ? asCommand(`ctxdoc confirm ${claim.id}`) : reaffirmIt(claim.id)}`;
-  const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
-  if (files.length > 0) return `once ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} mended, ${yes}`;
-  if (recorded.people.list.length === 0) return `once somebody can answer, ${yes}`;
   if (toMend.length > 0) {
     // With nothing else in doubt, how the code comes back says which of the two takes the claim.
     const isForEither = claim.status === 'inferred' && whyNotWhatIsRecorded(claim, recorded).length === 0;

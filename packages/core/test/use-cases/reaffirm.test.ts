@@ -1534,9 +1534,11 @@ describe('what to do about a claim in doubt', () => {
     const lost = `claim ${rule} refers to change chg-00000001, which has no change record: put back ${added}, for example from git. If nobody has that record, `;
     const inCheck = async (): Promise<string[]> => asShown(await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
     const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    /** The record of the unlink, which leaves the claim in doubt while it, or the list that its name is on, is not there. */
+    let unlinked: string;
     beforeEach(async () => {
       await link([price, notice]);
-      await letGo({ targets: [notice] });
+      unlinked = await letGo({ targets: [notice] });
       lose(added);
     });
 
@@ -1573,10 +1575,32 @@ describe('what to do about a claim in doubt', () => {
       expect(await inCheck()).toEqual([]);
     });
 
-    it('once the file that stops every answer is mended', async () => {
-      await store.write('change', '2026-12-26-chg-0000000z', 'nothing');
-      expect(await inCheck()).toContain(`${lost}once changes/2026-12-26-chg-0000000z.yaml is mended, a yes stores that it is lost: ctxdoc confirm ${rule}`);
-      expect(await inLint()).toContain(`${lost}ctxdoc check says what to do`);
+    /** Mended, check is asked again and what it says is done: here the claim is not in doubt any more, so it is confirm. */
+    const followsToTheEnd = async (): Promise<void> => {
+      expect(await inCheck()).toEqual([`${lost}a yes stores that it is lost: ctxdoc confirm ${rule}`]);
+      await confirm();
+      expect(await inCheck()).toEqual([]);
+      expect(await inLint()).toEqual([]);
+    };
+
+    it('to run check once a record that cannot be read is mended, with no command promised before', async () => {
+      const [id, before = ''] = [idOf(unlinked), await store.read('change', idOf(unlinked))];
+      await store.write('change', id, 'nothing');
+      const said = await inCheck();
+      expect(said.filter((one) => one.startsWith(lost))).toEqual([`${lost}once ${unlinked} is mended, ctxdoc check says what to do`]);
+      expect(said.join('\n')).not.toMatch(/ctxdoc (confirm|reaffirm)/);
+      await store.write('change', id, before);
+      await followsToTheEnd();
+    });
+
+    it('to run check once somebody can answer, with no command promised before', async () => {
+      const list = `${peopleRecord({ id: 'a1', list: [ada, pedro] }).name}.yaml`;
+      deleted.add(list);
+      const said = await inCheck();
+      expect(said.filter((one) => one.startsWith(lost))).toEqual([`${lost}once somebody can answer, ctxdoc check says what to do`]);
+      expect(said.join('\n')).not.toMatch(/ctxdoc (confirm|reaffirm)/);
+      deleted.delete(list);
+      await followsToTheEnd();
     });
   });
 
