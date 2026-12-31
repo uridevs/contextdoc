@@ -60,7 +60,7 @@ import {
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
-import { linesFor, type Line } from './lines.js';
+import { hasToFillIn, linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
@@ -101,7 +101,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   // And what goes wrong, through this one, each line with its own indent.
   const outError = (...lines: Line[]): void => {
-    environment.stderr(textOfLines(lines.flatMap((line) => linesFor(line, environment.terminal?.columns('stderr')))));
+    // How to fill in what is between quotes is said once, after the last command that has it.
+    const last = lines.findLastIndex(hasToFillIn);
+    environment.stderr(textOfLines(lines.flatMap((line, index) => linesFor(line, environment.terminal?.columns('stderr'), index === last))));
   };
 
   const printProblem = (problem: LintProblem): void => {

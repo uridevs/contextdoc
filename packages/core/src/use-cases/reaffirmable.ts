@@ -162,11 +162,7 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[]): ComesFirst | u
   ];
   return {
     message: `${id} cannot be reaffirmed, because some of its code is not there, or cannot be read or compared. Nothing was saved`,
-    // What comes after the last step goes in its line: after a line of its own, the sentence about the quotes would be said again.
-    lines: steps.flatMap(({ its, step }, index) => [
-      ...said(its),
-      `${index === 0 ? 'What to do:' : 'Then'} ${step}${index === steps.length - 1 ? `. After that, if it is still true: ${reaffirmIt(id)}` : ''}`,
-    ]),
+    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, if it is still true: ${reaffirmIt(id)}`],
     whatToDo: steps.map(({ step }) => step).join('. Then '),
   };
 }

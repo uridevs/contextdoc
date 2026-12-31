@@ -1020,7 +1020,7 @@ describe('what is refused, with nothing saved', () => {
       code.delete(price);
       const why = await refused();
       expect(why).toContain(`${price}: the code is no longer there`);
-      expect(why).toMatch(/\nWhat to do: tie the claim to .*ctxdoc link.*ctxdoc unlink.*\. After that, if it is still true: ctxdoc reaffirm \S+ --reason '<why>'$/);
+      expect(why).toMatch(/\nWhat to do: tie the claim to .*ctxdoc link.*ctxdoc unlink.*\nAfter that, if it is still true: ctxdoc reaffirm \S+ --reason '<why>'$/);
     });
 
     it('that is not there, next to other that cannot be read: what cannot be read goes first', async () => {

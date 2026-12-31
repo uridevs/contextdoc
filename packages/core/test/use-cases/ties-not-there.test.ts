@@ -190,6 +190,43 @@ async function nothingIsNamed(status = 'inferred'): Promise<void> {
   expect(await shown()).toMatchObject({ status });
 }
 
+describe('a tie that is not in the claim, and whose code is gone', () => {
+  const gone = `${notice}: the code is no longer there`;
+  beforeEach(async () => {
+    await link([price, notice, whole]);
+    await takeOut(notice);
+    code.delete(notice);
+  });
+
+  it('is said by check and show to have no code any more', async () => {
+    expect((await shown()).why?.code).toMatchObject([{ target: notice, problem: 'the code is no longer there' }]);
+    expect((await checkClaims({ store, anchoring })).toReview[0]?.code).toMatchObject([{ target: notice }]);
+    expect(linesOfWhy(await shown())).toContainEqual(expect.stringContaining(gone) as string);
+  });
+
+  it('is said by the question of unlink, which names nothing that is not on its screen', async () => {
+    const { why } = await askToUnlink(context, asked({ targets: [notice] }));
+    expect(why.join('\n')).toContain(gone);
+    expect(why.join('\n')).toContain('after this yes, ctxdoc reaffirm can be done');
+    expect(why.join('\n')).not.toContain('what to do with this claim');
+    await letGo({ targets: [notice] });
+    await confirmAsStillTrue();
+    await nothingIsNamed('confirmed');
+  });
+
+  it('is not promised a reaffirm after a yes that lets go of another tie', async () => {
+    const { why } = await askToUnlink(context, asked({ targets: [whole] }));
+    expect(why.join('\n')).toContain('ctxdoc reaffirm cannot be done yet');
+    expect(why.join('\n')).not.toContain('what to do with this claim');
+    expect(why.join('\n')).not.toContain('after this yes');
+  });
+
+  it('can be let go of while the code of another tie that is not there cannot be read', async () => {
+    code.set(notice, 'unreadable');
+    await expect(askToUnlink(context, asked({ targets: [whole] }))).resolves.toBeDefined();
+  });
+});
+
 describe('a tie that no record has, while other code cannot be read, which stops unlink', () => {
   const added = 'src/new.ts';
   const start = `capabilities/${pricing}.yaml: claim ${rule} is tied to ${added}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file`;

@@ -118,7 +118,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   assertReason(reason);
-  const { shown, nowOf, toMend } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, true);
+  const { shown, nowOf, toMend } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, { isForReaffirm: true });
   assertCanBeReaffirmed(claim, shown);
   const first = whatComesFirst(claim, recorded, toMend);
   if (first !== undefined) throw new CommandError(first.message, first.lines);

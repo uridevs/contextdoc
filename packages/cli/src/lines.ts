@@ -20,7 +20,7 @@ export type Line = string | { command: string };
  * A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. A command is
  * never cut: with a line break inside, a shell would run it by halves.
  */
-export function linesFor(line: Line, columns: number | undefined): string[] {
+export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true): string[] {
   if (typeof line !== 'string') return [`    ${visible(line.command)}`];
   if (columns === undefined) return [visible(line)];
   const cut = (part: string, indent: string): string[] => {
@@ -37,7 +37,12 @@ export function linesFor(line: Line, columns: number | undefined): string[] {
     const rest = part.replace(/^\.?\s*/, '');
     return rest === '' ? [] : cut(rest, goesOn);
   });
-  return parts.some((part, index) => index % 2 === 1 && part.includes("'<")) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
+  return saysHowToFillIn && hasToFillIn(line) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
+}
+
+/** Whether a line has a command in which something is to be written between quotes, so that it is said how. */
+export function hasToFillIn(line: Line): boolean {
+  return typeof line === 'string' && partsAroundCommands(line).some((part, index) => index % 2 === 1 && part.includes("'<"));
 }
 
 /** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */

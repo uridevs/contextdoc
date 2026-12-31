@@ -136,7 +136,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   const codeNotThere = asRecorded('anchors', targets) as { files: string[]; tie: Anchor }[];
   const testsNotThere = asRecorded('tests', testTargets) as { files: string[]; tie: TestRef }[];
   const notThere = { anchors: codeNotThere.map(({ tie }) => tie), tests: testsNotThere.map(({ tie }) => tie) };
-  const { shown, nowOf, toMend } = await shownWithItsTies(claim, notThere, recorded, anchoring);
+  const { shown, nowOf, toMend } = await shownWithItsTies(claim, notThere, recorded, anchoring, { lettingGo: targets });
   const inCode = parted(claim.anchors, targets);
   const inTests = parted(claim.tests ?? [], testTargets);
   const codeTie = (anchor: Anchor): CodeTie => ({ target: anchor.target, mode: anchor.mode, ...nowOf(anchor) });
@@ -147,7 +147,8 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   };
   const stays = { code: inCode.stay.map(codeTie), tests: inTests.stay.map(testTie) };
 
-  const notRead = (shown.why?.code ?? []).filter(({ inDoubt }) => !inDoubt);
+  // Only what it is tied to stops this: a tie that is lacking stays lacking.
+  const notRead = (shown.why?.code ?? []).filter(({ target, inDoubt }) => !inDoubt && claim.anchors.some((anchor) => anchor.target === target));
   if (notRead.length > 0 && (goes.tests.length > 0 || goes.code.some(({ is }) => is !== 'cannot-be-read'))) {
     throw new CommandError(
       `nothing was let go of ${id}: some of its code cannot be read or compared, and until that is mended only that code can be let go. Nothing was saved`,

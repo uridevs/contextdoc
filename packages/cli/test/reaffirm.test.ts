@@ -359,6 +359,27 @@ describe('what a yes does is in the question and in the last line', () => {
     expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now, not counting 1 place that was let go, accept its test, compare 1 piece of code in another way than before, and keep what 1 test is said to prove, which is not what it was? Only y or yes does all of it: `);
   });
 
+  it('a test file that does not parse, said with one full stop', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await changePrice();
+    await edit('test/shop.test.ts', /$/, '\nit(\n');
+    const printed = question(await ask());
+    expect(printed).toContain('A yes does not accept this test: ');
+    expect(printed).not.toMatch(/\.\.(\n|$)/);
+  });
+
+  it('a refusal for code that is gone, with what comes after that at the margin of what to do, and the quotes said once', async () => {
+    await link(price, rounded);
+    await confirm();
+    await edit(shop, 'function price(', 'function priceTheOrder(');
+    const { stderr } = await reaffirm();
+    const printed = joined(stderr);
+    expect(printed).toContain('\n  After that, if it is still true: \n    ctxdoc reaffirm ');
+    expect(printed.match(/write each ' in it/g)).toHaveLength(1);
+  });
+
   it('a strengthSource that no record of the test has, which a yes takes out and the question says so', async () => {
     await link(price);
     await linkTest(cheaper);

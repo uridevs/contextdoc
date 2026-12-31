@@ -360,8 +360,9 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
 /**
  * How a tie that is not there comes back, as far as whoever says it knows: a yes to reaffirm puts it back; reaffirm is refused,
  * and what to do with the claim says what comes first; the code was not looked at, and check does; or no answer takes the claim.
+ * The last two are of a reaffirm that is refused now, as unlink says it: whether its yes lets go of all that stops it.
  */
-export type WayBack = 'a-yes' | 'what-to-do' | 'check-says' | 'by-hand';
+export type WayBack = 'a-yes' | 'what-to-do' | 'check-says' | 'by-hand' | 'after-this-yes' | 'not-after-this-yes';
 
 /**
  * Whether unlink can let go of a tie, as far as whoever says it knows. While some code of the claim cannot be read or compared,
@@ -392,6 +393,9 @@ function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, way
       'a-yes': 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
       'what-to-do': 'ctxdoc reaffirm cannot be done yet, and what to do with this claim says what comes first',
       'check-says': 'ctxdoc check says what to do',
+      // Said by unlink, whose screen has nothing of what to do with the claim.
+      'after-this-yes': 'after this yes, ctxdoc reaffirm can be done',
+      'not-after-this-yes': 'ctxdoc reaffirm cannot be done yet',
       'by-hand': `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`,
     }[wayBack],
     // Where an answer can be given, the same thing is said of a doubt that only a record has: the claim of a side that was kept whole

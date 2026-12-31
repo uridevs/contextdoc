@@ -159,7 +159,9 @@ export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: strin
   line('');
   line(`Why, as it will be kept: ${reason}`);
   line('');
-  whatIsLeft(question).forEach(line);
+  const after = whatIsLeft(question);
+  after.forEach(line);
+  if (after.length > 0) line('');
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line('A yes lets go of those ties, with your name, the date and that reason. It does not confirm the claim.');

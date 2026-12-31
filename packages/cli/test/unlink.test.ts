@@ -155,6 +155,7 @@ describe('the question', () => {
       'What to do about it after a yes: if it is still true, a person on the list of who can answer can say so: ',
       `    ctxdoc reaffirm ${bulk} --reason '<why>'`,
       String.raw`  In what you write between the quotes of a command, write each ' in it as '\''`,
+      '',
       'Who can answer:',
       '  Ada Example',
       '  Pedro Example',

@@ -261,7 +261,7 @@ function printTest(its: TestToReaffirm, place: Place, { twice }: ReaffirmQuestio
   const { target, strength, passages, before, whyNotAccepted, staysToReview } = its;
   const { line } = printer;
   line(`Test (${whatItProves(strength)}, ${inWords[place.is]}): ${target}`);
-  if (whyNotAccepted !== undefined) line(`  A yes does not accept this test: ${whyNotAccepted}.`);
+  if (whyNotAccepted !== undefined) line(`  A yes does not accept this test: ${whyNotAccepted.replace(/\.$/, '')}.`);
   if (staysToReview === true) line('  After a yes, check goes on naming it.');
   linesOfNotInClaim(its.notInClaim).forEach(line);
   const goes = twice.find((one) => one.kind === 'test' && one.target === target)?.goes ?? [];
