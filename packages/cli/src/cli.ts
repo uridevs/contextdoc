@@ -39,6 +39,7 @@ import {
   waysOut,
   whyNotOneLine,
   writeNote,
+  NoteCapabilityError,
   type Actor,
   type AnswerContext,
   type AnchorPiece,
@@ -307,39 +308,63 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Created ${documentPath('capability', added.id)}`);
     });
 
-  const note = program.command('note').description('record what changed and why');
-  note
-    .command('change')
-    .description('note a change in a capability without changing its claims or asking for an answer')
-    .addHelpText('after', '\nUse either --why or --why-unknown. The text and reason may have up to 2,000 characters together. A person leaves --agent out.')
-    .configureOutput({
-      outputError: (message) => {
-        if (message.startsWith("error: unknown option '--alternative'")) {
-          outError('ctxdoc: --alternative is not accepted by note change. Nothing was saved');
-        } else if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
-          outError('ctxdoc: put each text between quotes and run ctxdoc note change --help for its options. Nothing was saved');
-        } else {
-          outError(...usageError(message));
+  const note = program.command('note').description('record a change or a decision and why');
+  for (const kind of ['change', 'decision'] as const) {
+    const decision = kind === 'decision';
+    const command = note.command(kind)
+      .description(`note a ${kind} in a capability without changing its claims or asking for an answer`)
+      .addHelpText('after', [
+        '',
+        'Use either --why or --why-unknown.',
+        decision ? 'Use up to 2,000 characters together for text, reason and discarded options.' : 'The text and reason may have up to 2,000 characters together.',
+        'A person leaves --agent out.',
+      ].join('\n'))
+      .configureOutput({
+        outputError: (message) => {
+          if (!decision && message.startsWith("error: unknown option '--alternative'")) {
+            outError('ctxdoc: --alternative is not accepted by note change. Nothing was saved');
+          } else if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
+            outError('ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', { command: `ctxdoc note ${kind} --help` });
+          } else {
+            outError(...usageError(message));
+          }
+        },
+      })
+      .argument('<capability>', 'the capability id');
+    const seen = new Set<string>();
+    for (const flag of singleNoteOptions) {
+      command.on(`option:${flag.slice(2)}`, () => {
+        if (seen.has(flag)) {
+          const advice = decision ? ' Only --alternative can be repeated.' : ' Give it only once.';
+          throw new CommandError(`${flag} was given twice. Nothing was saved.${advice}`);
         }
-      },
-    })
-    .argument('<capability>', 'the capability id')
-    .requiredOption('--text <text>', 'what changed, on one line', (value) => noteTextValue('--text', value))
-    .option('--why <text>', 'why it changed, on one line', (value) => noteTextValue('--why', value))
-    .option('--why-unknown', 'say that the reason is not known (instead of --why)')
-    .option('--agent <name>', 'the agent that noted it, or unknown if nobody knows its name')
-    .action(async (capability: string, { text, why, whyUnknown, agent }: { text: string; why?: string; whyUnknown?: boolean; agent?: string }) => {
+        seen.add(flag);
+      });
+    }
+    command
+      .requiredOption('--text <text>', decision ? 'what was decided, on one line' : 'what changed, on one line', (value) => noteTextValue('--text', value, decision))
+      .option('--why <text>', decision ? 'why it was decided, on one line' : 'why it changed, on one line', (value) => noteTextValue('--why', value, decision))
+      .option('--why-unknown', 'say that the reason is not known (instead of --why)')
+      .option('--agent <name>', 'the agent that noted it, or unknown if nobody knows its name', (value) => noteTextValue('--agent', value, decision));
+    if (decision) {
+      command.option('--alternative <text>', 'a discarded option, on one line (repeatable)', (value, previous?: string[]) =>
+        collect(noteTextValue('--alternative', value, true), previous ?? []));
+    }
+    command.action(async (capability: string, options: { text: string; why?: string; whyUnknown?: boolean; agent?: string; alternative?: string[] }) => {
+      const { text, why, whyUnknown, agent, alternative } = options;
       if ((why !== undefined) === (whyUnknown === true)) {
         throw new CommandError('give either --why <text> or --why-unknown, not both. Nothing was saved');
       }
       const store = await openStore();
       const actor = await actorOfNote(environment, agent);
       const saved = await writeNote({ store, clock: environment.clock, ids: environment.ids }, {
-        kind: 'change', capability, text, ...(why === undefined ? {} : { why }),
+        kind, capability, text, ...(why === undefined ? {} : { why }),
+        ...(alternative?.length ? { alternatives: alternative } : {}),
       }, actor);
       out(`Noted in ${capability}:`);
       linesOfNote(saved).forEach(out);
     });
+  }
 
   const claim = program.command('claim').description('work with claims');
   claim
@@ -636,7 +661,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       return error.exitCode === 0 ? DONE : BAD_USAGE;
     }
     if (error instanceof CommandError) {
-      outError(`ctxdoc: ${error.message}`, ...error.problems.map((problem) => `  ${problem}`));
+      const message = `ctxdoc: ${error.message}`;
+      const problems = error.problems.map((problem) => `  ${problem}`);
+      if (error instanceof NoteCapabilityError) {
+        outError(...problems, message, { command: 'ctxdoc capability add --help' });
+      } else {
+        outError(message, ...problems);
+      }
       if (error instanceof StoreToMendError && opened !== undefined) outError(...(await whatToMend(opened).catch(notWhatToMend)));
       return stopCode ?? BAD_USAGE;
     }
@@ -663,8 +694,13 @@ function knownAgent(env: CliEnvironment['env']): boolean {
   return env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined;
 }
 
-function noteTextValue(option: '--text' | '--why', value: string): string {
-  const consumed = /^--(?:agent|why|text)/.exec(value)?.[0];
+const singleNoteOptions: readonly string[] = ['--text', '--why', '--why-unknown', '--agent'];
+
+function noteTextValue(option: '--text' | '--why' | '--alternative' | '--agent', value: string, decision: boolean): string {
+  const flag = decision ? /^--(?:agent|why|text|alternative|help)|^-h$/ : /^--(?:agent|why|text)/;
+  const [name = ''] = value.split('=', 1);
+  const agentConsumed = singleNoteOptions.includes(name) || name === '--help' || name === '-h' || (decision && name === '--alternative');
+  const consumed = option === '--agent' ? (agentConsumed ? name : undefined) : flag.exec(value)?.[0];
   if (consumed !== undefined) {
     throw new CommandError(`missing a value for ${option} before ${consumed}. Nothing was saved: give each text between quotes`);
   }
