@@ -1,0 +1,22 @@
+{
+  "kind": "change",
+  "part": "Notes",
+  "summary": "The journal shows each capability's id next to its title.",
+  "can": [
+    "Tell capabilities with the same title apart in the journal and copy an id to read just that capability's notes."
+  ],
+  "rules": [
+    "The note id is on the first line. The capability id is on the next line, next to the title.",
+    "If the capability is missing or unreadable, the capability line shows just its id."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Start a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Add a capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add receipts --title 'Customer notice' --summary 'Purchase receipts.'`",
+    "Add another capability with the same title. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add reminders --title 'Customer notice' --summary 'Payment reminders.'`",
+    "Note a decision about receipts. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision receipts --text 'Send a receipt after payment.' --why-unknown --agent 'Example Agent'`",
+    "Note a decision about reminders. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision reminders --text 'Send a reminder after seven days.' --why-unknown --agent 'Example Agent'`",
+    "Read the two decisions and compare their capability lines. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal --decisions`",
+    "Copy the id `receipts` from the capability line to read just its note. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" journal receipts`"
+  ]
+}

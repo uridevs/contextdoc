@@ -687,7 +687,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('journal')
-    .description("read change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability file or the capabilities folder cannot be read. An invalid id or more than one id exits 2 without reading records. If a capability has neither a file nor readable notes, the journal lists the available ids. It exits 2 if all records could be read and 1 if any could not.")
+    .description("read change and decision notes, newest first, with their local day. The capability line shows the title and id, or just the id if the title cannot be read. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability file or the capabilities folder cannot be read. An invalid id or more than one id exits 2 without reading records. If a capability has neither a file nor readable notes, the journal lists the available ids. It exits 2 if all records could be read and 1 if any could not.")
     .usage('[capability] [--decisions]')
     .argument('[capability...]', 'the id of one capability; omit it to read the whole journal')
     .option('--decisions', 'show only noted decisions, not decision claims')
@@ -739,7 +739,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           const file = byName.get(basename(path));
           const read = file?.ok === true ? parseDocument('capability', file.text) : undefined;
           const readable = read?.ok === true && read.value.id === id;
-          const label = readable ? read.value.title : id;
+          const label = readable ? `${read.value.title} (${id})` : id;
           if (!readable && files !== undefined) {
             problems.add(`${path} ${file === undefined ? 'is missing' : 'cannot be read as this capability'}`);
           }
