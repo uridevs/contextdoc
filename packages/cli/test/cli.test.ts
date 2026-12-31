@@ -1284,7 +1284,7 @@ delta:
   it('counts code points across text and reason, and reads a longer stored note', async () => {
     const long = 'é'.repeat(1999);
     expect(await run([...command, '--text', long, '--why', '🙂'])).toMatchObject({ code: 0, stderr: '' });
-    await refused([...command, '--text', long, '--why', '🙂é'], '2,001 characters together, and a note can have 2,000', {}, [long]);
+    await refused([...command, '--text', long, '--why', '🙂é'], '2,001 characters together, and a note can have 2,000. Nothing was saved: say it in fewer words, or note each change on its own', {}, [long]);
     const file = store('changes', '2026-12-17-chg-00000001.yaml');
     await writeFile(file, (await readFile(file, 'utf8')).replace(long, `${long}éé`));
     const shown = await run(['show', 'order-pricing']);
@@ -1321,6 +1321,19 @@ delta:
     }
     await rm(file);
     for (const check of ['lint', 'check']) expect(await run([check])).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe.each(['change', 'decision'])('ctxdoc note %s option-like agent name', (kind) => {
+  beforeEach(initWithCapability);
+
+  it('saves an agent name that only starts like an option', async () => {
+    const result = await run(['note', kind, 'order-pricing', '--text', 'New pricing', '--why-unknown', '--agent=--textual']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('--textual (agent, not validated)');
+    const show = await run(['show', 'order-pricing', '--json']);
+    expect(show).toMatchObject({ code: 0, stderr: '' });
+    expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ kind, actor: { type: 'agent', name: '--textual' } }] });
   });
 });
 
