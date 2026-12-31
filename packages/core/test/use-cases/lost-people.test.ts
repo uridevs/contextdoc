@@ -112,7 +112,7 @@ async function endsWell(): Promise<void> {
   expect((await checkClaims({ store, anchoring })).toReview).toEqual([]);
 }
 const missing = (id: string): string => `comes after change ${change(id)}, which has no change record`;
-const lostIn = ({ delta: [operation] }: ChangeRecord): unknown => (operation?.op === 'people' ? operation.lost : 'not of the list');
+const lostIn = ({ delta: [operation] }: ChangeRecord): unknown => (operation.op === 'people' ? operation.lost : 'not of the list');
 
 async function refused(asked: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asked().then(() => undefined, (why: unknown) => why);
