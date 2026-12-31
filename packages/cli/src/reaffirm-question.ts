@@ -135,9 +135,7 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
   const back = tied.filter(({ isPutBack }) => isPutBack).length;
   const parts = code.filter((its) => otherMode(its) !== undefined).length;
   const strengths = tests.filter(hasOtherStrength).length;
-  return promptOf(
-    [
-      `Say that ${claim.id} is still true${withThese === '' ? '' : ` ${withThese}`}${others}`,
+  const alsoDoes = [
       ...(back === 0 ? [] : [`put back ${counted(back, 'tie', 'ties')} that the claim does not have`]),
       ...testsAccepted(tests),
       ...(parts === 0 ? [] : [`compare ${counted(parts, 'piece', 'pieces')} of code in another way than before`]),
@@ -145,9 +143,27 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
       ...(twice.length === 0 ? [] : [`leave only one tie to ${counted(twice.length, 'place that is', 'places that are')} tied more than once`]),
       ...(putBack.length === 0 ? [] : [`put back ${listed(putBack.map(({ field }) => `its ${partOfClaim[field].many}`))} as ${putBack.length === 1 && !['sources', 'alternatives'].includes(putBack[0]?.field ?? '') ? 'it was' : 'they were'}`]),
       ...andStoresLost(lost),
-    ],
-    'does it',
-  );
+  ];
+  if (lost.length === 0) return promptOf([`Say that ${claim.id} is still true${withThese === '' ? '' : ` ${withThese}`}${others}`, ...alsoDoes], 'does it');
+  // With a record lost it is too long for one sentence: each thing has its own.
+  const sure = (which: readonly Place[], one: string, all: string, some: (count: number) => string): string[] => {
+    if (which.length === 0) return [];
+    if (which.length < told.length) return [some(which.length)];
+    return [which.length === 1 ? one : all];
+  };
+  const ofThem = (count: number, one: string, more: string): string => `${String(count)} of them ${count === 1 ? one : more}.`;
+  return [
+    `Say that ${claim.id} is still true${tied.length === 0 ? '' : ' with the code of now'}?`,
+    ...(text === undefined ? [] : [`The text ${'because' in text ? 'may not be' : 'is not'} the one of before.`]),
+    ...(change === '' ? [] : [`The code ${change}.`]),
+    ...sure(told.filter(({ kind }) => kind === 'test'), 'That place is a test.', 'All of them are tests.', (count) => ofThem(count, 'is a test', 'are tests')),
+    ...sure(told.filter(hasNoCode), 'That place has no code of before to look at.', 'None of them has code of before to look at.', (count) => ofThem(count, 'has no code of before to look at', 'have no code of before to look at')),
+    ...(again === 0 ? [] : [`${counted(again, 'place changed and is', 'places changed and are')} again as before.`]),
+    ...(isNew === 0 ? [] : [`Nobody had confirmed ${counted(isNew, 'place', 'places')}.`]),
+    ...(letGo === 0 ? [] : [`${counted(letGo, 'place that was let go is', 'places that were let go are')} not counted.`]),
+    `A yes also does this: ${alsoDoes.length === 1 ? alsoDoes.join('') : `${alsoDoes.slice(0, -1).join(', ')}, and ${alsoDoes.at(-1) ?? ''}`}.`,
+    `Only y or yes does ${alsoDoes.length === 1 ? 'both' : 'all of it'}: `,
+  ].join(' ');
 }
 
 function listed(items: readonly string[]): string {

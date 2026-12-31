@@ -446,10 +446,10 @@ describe('what a yes does is in the question and in the last line', () => {
     const result = await ask();
     expect(question(result)).toMatch(new RegExp(`\nOne of the records of this claim is not there\\. If it can be found, do not answer yes: press Enter, which saves nothing, and put it back\\.\n {2}${change}: put [^\n]+\nA yes stores that it is lost, and then check and lint do not name it any more\\.\n`));
     const because = 'the record of an answer is not there or cannot be read';
-    expect(question(result)).toContain(lines(`Code (whole piece, nobody knows whether it changed): ${price}`, `  Nobody knows how it was before, because ${because}.`, '  Now:'));
-    expect(question(result)).toContain(`\nNobody knows whether that text is the one of before, because ${because}. A yes takes it as it is now.\n`);
+    expect(question(result)).toContain(lines(`Code (whole piece, nobody knows whether it changed): ${price}`, `  Nobody knows how it was before, because ${because}.`, '', '  Now:'));
+    expect(question(result)).toContain(`\n  Nobody knows whether the text of the claim is the one of before, because ${because}. A yes takes it as it is now.\n`);
     expect(question(result)).toContain(lines('What may have changed:', `  Code (nobody knows whether it changed, with no code of before): ${price}`));
-    expect(prompt(result)).toBe(`Say that ${id} is still true with a text that may not be the one of before and with the code of now, which may have changed in 1 place (it has no code of before to look at), and store that 1 of its records is lost? Only y or yes does both: `);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now? The text may not be the one of before. The code may have changed in 1 place. That place has no code of before to look at. A yes also does this: store that 1 of its records is lost. Only y or yes does both: `);
     await endsWell();
   });
 
@@ -776,7 +776,7 @@ describe('a tie that the claim lacks', () => {
     await rm(file);
     const result = await ask();
     expect(question(result)).toContain(`  Whoever answered in ${changeIn(file)} may have let go of it, and that answer is not there.\n`);
-    expect(prompt(result)).toBe(`Say that ${id} is still true with a text that may not be the one of before and with the code of now, which may have changed in 2 places (none has code of before to look at), put back 1 tie that the claim does not have, and store that 1 of its records is lost? Only y or yes does all of it: `);
+    expect(prompt(result)).toBe(`Say that ${id} is still true with the code of now? The text may not be the one of before. The code may have changed in 2 places. None of them has code of before to look at. A yes also does this: put back 1 tie that the claim does not have, and store that 1 of its records is lost. Only y or yes does all of it: `);
     await endsWell();
     expect(await readFile(await recordOf('reaffirm'), 'utf8')).toContain(changeIn(file));
     await done(['lint']);
