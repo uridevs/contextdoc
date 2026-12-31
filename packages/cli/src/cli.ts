@@ -41,6 +41,8 @@ import {
   unlinkClaim,
   waysOut,
   whyNotOneLine,
+  writeNote,
+  NoteCapabilityError,
   type Actor,
   type AnswerContext,
   type AnchorPiece,
@@ -62,6 +64,7 @@ import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
 import { hasToFillIn, linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
+import { linesOfNote } from './note-lines.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
@@ -318,6 +321,64 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Created ${documentPath('capability', added.id)}`);
     });
 
+  const note = program.command('note').description('record a change or a decision and why');
+  for (const kind of ['change', 'decision'] as const) {
+    const decision = kind === 'decision';
+    const command = note.command(kind)
+      .description(`note a ${kind} in a capability without changing its claims or asking for an answer`)
+      .addHelpText('after', [
+        '',
+        'Use either --why or --why-unknown.',
+        decision ? 'Use up to 2,000 characters together for text, reason and discarded options.' : 'The text and reason may have up to 2,000 characters together.',
+        'A person leaves --agent out.',
+      ].join('\n'))
+      .configureOutput({
+        outputError: (message) => {
+          if (!decision && message.startsWith("error: unknown option '--alternative'")) {
+            outError('ctxdoc: --alternative is not accepted by note change. Nothing was saved');
+          } else if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
+            outError('ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', { command: `ctxdoc note ${kind} --help` });
+          } else {
+            outError(...usageError(message));
+          }
+        },
+      })
+      .argument('<capability>', 'the capability id');
+    const seen = new Set<string>();
+    for (const flag of singleNoteOptions) {
+      command.on(`option:${flag.slice(2)}`, () => {
+        if (seen.has(flag)) {
+          const advice = decision ? ' Only --alternative can be repeated.' : ' Give it only once.';
+          throw new CommandError(`${flag} was given twice. Nothing was saved.${advice}`);
+        }
+        seen.add(flag);
+      });
+    }
+    command
+      .requiredOption('--text <text>', decision ? 'what was decided, on one line' : 'what changed, on one line', (value) => noteTextValue('--text', value, decision))
+      .option('--why <text>', decision ? 'why it was decided, on one line' : 'why it changed, on one line', (value) => noteTextValue('--why', value, decision))
+      .option('--why-unknown', 'say that the reason is not known (instead of --why)')
+      .option('--agent <name>', 'the agent that noted it, or unknown if nobody knows its name', (value) => noteTextValue('--agent', value, decision));
+    if (decision) {
+      command.option('--alternative <text>', 'a discarded option, on one line (repeatable)', (value, previous?: string[]) =>
+        collect(noteTextValue('--alternative', value, true), previous ?? []));
+    }
+    command.action(async (capability: string, options: { text: string; why?: string; whyUnknown?: boolean; agent?: string; alternative?: string[] }) => {
+      const { text, why, whyUnknown, agent, alternative } = options;
+      if ((why !== undefined) === (whyUnknown === true)) {
+        throw new CommandError('give either --why <text> or --why-unknown, not both. Nothing was saved');
+      }
+      const store = await openStore();
+      const actor = await actorOfNote(environment, agent);
+      const saved = await writeNote({ store, clock: environment.clock, ids: environment.ids }, {
+        kind, capability, text, ...(why === undefined ? {} : { why }),
+        ...(alternative?.length ? { alternatives: alternative } : {}),
+      }, actor);
+      out(`Noted in ${capability}:`);
+      linesOfNote(saved).forEach(out);
+    });
+  }
+
   const claim = program.command('claim').description('work with claims');
   claim
     .command('add')
@@ -535,7 +596,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, print one with its claims, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
+    .description('list the capabilities with their claim counts, print one with its claims and notes, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
     .argument('[capability]', 'the capability id')
     .option(
       '--file <path>',
@@ -588,6 +649,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           shown.claims.flatMap(claimLines).forEach(out);
         }
         sayNotLookedAt(shown.claims.length);
+        if (shown.notes !== undefined) {
+          out('Notes:');
+          shown.notes.flatMap(linesOfNote).forEach(out);
+        }
         return;
       }
       const summaries = await listCapabilities(context);
@@ -639,7 +704,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       return error.exitCode === 0 ? DONE : BAD_USAGE;
     }
     if (error instanceof CommandError) {
-      outError(`ctxdoc: ${error.message}`, ...error.problems.map((problem) => `  ${problem}`));
+      const message = `ctxdoc: ${error.message}`;
+      const problems = error.problems.map((problem) => `  ${problem}`);
+      if (error instanceof NoteCapabilityError) {
+        outError(...problems, message, { command: 'ctxdoc capability add --help' });
+      } else {
+        outError(message, ...problems);
+      }
       if (error instanceof StoreToMendError && opened !== undefined) outError(...(await whatToMend(opened).catch(notWhatToMend)));
       return stopCode ?? BAD_USAGE;
     }
@@ -662,8 +733,35 @@ function whereAPersonIs(environment: CliEnvironment, command: string): Terminal 
   return at.terminal;
 }
 
+function knownAgent(env: CliEnvironment['env']): boolean {
+  return env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined;
+}
+
+const singleNoteOptions: readonly string[] = ['--text', '--why', '--why-unknown', '--agent'];
+
+function noteTextValue(option: '--text' | '--why' | '--alternative' | '--agent', value: string, decision: boolean): string {
+  const flag = decision ? /^--(?:agent|why|text|alternative|help)|^-h$/ : /^--(?:agent|why|text)/;
+  const [name = ''] = value.split('=', 1);
+  const agentConsumed = singleNoteOptions.includes(name) || name === '--help' || name === '-h' || (decision && name === '--alternative');
+  const consumed = option === '--agent' ? (agentConsumed ? name : undefined) : flag.exec(value)?.[0];
+  if (consumed !== undefined) {
+    throw new CommandError(`missing a value for ${option} before ${consumed}. Nothing was saved: give each text between quotes`);
+  }
+  return value;
+}
+
+function actorOfNote(environment: CliEnvironment, name: string | undefined): Promise<Actor> | Actor {
+  if (name !== undefined) return { type: 'agent', name };
+  const { env, terminal } = environment;
+  const inTerminal = terminal?.input === true || terminal?.columns('stdout') !== undefined;
+  if (knownAgent(env) || (env['CLAUDECODE'] !== undefined && !inTerminal)) {
+    throw new CommandError('an agent started this, or it runs in a terminal that an agent opened, and it does not say which one. Nothing was saved: give its name with --agent <name>, or --agent unknown if nobody knows it. A person can run it in a terminal that no agent opened');
+  }
+  return currentActor(environment, '; an agent gives its name with --agent <name>');
+}
+
 function personAt({ env, terminal }: CliEnvironment, command: string): { terminal: Terminal } | { why: string; todo: string } {
-  if (env['CLAUDE_CODE_CHILD_SESSION'] !== undefined || env['CODEX_CI'] !== undefined) {
+  if (knownAgent(env)) {
     return {
       why: 'a person has to answer this, and it was started by an agent, or in a terminal that an agent opened',
       todo: 'a person can run it in a terminal that no agent opened',
@@ -800,12 +898,12 @@ function parseTest(value: string): TestToLink {
 }
 
 // The person is the actor: CONTEXTDOC_ACTOR_NAME when set, else the name in git config. Nothing else is asked.
-async function currentActor(environment: CliEnvironment): Promise<Actor> {
+async function currentActor(environment: CliEnvironment, noteAdvice = ''): Promise<Actor> {
   const variable = environment.env['CONTEXTDOC_ACTOR_NAME'];
   const fromVariable = nonEmpty(variable) === undefined ? undefined : variable;
   const given = fromVariable ?? (await environment.git.config('user.name'));
   if (given === undefined) {
-    throw new CommandError('no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME');
+    throw new CommandError(`no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME${noteAdvice}`);
   }
   // The core refuses both too, but only here is it known which setting to correct.
   const setting = fromVariable === undefined ? 'git config user.name' : 'CONTEXTDOC_ACTOR_NAME';

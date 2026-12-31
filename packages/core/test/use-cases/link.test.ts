@@ -308,7 +308,7 @@ describe('linkClaim with tests', () => {
     expect(changeRecord.delta).toEqual([
       { op: 'link', claim: 'clm-00000002', tests: refs, recordedAt: '2026-12-18T09:30:00Z' },
     ]);
-    expect(changeRecord.intent).toBe('Link clm-00000002 of order-pricing to its tests by hand.');
+    expect(changeRecord).toHaveProperty('intent', 'Link clm-00000002 of order-pricing to its tests by hand.');
     expect(tests).toEqual([
       { target: takes10, pieces: [{ kind: 'test', line: 7 }] },
       { target: takesMore, pieces: [{ kind: 'test', line: 7 }] },
@@ -332,7 +332,7 @@ describe('linkClaim with tests', () => {
         recordedAt: '2026-12-18T09:30:00Z',
       },
     ]);
-    expect(changeRecord.intent).toBe('Link clm-00000002 of order-pricing to its code and its tests by hand.');
+    expect(changeRecord).toHaveProperty('intent', 'Link clm-00000002 of order-pricing to its code and its tests by hand.');
   });
 
   it('keeps the tests and the anchors the claim already had', async () => {

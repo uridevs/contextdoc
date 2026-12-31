@@ -169,12 +169,13 @@ async function editClaim(change: (claim: Claim) => Claim, id = rule): Promise<vo
   const capability = await readCapability(store, pricing);
   await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims: capability.claims.map((one) => (one.id === id ? change(one) : one)) }));
 }
-async function recordIn(file: string): Promise<ChangeRecord> {
+async function recordIn(file: string): Promise<Extract<ChangeRecord, { status: unknown }>> {
   const read = parseDocument('changeRecord', (await store.read('change', idOf(file))) ?? '');
   if (!read.ok) throw new Error(read.problems.join());
+  if (!('status' in read.value)) throw new Error('expected a claim record');
   return read.value;
 }
-async function editRecord(file: string, change: (record: ChangeRecord) => ChangeRecord): Promise<void> {
+async function editRecord(file: string, change: (record: Extract<ChangeRecord, { status: unknown }>) => ChangeRecord): Promise<void> {
   await store.write('change', idOf(file), serializeDocument('changeRecord', change(await recordIn(file))));
 }
 async function operationIn(file: string): Promise<DeltaOp> {

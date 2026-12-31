@@ -144,9 +144,10 @@ async function editClaim(change: (claim: Claim) => Claim): Promise<void> {
   const capability = await readCapability(store, pricing);
   await store.write('capability', pricing, serializeDocument('capability', { ...capability, claims: capability.claims.map(change) }));
 }
-async function editRecord(file: string, change: (record: ChangeRecord) => ChangeRecord, to = file): Promise<void> {
+async function editRecord(file: string, change: (record: Extract<ChangeRecord, { status: unknown }>) => ChangeRecord, to = file): Promise<void> {
   const read = parseDocument('changeRecord', (await store.read('change', idOf(file))) ?? '');
   if (!read.ok) throw new Error('the record cannot be read');
+  if (!('status' in read.value)) throw new Error('expected a claim record');
   await store.write('change', idOf(to), serializeDocument('changeRecord', change(read.value)));
 }
 const clockOfLink = (file: string, recordedAt: string): Promise<void> =>

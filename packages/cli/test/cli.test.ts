@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -5,6 +6,7 @@ import { createAnchoring } from '@contextdoc/anchors';
 import { encodeId } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliEnvironment, type GitReader } from '../src/index.js';
+import { buildProgram } from './real-terminal.js';
 
 // The real one, unless a test puts another in its place.
 vi.mock(import('@contextdoc/anchors'), { spy: true });
@@ -1069,6 +1071,517 @@ describe('ctxdoc check', () => {
     expect(stdout).toContain('The claims of capabilities/order-pricing.yaml were not checked, because it cannot be read.\n');
     expect(stdout).toMatch(/\d+ problems in the store, named above\.\n$/);
     expect(stdout).not.toContain('Nothing to review');
+  });
+});
+
+describe('ctxdoc note change', () => {
+  const command = ['note', 'change', 'order-pricing'];
+  const text = 'El descuento empieza en seis ejemplares';
+  const why = 'con cinco se perdía dinero';
+  const withReason = [...command, '--text', text, '--why', why];
+  const marks = ['CLAUDE_CODE_CHILD_SESSION', 'CODEX_CI', 'CLAUDECODE'];
+  const later = { ids: { next: () => 'chg-00000009' }, clock: { now: () => new Date('2027-01-12T23:30:00Z') } };
+
+  beforeEach(initWithCapability);
+
+  async function refused(args: string[], message: string, options: RunOptions = {}, hidden: string[] = []): Promise<void> {
+    const before = await everyFile();
+    const result = await run(args, options);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain(message);
+    for (const value of [text, why, ...hidden]) expect(result.stderr).not.toContain(value);
+    expect(await everyFile()).toEqual(before);
+  }
+
+  it('saves only the four-field record and shows the agent with the day and the mark', async () => {
+    const before = await everyFile();
+    const result = await run([...withReason, '--agent', 'Claude Code'], { env: { CODEX_CI: '1' } });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('Claude Code (agent, not validated)');
+    expect(result.stdout).toMatch(/\d{1,2} December 2026/);
+    expect(result.stdout).toContain(text);
+    expect(result.stdout).toContain(why);
+    const file = store('changes', '2026-12-17-chg-00000001.yaml');
+    const after = await everyFile();
+    expect(after.filter(([path]) => path !== file)).toEqual(before);
+    expect(after.find(([path]) => path === file)?.[1]).toBe(`contextdoc: 1
+id: chg-00000001
+actor:
+  type: agent
+  name: Claude Code
+delta:
+  - op: note
+    kind: change
+    capability: order-pricing
+    recordedAt: 2026-12-17T10:00:00Z
+    text: ${text}
+    why: ${why}
+`);
+  });
+
+  it('stores unknown as an agent name, and a missing reason as no field', async () => {
+    const written = await run([...command, '--text', text, '--why-unknown', '--agent', 'unknown']);
+    expect(written).toMatchObject({ code: 0, stderr: '' });
+    expect(written.stdout).toContain('unknown (agent, not validated)');
+    expect(written.stdout).toContain('Reason unknown');
+    const show = await run(['show', 'order-pricing', '--json']);
+    expect(show).toMatchObject({ code: 0, stderr: '' });
+    expect(JSON.parse(show.stdout)).toMatchObject({ notes: [{ actor: { type: 'agent', name: 'unknown' } }] });
+    expect(await readFile(store('changes', '2026-12-17-chg-00000001.yaml'), 'utf8')).not.toContain('why:');
+  });
+
+  it.each(marks)('refuses %s without an agent name when piped', async (mark) => {
+    await refused(withReason, 'give its name with --agent <name>, or --agent unknown if nobody knows it', { env: { [mark]: '1' } });
+  });
+
+  it.each([[true, false], [false, true], [true, true]])('accepts a person with only CLAUDECODE and terminal input=%s output=%s', async (input, output) => {
+    const result = await run(withReason, {
+      git: { 'user.name': 'Pedro Example' },
+      env: { CLAUDECODE: '1' },
+      replace: { terminal: { input, columns: (stream) => stream === 'stdout' && output ? 120 : undefined, ask: () => Promise.reject(new Error('asked for an answer')) } },
+    });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('Pedro Example');
+    expect(result.stdout).not.toContain('not validated');
+    expect(await readFile(store('changes', '2026-12-17-chg-00000001.yaml'), 'utf8')).toContain('type: human\n  name: Pedro Example');
+  });
+
+  it.each(['', '   ', '\u200b', 'agent@example.test', 'Example\nAgent'])('refuses an invalid agent name %j without falling back to the person', async (name) => {
+    await refused([...withReason, '--agent', name], 'Nothing was saved', {}, name.trim() === '' ? [] : [name]);
+  });
+
+  it('marks a direction character in the name, text and reason without giving the agent the authority of a person', async () => {
+    const direction = '\u202e';
+    const result = await run([...command, '--text', `six${direction}copies`, '--why', `five${direction}lost`, '--agent', `Pedro${direction} Example`]);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const shown = await run(['show', 'order-pricing']);
+    for (const output of [result.stdout, shown.stdout]) {
+      expect(output).toContain('Pedro{U+202E} Example (agent, not validated)');
+      expect(output).toContain('six{U+202E}copies');
+      expect(output).toContain('five{U+202E}lost');
+      expect(output).not.toContain(direction);
+    }
+    const stored = await readFile(store('changes', '2026-12-17-chg-00000001.yaml'), 'utf8');
+    expect(stored).toContain('type: agent');
+  });
+
+  it('stores an explicitly named agent even when the name matches git', async () => {
+    const result = await run([...withReason, '--agent', 'Ada Lovelace']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('Ada Lovelace (agent, not validated)');
+    expect(await readFile(store('changes', '2026-12-17-chg-00000001.yaml'), 'utf8')).toContain('type: agent\n  name: Ada Lovelace');
+  });
+
+  it.each([
+    [[...command, '--text', text], 'give either --why <text> or --why-unknown'],
+    [[...withReason, '--why-unknown'], 'give either --why <text> or --why-unknown'],
+    [[...command, '--text', '', '--why', why], '--text must not be empty'],
+    [[...command, '--text', '  ', '--why', why], '--text must not be empty'],
+    [[...command, '--text', text, '--why', ''], '--why must not be empty'],
+    [[...command, '--text', text, '--why', '  '], '--why must not be empty'],
+    [[...command, '--text', 'first\nsecond', '--why', why], 'text: has a line break'],
+    [[...command, '--text', text, '--why', 'first\nsecond'], 'why: has a line break'],
+    [[...withReason, '--alternative', 'other'], '--alternative'],
+    [['note', 'change', 'missing', '--text', text, '--why', why], 'ctxdoc capability add'],
+    [['note', 'change', '../unsafe', '--text', text, '--why', why], 'must be a kebab-case slug'],
+    [[...command, '--why', why], "required option '--text <text>' not specified"],
+    [['note', 'change', '--text', text, '--why', why], "missing required argument 'capability'"],
+  ] as const)('refuses invalid input without changing the store: %j', async (args, message) => {
+    await refused([...args], message);
+    if (args[2] === 'missing') await refused([...args], 'order-pricing');
+  });
+
+  it('refuses to write when a record cannot be read', async () => {
+    await mkdir(store('changes'));
+    await writeFile(store('changes', '2027-01-12-chg-00000009.yaml'), '');
+    await refused(withReason, 'no name, owner or answer can be stored until this is mended');
+  });
+
+  it('refuses to overwrite a note if its file id is taken', async () => {
+    expect((await run(withReason)).code).toBe(0);
+    await refused([...command, '--text', 'A different note', '--why', why], 'already exists. Nothing was saved: run the command again');
+  });
+
+  it('refuses a person with no author name', async () => {
+    const options = { git: { 'user.name': undefined } };
+    await refused(withReason, 'an agent gives its name with --agent <name>', options);
+    await refused(bulkRule, 'no name to record you as the author: set git config user.name, or CONTEXTDOC_ACTOR_NAME', options);
+    const legacy = await run(bulkRule, options);
+    expect(legacy.stderr).not.toContain('--agent');
+  });
+
+  it.each(['--agent=Agent Example', '--why=reason', '--text=words'])('refuses %s as a consumed option, for either text or reason', async (value) => {
+    const next = value.split('=')[0] ?? '';
+    await refused([...command, '--text', value, '--why-unknown'], `missing a value for --text before ${next}`, {}, [value]);
+    await refused([...command, '--text', 'x', '--why', value], `missing a value for --why before ${next}`, {}, [value]);
+  });
+
+  it('accepts a text and reason starting with a single hyphen', async () => {
+    const result = await run([...command, '--text', '-5 %', '--why', '-3 %']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('-5 %');
+    expect(result.stdout).toContain('Reason: -3 %');
+  });
+
+  it.each([
+    [[...command, '--text', 'keep', 'privateword', 'anotherword', '--why-unknown'], ['keep', 'privateword', 'anotherword']],
+    [[...command, '--text', text, '--why-unknown=privatevalue'], ['privatevalue']],
+  ] as const)('does not repeat unquoted text or a value given to the boolean flag: %j', async (args, hidden) => {
+    await refused([...args], 'put each text between quotes', {}, [...hidden]);
+  });
+
+  it('refuses an invisible-only text or reason as empty', async () => {
+    await refused([...command, '--text', '\u200b', '--why-unknown'], '--text must not be empty');
+    await refused([...command, '--text', text, '--why', '\u200b'], '--why must not be empty');
+  });
+
+  it.each(['Precio del pedido', 'Order-Pricing'])('lists available capabilities for a malformed id: %s', async (id) => {
+    const args = ['note', 'change', id, '--text', text, '--why', why];
+    await refused(args, 'Available capabilities: order-pricing. Use one of them or create one:');
+    await refused(args, '\n    ctxdoc capability add --help\n');
+  });
+
+  it('explains the required reason, the length limit and the person default in the help', async () => {
+    const result = await run(['note', 'change', '--help']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    for (const words of ['Use either --why or --why-unknown', '2,000 characters together', 'A person leaves --agent out']) {
+      expect(result.stdout).toContain(words);
+    }
+  });
+
+  it('shows only the notes belonging to the requested capability', async () => {
+    expect((await run(['capability', 'add', 'billing', '--title', 'Billing', '--summary', 'Invoices.'])).code).toBe(0);
+    expect((await run(withReason)).code).toBe(0);
+    expect((await run(['note', 'change', 'billing', '--text', 'Invoice schedule', '--why-unknown'], { replace: later })).code).toBe(0);
+    for (const [id, own, other] of [['order-pricing', text, 'Invoice schedule'], ['billing', 'Invoice schedule', text]]) {
+      const { code, stdout, stderr } = await run(['show', id ?? '']);
+      expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+      expect(stdout).toContain(own);
+      expect(stdout).not.toContain(other);
+    }
+  });
+
+  it('shows the local day of one stored note in two process time zones', async () => {
+    const program = await buildProgram(workspace);
+    expect((await run(withReason, { replace: later })).code).toBe(0);
+    const before = await everyFile();
+    const env = {
+      ...process.env, CLAUDE_CODE_CHILD_SESSION: undefined, CODEX_CI: undefined, CLAUDECODE: undefined, CONTEXTDOC_STORE: undefined,
+    };
+    for (const [TZ, day] of [['UTC', '12 January'], ['Europe/Madrid', '13 January']] as const) {
+      const output = execFileSync(process.execPath, [program, 'show', 'order-pricing'], {
+        cwd: workspace, env: { ...env, TZ }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
+      });
+      expect(output).toContain(`Change, ${day} 2027 — Ada Lovelace`);
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('reports the mismatched capability id without telling the note author to create a duplicate', async () => {
+    expect((await run(withReason)).code).toBe(0);
+    const file = store('capabilities', 'order-pricing.yaml');
+    const yaml = await readFile(file, 'utf8');
+    await writeFile(file, yaml.replace('id: order-pricing', 'id: pricing'));
+    const result = await run(['lint']);
+    expect(result).toMatchObject({ code: 1, stderr: '' });
+    expect(result.stdout).toContain('id pricing is not the file name order-pricing');
+    expect(result.stdout).not.toContain('notes something in capability');
+  });
+
+  it('counts code points across text and reason, and reads a longer stored note', async () => {
+    const long = 'é'.repeat(1999);
+    expect(await run([...command, '--text', long, '--why', '🙂'])).toMatchObject({ code: 0, stderr: '' });
+    await refused([...command, '--text', long, '--why', '🙂é'], '2,001 characters together, and a note can have 2,000', {}, [long]);
+    const file = store('changes', '2026-12-17-chg-00000001.yaml');
+    await writeFile(file, (await readFile(file, 'utf8')).replace(long, `${long}éé`));
+    const shown = await run(['show', 'order-pricing']);
+    expect(shown).toMatchObject({ code: 0, stderr: '' });
+    expect(shown.stdout).toContain(`${long}éé`);
+    expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('shows notes after claims, newest first, without changing the persisted UTC time', async () => {
+    await run(bulkRule);
+    const early = { ids: { next: () => 'chg-00000008' } };
+    expect((await run([...withReason, '--agent', 'Claude Code'], { replace: early })).code).toBe(0);
+    expect((await run([...command, '--text', 'El envío es gratis desde 30 euros', '--why-unknown'], { replace: later })).code).toBe(0);
+    const before = await everyFile();
+    const shown = await run(['show', 'order-pricing']);
+    expect(shown).toMatchObject({ code: 0, stderr: '' });
+    expect(shown.stdout).toMatch(/Claims:[\s\S]*clm-00000002[\s\S]*Notes:[\s\S]*El envío[\s\S]*El descuento/);
+    expect(shown.stdout).toContain('Ada Lovelace');
+    expect(shown.stdout).toContain('Reason unknown');
+    expect(await everyFile()).toEqual(before);
+    expect(await readFile(store('changes', '2027-01-12-chg-00000009.yaml'), 'utf8')).toContain('recordedAt: 2027-01-12T23:30:00Z');
+  });
+
+  it('checks a valid note, identifies an absent capability and accepts a note deleted by hand', async () => {
+    expect((await run(withReason)).code).toBe(0);
+    for (const check of ['lint', 'check']) expect(await run([check])).toMatchObject({ code: 0, stderr: '' });
+    const file = store('changes', '2026-12-17-chg-00000001.yaml');
+    await writeFile(file, (await readFile(file, 'utf8')).replace('capability: order-pricing', 'capability: missing'));
+    for (const check of ['lint', 'check']) {
+      const result = await run([check]);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toContain('changes/2026-12-17-chg-00000001.yaml');
+      expect(result.stdout).toContain('capability missing');
+    }
+    await rm(file);
+    for (const check of ['lint', 'check']) expect(await run([check])).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe('ctxdoc note decision', () => {
+  const command = ['note', 'decision', 'order-pricing'];
+  const text = 'Los avisos van solo por correo';
+  const why = 'todos los clientes tienen correo';
+  const discarded = 'SMS, por el precio';
+  const withReason = [...command, '--text', text, '--why', why];
+  const changeFile = store.bind(undefined, 'changes', '2026-12-17-chg-00000001.yaml');
+
+  beforeEach(initWithCapability);
+
+  it('saves one decision record and shows the reason, rejected option, author and day', async () => {
+    const before = await everyFile();
+    const result = await run([...withReason, '--alternative', discarded, '--agent', 'Example Agent'], { env: { CODEX_CI: '1' } });
+    expect(result).toEqual({ code: 0, stderr: '', stdout: [
+      'Noted in order-pricing:',
+      '- Decision, 17 December 2026 — Example Agent (agent, not validated)',
+      '  Los avisos van solo por correo',
+      '  Reason: todos los clientes tienen correo',
+      '  Discarded: SMS, por el precio',
+      '',
+    ].join('\n') });
+    expect(await readFile(changeFile(), 'utf8')).toBe([
+      'contextdoc: 1',
+      'id: chg-00000001',
+      'actor:',
+      '  type: agent',
+      '  name: Example Agent',
+      'delta:',
+      '  - op: note',
+      '    kind: decision',
+      '    capability: order-pricing',
+      '    recordedAt: 2026-12-17T10:00:00Z',
+      '    text: Los avisos van solo por correo',
+      '    why: todos los clientes tienen correo',
+      '    alternatives:',
+      '      - SMS, por el precio',
+      '',
+    ].join('\n'));
+    expect((await everyFile()).filter(([file]) => file !== changeFile())).toEqual(before);
+    const shown = await run(['show', 'order-pricing']);
+    expect(shown).toMatchObject({ code: 0, stderr: '' });
+    expect(shown.stdout).toContain(result.stdout.slice(result.stdout.indexOf('- Decision')));
+  });
+
+  it('leaves both optional fields out for a person with an unknown reason and nothing discarded', async () => {
+    const result = await run([...command, '--text', text, '--why-unknown']);
+    expect(result).toEqual({ code: 0, stderr: '', stdout: [
+      'Noted in order-pricing:',
+      '- Decision, 17 December 2026 — Ada Lovelace',
+      '  Los avisos van solo por correo',
+      '  Reason unknown',
+      '',
+    ].join('\n') });
+    const saved = await readFile(changeFile(), 'utf8');
+    expect(saved).not.toContain('why:');
+    expect(saved).not.toContain('alternatives:');
+  });
+
+  it('keeps three discarded options in the order entered, including a single leading hyphen', async () => {
+    const result = await run([...withReason, '--alternative', 'SMS', '--alternative', '-5 %', '--alternative', 'App']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('  Discarded: SMS\n  Discarded: -5 %\n  Discarded: App\n');
+    expect(await readFile(changeFile(), 'utf8')).toContain('    alternatives:\n      - SMS\n      - -5 %\n      - App\n');
+  });
+
+  const atLimit = [...command, '--text', 'é'.repeat(1997), '--why', '🙂', '--alternative', 'a', '--alternative'];
+
+  it('saves 2,000 code points across text, reason and two discarded options', async () => {
+    const result = await run([...atLimit, 'b']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('  Reason: 🙂\n  Discarded: a\n  Discarded: b\n');
+    expect(await readFile(changeFile(), 'utf8')).toContain('    alternatives:\n      - a\n      - b\n');
+  });
+
+  it.each([
+    ['missing reason', [...command, '--text', text], 'give either --why <text> or --why-unknown'],
+    ['both reasons', [...withReason, '--why-unknown'], 'give either --why <text> or --why-unknown'],
+    ['empty alternative', [...withReason, '--alternative', ''], '--alternative must not be empty'],
+    ['spaces in alternative', [...withReason, '--alternative', '  '], '--alternative must not be empty'],
+    ['invisible alternative', [...withReason, '--alternative', '\u200b'], '--alternative must not be empty'],
+    ['multiline alternative', [...withReason, '--alternative', 'first\nsecond'], 'alternatives[0]: has a line break'],
+    ['missing alternative value', [...withReason, '--alternative'], "option '--alternative <text>' argument missing"],
+    ['consumed agent', [...withReason, '--alternative', '--agent'], 'missing a value for --alternative before --agent'],
+    ['consumed reason', [...command, '--text', text, '--alternative', '--why=reason'], 'missing a value for --alternative before --why'],
+    ['consumed text', [...withReason, '--alternative', '--text=words'], 'missing a value for --alternative before --text'],
+    ['consumed alternative', [...withReason, '--alternative', '--alternative=SMS'], 'missing a value for --alternative before --alternative'],
+    ['consumed option in a later alternative', [...withReason, '--alternative', discarded, '--alternative', '--agent=Example'], 'missing a value for --alternative before --agent'],
+    ['consumed alternative in text', [...command, '--text', '--alternative=SMS', '--why', why], 'missing a value for --text before --alternative'],
+    ['consumed alternative in reason', [...command, '--text', text, '--why', '--alternative=SMS'], 'missing a value for --why before --alternative'],
+    ['empty later alternative', [...withReason, '--alternative', discarded, '--alternative', ''], '--alternative must not be empty'],
+    ['2,001 characters', [...atLimit, 'b🙂'], '2,001 characters together, and a note can have 2,000. Nothing was saved: say it in fewer words, or note each decision on its own'],
+    ['missing capability', ['note', 'decision', 'missing', ...withReason.slice(3)], 'Available capabilities: order-pricing'],
+  ] as const)('refuses %s without changing the store', async (_label, args, advice) => {
+    const before = await everyFile();
+    const result = await run([...args]);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain(advice);
+    expect(result.stderr).not.toContain(text);
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it.each(['CODEX_CI', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDECODE'])('refuses %s without an agent name', async (mark) => {
+    const before = await everyFile();
+    const result = await run(withReason, { env: { [mark]: '1' } });
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    expect(result.stderr).toContain('give its name with --agent <name>, or --agent unknown');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('prints only fixed commands, on lines of their own at a narrow terminal width', async () => {
+    const before = await everyFile();
+    const terminal = { input: false, columns: () => 20, ask: () => Promise.reject(new Error('asked for an answer')) };
+    const missing = await run(['note', 'decision', 'missing', ...withReason.slice(3)], { replace: { terminal } });
+    expect(missing).toMatchObject({ code: 2, stdout: '' });
+    expect(missing.stderr.split('\n')).toContain('    ctxdoc capability add --help');
+    const malformed = await run([...withReason, '--why-unknown=privatevalue'], { replace: { terminal } });
+    expect(malformed).toMatchObject({ code: 2, stdout: '' });
+    expect(malformed.stderr.split('\n')).toContain('    ctxdoc note decision --help');
+    expect(malformed.stderr).not.toContain('privatevalue');
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('lists the new command and explains the decision options', async () => {
+    const parent = await run(['note', '--help']);
+    expect(parent).toMatchObject({ code: 0, stderr: '' });
+    expect(parent.stdout).toContain('decision');
+    const help = await run(['note', 'decision', '--help']);
+    expect(help).toMatchObject({ code: 0, stderr: '' });
+    for (const words of ['--alternative <text>', 'repeatable', 'Use either --why or --why-unknown', '2,000 characters together', 'A person leaves --agent out']) {
+      expect(help.stdout).toContain(words);
+    }
+  });
+});
+
+describe.each(['change', 'decision'] as const)('note %s review corrections', (kind) => {
+  const command = ['note', kind, 'order-pricing'];
+  const withText = [...command, '--text', 'First text'];
+  const withReason = [...withText, '--why', 'First reason'];
+  const isDecision = kind === 'decision';
+
+  beforeEach(initWithCapability);
+
+  async function refusal(args: string[]): Promise<string> {
+    const before = await everyFile();
+    const result = await run(args);
+    expect(await everyFile()).toEqual(before);
+    expect(result).toMatchObject({ code: 2, stdout: '' });
+    return result.stderr;
+  }
+
+  it('refuses a consumed option as an agent name, bare or with a value', async () => {
+    const flags = ['--text', '--why', '--why-unknown', '--agent', '--help', '-h', ...(isDecision ? ['--alternative'] : [])];
+    for (const flag of flags) {
+      for (const value of [flag, flag + '=privatevalue']) {
+        const stderr = await refusal([...withReason, '--agent', value]);
+        expect(stderr).toContain('missing a value for --agent before ' + flag + '.');
+        expect(stderr).not.toContain('privatevalue');
+      }
+    }
+    expect(await refusal([...withReason, '--agent'])).toContain("option '--agent <name>' argument missing");
+  });
+
+  it.each([
+    ['--text', ['--text', 'Second text']],
+    ['--why', ['--why=Second reason']],
+    ['--why-unknown', ['--why-unknown']],
+    ['--agent', ['--agent=Second Author']],
+  ] as const)('refuses repeated %s and identifies the option', async (flag, second) => {
+    const first = flag === '--why-unknown' ? [...withText, flag] : flag === '--agent' ? [...withReason, flag, 'First Author'] : withReason;
+    const stderr = await refusal([...first, ...second]);
+    expect(stderr).toContain(flag + ' was given twice');
+    expect(stderr).not.toContain('Second');
+    if (isDecision) expect(stderr).toContain('Only --alternative can be repeated');
+    else expect(stderr).not.toContain('--alternative');
+  });
+
+  it('puts the id problem before the creation hint and prints runnable help immediately after it', async () => {
+    const stderr = await refusal(['note', kind, 'Order Pricing', ...withReason.slice(3)]);
+    expect(stderr).toMatch(/^ {2}id: must be a kebab-case slug[^\n]*\nctxdoc: [^\n]*create one:\n {4}ctxdoc capability add --help\n$/);
+    const help = await run(['capability', 'add', '--help']);
+    expect(help).toMatchObject({ code: 0, stderr: '' });
+    expect(help.stdout).toContain('--title');
+  });
+
+  it('fits help at 80 columns and does not display an empty default', async () => {
+    const terminal = { input: true, columns: () => 80, ask: () => Promise.reject(new Error('asked for an answer')) };
+    const help = await run(['note', kind, '--help'], { replace: { terminal } });
+    expect(help).toMatchObject({ code: 0, stderr: '' });
+    expect(help.stdout).toContain('\nUse either --why or --why-unknown.\n');
+    expect(help.stdout.split('\n').every((line) => line.length <= 80)).toBe(true);
+    expect(help.stdout).not.toContain('(default: [])');
+  });
+});
+
+describe('diagnostics for unreadable change records', () => {
+  const file = '2027-01-12-chg-4t7m2x9k.yaml';
+  const path = `changes/${file}`;
+  const short = [
+    'contextdoc: 1', 'id: chg-4t7m2x9k', 'actor:', '  type: agent', '  name: Claude Code',
+  ].join('\n') + '\n';
+  const legacy = short + 'origin: manual\nintent: A change\ndecisions: []\nrules: []\nrefs:\n  commits: []\nfiles: []\nstatus: applied\n';
+  const link = 'delta:\n  - op: link\n    claim: clm-00000001\n    recordedAt: 2027-01-12T17:41:09Z\n    anchors:\n      - target: src/pricing.ts\n        mode: file\n        fingerprint: v1:pricing\n';
+
+  beforeEach(async () => {
+    expect((await run(['init'])).code).toBe(0);
+    await mkdir(store('changes'));
+  });
+
+  it('tells both checks to update for a short record with an unknown operation, not to recover or remove it', async () => {
+    await writeFile(store('changes', file), short + 'delta:\n  - op: reason\n');
+    const before = await everyFile();
+    for (const command of ['lint', 'check']) {
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 1, stderr: '' });
+      expect(result.stdout).toContain(`${path}: has a field or an operation that this version does not know: update ContextDoc to read it\n`);
+      expect(result.stdout).toContain('update ContextDoc, because a newer version wrote it. Leave the file as it is');
+      expect(result.stdout).not.toMatch(/put .*back|take .*out/);
+    }
+    expect(await everyFile()).toEqual(before);
+  });
+
+  it('does not overlook a present but invalid value beside an unknown operation', async () => {
+    await writeFile(store('changes', file), short + 'refs: null\ndelta:\n  - op: reason\n');
+    for (const command of ['lint', 'check']) {
+      const result = await run([command]);
+      expect(result).toMatchObject({ code: 1, stderr: '' });
+      expect(result.stdout).toContain(`${path}: refs: Invalid input: expected object, received null\n`);
+      expect(result.stdout).toContain('cannot be read as a change record: put it back from git as it was');
+      expect(result.stdout).not.toContain('update ContextDoc');
+    }
+  });
+
+  it.each([
+    ['broken legacy record', legacy + link.replace('clm-00000001', 'wrong'), 'delta[0].claim: must be clm- and 8 characters of lowercase Crockford base32'],
+    ['note with no text', short + 'delta:\n  - op: note\n    kind: change\n    capability: order-pricing\n    recordedAt: 2027-01-12T17:41:09Z\n', 'delta[0].text: Invalid input: expected string, received undefined'],
+    ['legacy record with no intent', legacy.replace('intent: A change\n', '') + link, 'intent: Invalid input: expected string, received undefined'],
+  ])('keeps the existing diagnostics for a %s', async (_label, yaml, problem) => {
+    await writeFile(store('changes', file), yaml);
+    const before = await everyFile();
+    for (const command of ['lint', 'check']) {
+      const expected = [
+        `${path}: ${problem}`,
+        `${path}: cannot be read as a change record: put it back from git as it was, or take it out of changes/ if it never was one`,
+        ...(command === 'check' ? ['No claim was checked.', '2 problems in the store, named above.'] : []),
+        'These files stop every command that stores a name, an owner or an answer. What to do with each one:',
+        `  ${path}: the store is in no git repository, so there is nowhere to look for another version of it: no other copy of it was found, so if somebody changed it by hand, undo that change and do not delete it. If nobody did, correct what is wrong in it, and take it out of the store, in .contextdoc, only if it never was a change record.`,
+        'Then run ctxdoc lint again: it can name something that this was hiding.',
+      ];
+      expect(await run([command])).toEqual({ code: 1, stdout: `${expected.join('\n')}\n`, stderr: '' });
+    }
+    expect(await everyFile()).toEqual(before);
   });
 });
 

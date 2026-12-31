@@ -1,0 +1,20 @@
+{
+  "kind": "new",
+  "part": "Notes",
+  "summary": "People and agents can record a decision, its reason and what they discarded.",
+  "can": [
+    "Read the decision, reason and discarded options with the date and author in a capability’s notes."
+  ],
+  "rules": [
+    "Give the reason or say that it is unknown. A decision does not need a discarded option.",
+    "The decision, reason and discarded options may have up to 2,000 characters together."
+  ],
+  "try": [
+    "From the root of a clean clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
+    "Make a temporary store. Keep using the same shell for the remaining steps. Run: `TRY_STORE=$(mktemp -d) && node packages/cli/dist/bin.js --store \"$TRY_STORE\" init </dev/null`",
+    "Add the customer notice capability. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" capability add customer-notice --title \"Aviso al cliente\" --summary \"Cómo se avisa al cliente.\"`",
+    "Record a decision as an agent. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision customer-notice --text \"Los avisos van solo por correo\" --why \"todos los clientes tienen correo\" --alternative \"SMS, por el precio\" --agent \"Example Agent\"`",
+    "Record a decision as a person, with no known reason or discarded option. Run: `(unset CLAUDE_CODE_CHILD_SESSION CODEX_CI CLAUDECODE; CONTEXTDOC_ACTOR_NAME=\"Example Author\" node packages/cli/dist/bin.js --store \"$TRY_STORE\" note decision customer-notice --text \"El asunto empieza con el número del pedido\" --why-unknown)`",
+    "Read both decisions. The agent’s note includes the not validated mark and a Discarded line. The person’s note has no Discarded line and says Reason unknown. Run: `node packages/cli/dist/bin.js --store \"$TRY_STORE\" show customer-notice`"
+  ]
+}

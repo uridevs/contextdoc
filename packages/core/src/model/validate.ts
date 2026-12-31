@@ -13,7 +13,7 @@ const schemaOf = {
 } as const;
 
 export type ModelKind = keyof typeof schemaOf;
-export type ModelOf<K extends ModelKind> = z.infer<(typeof schemaOf)[K]>;
+export type ModelOf<K extends ModelKind> = K extends 'changeRecord' ? schemas.ChangeRecord : z.infer<(typeof schemaOf)[K]>;
 
 // A problem reads "<path>: <what is wrong>", for example "claims[2].sources[0].type: ...".
 export type Validation<T> =
@@ -21,7 +21,7 @@ export type Validation<T> =
   | {
       ok: false;
       problems: string[];
-      /** Only when each problem is a field or an operation that this version does not know: a newer one may have written it. */
+      /** Unknown fields or operations; a record with an unknown operation need not have this version's required fields. */
       onlyUnknown?: true;
     };
 
@@ -34,19 +34,36 @@ export function validateModel<K extends ModelKind>(kind: K, data: unknown): Vali
       return { ok: false, problems: [`contextdoc: written by a newer ContextDoc (format ${String(newer)}): update ContextDoc to read it`] };
     }
   }
-  const result = schemaOf[kind].safeParse(data);
+  const result = (kind === 'changeRecord' && hasNote(data) ? schemas.noteRecord : schemaOf[kind]).safeParse(data);
   if (result.success) {
     return { ok: true, value: result.data as ModelOf<K> };
   }
   const { issues } = result.error;
-  return { ok: false, problems: issues.flatMap(describeIssue), ...(issues.every((issue) => isUnknown(issue, data)) && { onlyUnknown: true }) };
+  const hasUnknownOperation = kind === 'changeRecord' && issues.some((issue) => isUnknownOperation(issue, data));
+  const onlyUnknown = issues.every((issue) => issue.code === 'unrecognized_keys' || isUnknownOperation(issue, data)
+    || (hasUnknownOperation && isMissing(issue.path, data)));
+  return { ok: false, problems: issues.flatMap(describeIssue), ...(onlyUnknown && { onlyUnknown: true }) };
 }
 
-function isUnknown(issue: z.core.$ZodIssue, data: unknown): boolean {
-  if (issue.code === 'unrecognized_keys') return true;
+// Keep the diagnostics of the other record shape, including ones from a later version.
+function hasNote(data: unknown): boolean {
+  const delta = (data as { delta?: unknown } | null)?.delta;
+  return Array.isArray(delta) && delta.some((operation: unknown) => (operation as { op?: unknown } | null)?.op === 'note');
+}
+
+function isUnknownOperation(issue: z.core.$ZodIssue, data: unknown): boolean {
   if (issue.code !== 'invalid_union' || issue.path.at(-1) !== 'op') return false;
-  const operation = issue.path.reduce<unknown>((value, key) => (value as Record<PropertyKey, unknown>)[key], data);
-  return typeof operation === 'string';
+  return typeof valueAt(issue.path, data) === 'string';
+}
+
+function isMissing(path: readonly PropertyKey[], data: unknown): boolean {
+  const key = path.at(-1);
+  const parent = valueAt(path.slice(0, -1), data);
+  return key !== undefined && typeof parent === 'object' && parent !== null && !Object.hasOwn(parent, key);
+}
+
+function valueAt(path: readonly PropertyKey[], data: unknown): unknown {
+  return path.reduce<unknown>((value, key) => (value as Record<PropertyKey, unknown> | null | undefined)?.[key], data);
 }
 
 // A file from a newer ContextDoc is refused before its fields are read: they may mean other things.

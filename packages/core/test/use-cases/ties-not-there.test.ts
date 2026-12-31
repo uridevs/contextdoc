@@ -152,6 +152,7 @@ async function asIfAdded(file: string): Promise<string> {
   const [of, to] = await Promise.all([id, added].map(async (name) => {
     const read = parseDocument('changeRecord', (await store.read('change', name)) ?? '');
     if (!read.ok) throw new Error(read.problems.join());
+    if (!('status' in read.value)) throw new Error('expected a claim record');
     return read.value;
   }));
   if (of === undefined || to === undefined) throw new Error('a record is not there');
@@ -287,6 +288,7 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
   async function withoutIn(file: string, target: string): Promise<string> {
     const read = parseDocument('changeRecord', (await store.read('change', nameOf(file).replace('.yaml', ''))) ?? '');
     if (!read.ok) throw new Error(read.problems.join());
+    if (!('status' in read.value)) throw new Error('expected an answer record');
     const delta = read.value.delta.map((one) => (one.op === 'confirm' ? { ...one, anchors: one.anchors.filter((tie) => tie.target !== target) } : one));
     return serializeDocument('changeRecord', { ...read.value, delta });
   }
@@ -431,6 +433,7 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     const last = (await store.list('change')).at(-1) ?? '';
     const read = parseDocument('changeRecord', (await store.read('change', last)) ?? '');
     if (!read.ok) throw new Error(read.problems.join());
+    if (!('status' in read.value)) throw new Error('expected an answer record');
     const delta = read.value.delta.map((one) => { const its = { ...one }; if (its.op === 'unlink') delete its.tests; return its; });
     await store.write('change', last, serializeDocument('changeRecord', { ...read.value, delta }));
     await takeOut(bulkTest);
