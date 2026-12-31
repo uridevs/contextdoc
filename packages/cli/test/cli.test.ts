@@ -129,8 +129,8 @@ describe('ctxdoc journal', () => {
     const journal = await run(['journal'], withoutGit);
     const entries = journal.stdout.match(/^- (?:Change|Decision) chg-[0-9a-z]{8},[^\n]*\n(?: {2}[^\n]*\n)+/gm) ?? [];
     expect(entries).toHaveLength(3);
-    expect(entries[0]).toContain('  Capability: Precio del pedido\n  Keep one price.\n');
-    expect(entries[2]).toContain('  Capability: Avisos\n  Use email.\n  Reason: It leaves a record.\n  Discarded: Use SMS.\n');
+    expect(entries[0]).toContain('  Capability: Precio del pedido (order-pricing)\n  Keep one price.\n');
+    expect(entries[2]).toContain('  Capability: Avisos (billing)\n  Use email.\n  Reason: It leaves a record.\n  Discarded: Use SMS.\n');
     const expected = { code: 0, stdout: `${entries[0] ?? ''}${entries[2] ?? ''}`, stderr: '' };
     expect(await run(['journal', '--decisions'], withoutGit)).toEqual(expected);
     expect(await run(['journal', '--decisions', '--decisions'], withoutGit)).toEqual(expected);
@@ -213,15 +213,15 @@ describe('ctxdoc journal', () => {
       });
       expect(output).toBe([
         `- Change chg-00000011, ${day} 2027 — Example One (agent, not validated)`,
-        '  Capability: Precio del pedido',
+        '  Capability: Precio del pedido (order-pricing)',
         '  El descuento empieza en seis ejemplares.',
         '  Reason: con cinco se perdía dinero',
         `- Change chg-00000013, ${day} 2027 — Example One (agent, not validated)`,
-        '  Capability: Avisos',
+        '  Capability: Avisos (billing)',
         '  Se añadió un aviso.',
         '  Reason unknown',
         '- Decision chg-00000012, 9 January 2027 — Pedro Example',
-        '  Capability: Avisos',
+        '  Capability: Avisos (billing)',
         '  Avisar por correo.',
         '  Reason: Queda por escrito.',
         '  Discarded: Avisar por teléfono.',
@@ -250,7 +250,7 @@ describe('ctxdoc journal', () => {
     } });
     const result = { code, stdout, stderr };
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain('  Capability: Precio del pedido\n  Price changed.\n');
+    expect(result.stdout).toContain('  Capability: Precio del pedido (order-pricing)\n  Price changed.\n');
     expect(result.stdout).toContain('  Capability: not-there\n  Still shown without a title.\n');
     expect(result.stdout).toContain('  Capability: billing\n  Still shown with a broken capability.\n');
     for (const file of ['changes/broken.yaml', 'changes/newer.yaml', 'changes/empty.yaml']) {
@@ -376,7 +376,7 @@ describe('ctxdoc journal', () => {
     expect(result).toMatchObject({ code: 0, stderr: '' });
     expect(result.stdout).not.toContain('\u001b');
     const unwrapped = result.stdout.replaceAll(/\n {6}/g, '');
-    expect(unwrapped).toContain('Capability: Precio {U+001B}[31m del pedido');
+    expect(unwrapped).toMatch(/Capability: Precio \{U\+001B\}\[31m del pedido\s*\(order-pricing\)\n/);
     expect(unwrapped).toContain('ahora no hay colores aunque el texto siga después.');
     expect(result.stdout.split('\n').every((line) => line.length < 40)).toBe(true);
   });

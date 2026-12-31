@@ -78,7 +78,7 @@ it.each(['change', 'decision'] as const)('adds a reason without changing the %s 
   const header = `- ${kind === 'change' ? 'Change' : 'Decision'} ${note}, 12 January 2027 — Example (agent, not validated)`;
   const words = `  Reason: ${why} — Pedro, 20 January 2027\n`;
   expect(await run(['journal', 'pricing'])).toEqual({
-    code: 0, stdout: `${header}\n  Capability: Pricing\n  Un precio nuevo.\n${words}`, stderr: '',
+    code: 0, stdout: `${header}\n  Capability: Pricing (pricing)\n  Un precio nuevo.\n${words}`, stderr: '',
   });
   expect((await run(['show', 'pricing'])).stdout).toContain(`${header}\n  Un precio nuevo.\n${words}`);
   const shown = await run(['show', 'pricing', '--json']);

@@ -71,10 +71,10 @@ it('keeps only the named capability in the same journal order, in both modes', a
   await nextNote(3, 'change', 'pricing', 'A new price.');
   await nextNote(4, 'decision', 'billing', 'Send an email.');
   const before = await contents();
-  const price = entry('Change', 13, 'Precio del pedido', 'A new price.');
-  const pricingDecision = entry('Decision', 11, 'Precio del pedido', 'One price.');
-  const bill = entry('Change', 12, 'Aviso al cliente', 'A new notice.');
-  const billingDecision = entry('Decision', 14, 'Aviso al cliente', 'Send an email.');
+  const price = entry('Change', 13, 'Precio del pedido (pricing)', 'A new price.');
+  const pricingDecision = entry('Decision', 11, 'Precio del pedido (pricing)', 'One price.');
+  const bill = entry('Change', 12, 'Aviso al cliente (billing)', 'A new notice.');
+  const billingDecision = entry('Decision', 14, 'Aviso al cliente (billing)', 'Send an email.');
   for (const [args, stdout] of [
     [['pricing'], price + pricingDecision], [['pricing', '--decisions'], pricingDecision],
     [['billing'], billingDecision + bill], [['--decisions', 'billing'], billingDecision],
@@ -82,6 +82,35 @@ it('keeps only the named capability in the same journal order, in both modes', a
   ] as const) {
     expect(await run(...args)).toEqual({ code: 0, stdout, stderr: '', combined: stdout });
   }
+  expect(await contents()).toEqual(before);
+});
+
+it('distinguishes capabilities with the same title in both journal modes', async () => {
+  await writeFile(capabilityPath('notices'), serializeDocument('capability', {
+    contextdoc: 1, id: 'notices', title: 'Aviso al cliente', summary: 'Example.', paths: [], owners: [], claims: [],
+  }));
+  await nextNote(1, 'decision', 'billing', 'Send a receipt.');
+  await nextNote(2, 'decision', 'notices', 'Send a reminder.');
+  const before = await contents();
+  const billing = entry('Decision', 11, 'Aviso al cliente (billing)', 'Send a receipt.');
+  const notices = entry('Decision', 12, 'Aviso al cliente (notices)', 'Send a reminder.');
+  for (const [args, stdout] of [
+    [[], notices + billing], [['--decisions'], notices + billing],
+    [['billing'], billing], [['notices'], notices],
+  ] as const) {
+    expect(await run(...args)).toEqual({ code: 0, stdout, stderr: '', combined: stdout });
+  }
+  expect(await contents()).toEqual(before);
+});
+
+it('prints both title and id when the title is the id', async () => {
+  await writeFile(capabilityPath('pricing'), serializeDocument('capability', {
+    contextdoc: 1, id: 'pricing', title: 'pricing', summary: 'Example.', paths: [], owners: [], claims: [],
+  }));
+  await nextNote(1, 'decision', 'pricing', 'One price.');
+  const before = await contents();
+  const stdout = entry('Decision', 11, 'pricing (pricing)', 'One price.');
+  expect(await run()).toEqual({ code: 0, stdout, stderr: '', combined: stdout });
   expect(await contents()).toEqual(before);
 });
 
@@ -121,7 +150,7 @@ it.each(['pricing', 'billing', undefined])('names an unreadable record when the 
   if (noted !== undefined) await nextNote(1, 'decision', noted, 'A decision.');
   await writeFile(join(store, 'changes', 'broken.yaml'), Buffer.from([255]));
   const before = await contents();
-  const stdout = noted === 'pricing' ? entry('Decision', 11, 'Precio del pedido', 'A decision.') : '';
+  const stdout = noted === 'pricing' ? entry('Decision', 11, 'Precio del pedido (pricing)', 'A decision.') : '';
   for (const args of [['pricing'], ['pricing', '--decisions']]) {
     const result = await run(...args);
     expect(result).toMatchObject({ code: 1, stdout });
@@ -150,7 +179,7 @@ it.each(['missing', 'unreadable'] as const)('handles a %s capability with notes 
       : /capabilities[\\/]pricing\.yaml cannot be read as this capability\n/);
     expect(result.combined).toBe(stdout + result.stderr);
   }
-  const billing = entry('Decision', 13, 'Aviso al cliente', 'Send an email.');
+  const billing = entry('Decision', 13, 'Aviso al cliente (billing)', 'Send an email.');
   expect(await run('billing')).toEqual({ code: 0, stdout: billing, stderr: '', combined: billing });
   expect(await run('billing', '--decisions')).toEqual({ code: 0, stdout: billing, stderr: '', combined: billing });
   expect(await contents()).toEqual(before);
@@ -168,7 +197,7 @@ it.each(['missing', 'unreadable'] as const)('handles a %s capability without not
       ? /Available capability ids: billing\n/
       : /capabilities[\\/]pricing\.yaml cannot be read as this capability\n/);
   }
-  const billing = entry('Change', 11, 'Aviso al cliente', 'A new notice.');
+  const billing = entry('Change', 11, 'Aviso al cliente (billing)', 'A new notice.');
   expect(await run('billing')).toEqual({ code: 0, stdout: billing, stderr: '', combined: billing });
   expect(await contents()).toEqual(before);
 });
