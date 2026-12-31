@@ -79,6 +79,8 @@ const BUG = 70;
 const STOPPED = 130;
 
 const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
+const noteKindFirst = 'ctxdoc: put change or decision first, right after note. Nothing was saved';
+const noteTextOptionWithValue = /^--(?:text|why|alternative)=/;
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
@@ -115,7 +117,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       writeOut: environment.stdout,
       writeErr: environment.stderr,
       outputError: (message) => {
-        outError(...usageError(message));
+        // A text option before note prevents Commander from dispatching to the note command.
+        const firstOther = program.args.findIndex((arg) => !noteTextOptionWithValue.test(arg));
+        if (firstOther > 0 && program.args[firstOther] === 'note' && message.startsWith('error: unknown option')) {
+          outError(noteKindFirst);
+        } else {
+          outError(...usageError(message));
+        }
       },
     })
     .showHelpAfterError(false);
@@ -308,7 +316,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Created ${documentPath('capability', added.id)}`);
     });
 
-  const note = program.command('note').description('record a change or a decision and why');
+  const note = program.command('note').description('record a change or a decision and why')
+    .configureOutput({ outputError: () => { outError(noteKindFirst); } });
   for (const kind of ['change', 'decision'] as const) {
     const decision = kind === 'decision';
     const command = note.command(kind)

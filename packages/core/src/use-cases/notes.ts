@@ -43,7 +43,7 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
   const last = parts.pop();
   if (last !== undefined) {
     const where = parts.length === 0 ? last : `${parts.join(', ')} and ${last}`;
-    throw new CommandError(`An e-mail or something that looks like one is in ${where}. An @ joined to the text before and after it can count as an e-mail. Nothing was saved: note it without the e-mail.`);
+    throw new CommandError(`e-mail or something that looks like one in ${where}. A quote or backtick just before @ counts too. Nothing was saved: remove the e-mail. For other text, leave out @ or put a space before it`);
   }
   assertNoteLength(input);
   const nameProblem = whyNotOneLine(given.name);
