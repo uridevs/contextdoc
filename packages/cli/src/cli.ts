@@ -684,7 +684,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('journal')
-    .description("read change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability cannot be read. Exits 2 for an invalid id or a capability with no file or notes.")
+    .description("read change and decision notes, newest first, with their local day and capability. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability file or the capabilities folder cannot be read. An invalid id or more than one id exits 2 without reading records. If a capability has neither a file nor readable notes, the journal lists the available ids. It exits 2 if all records could be read and 1 if any could not.")
     .usage('[capability] [--decisions]')
     .argument('[capability...]', 'the id of one capability; omit it to read the whole journal')
     .option('--decisions', 'show only noted decisions, not decision claims')
@@ -713,13 +713,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           return undefined;
         });
         const byName = new Map(files?.map((file) => [file.name, file]));
-        const refuseCapability = (message: string): void => {
+        const capabilityChoices = (): string => {
           const { extension } = storeLayout.capability;
           const available = (files ?? []).flatMap(({ name }) => name.endsWith(extension)
             ? [name.slice(0, -extension.length)].filter(validCapabilityId) : []);
-          const choices = files === undefined ? 'Available capability ids could not be read.'
+          return files === undefined ? 'Available capability ids could not be read.'
             : available.length === 0 ? 'There are no capabilities.' : `Available capability ids: ${available.join(', ')}`;
-          outError(`ctxdoc: ${message}.`, choices, 'For usage, run:', { command: 'ctxdoc journal --help' });
+        };
+        const refuseCapability = (message: string): void => {
+          outError(`ctxdoc: ${message}.`, capabilityChoices(), 'For usage, run:', { command: 'ctxdoc journal --help' });
           exitCode = BAD_USAGE;
         };
         if (refusal !== undefined) {
@@ -742,11 +744,16 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           return label;
         };
         if (capability !== undefined && notes.length === 0) {
-          if (byName.has(basename(documentPath('capability', capability)))) {
+          const hasFile = byName.has(basename(documentPath('capability', capability)));
+          if (hasFile) {
             labelOf(capability);
           } else if (problems.size === 0) {
             refuseCapability(`capability ${capability} does not exist`);
             return;
+          }
+          if (!hasFile && files !== undefined) {
+            problems.add(`capability ${capability} has no file`);
+            problems.add(capabilityChoices());
           }
         }
         for (const note of notes) {

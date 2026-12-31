@@ -204,3 +204,51 @@ it('says there are no capability ids to choose from in an empty store', async ()
   expect(result.stderr).toContain('There are no capabilities.\n');
   expect(await contents()).toEqual(before);
 });
+
+it.each([[], ['--decisions']].map((flags) => ({ flags })))(
+  'distinguishes a missing capability from alfa beside an unreadable record ($flags)', async ({ flags }) => {
+    await writeFile(capabilityPath('alfa'), serializeDocument('capability', {
+      contextdoc: 1, id: 'alfa', title: 'Alfa', summary: 'Example.', paths: [], owners: [], claims: [],
+    }));
+    await writeFile(join(store, 'changes', '2027-01-01-chg-aaaaaaaa.yaml'), 'a: [\n');
+    const before = await contents();
+    const known = await run('alfa', ...flags);
+    const missing = await run('nope', ...flags);
+    expect(known).toMatchObject({ code: 1, stdout: '' });
+    expect(known.stderr).toMatch(/2027-01-01-chg-aaaaaaaa\.yaml cannot be read as a change record\n/);
+    expect(known.stderr).not.toMatch(/no file|Available capability ids:/);
+    expect(missing).toMatchObject({ code: 1, stdout: '' });
+    expect(missing.stderr).toMatch(/2027-01-01-chg-aaaaaaaa\.yaml cannot be read as a change record\n/);
+    expect(missing.stderr).toContain('ctxdoc: capability nope has no file\n');
+    expect(missing.stderr).toContain('ctxdoc: Available capability ids: alfa, billing, pricing\n');
+    expect(await contents()).toEqual(before);
+  },
+);
+
+it.each([[], ['--decisions']].map((flags) => ({ flags })))(
+  'does not claim a capability is missing if the folder cannot be read ($flags)', async ({ flags }) => {
+    await writeFile(join(store, 'changes', '2027-01-01-chg-aaaaaaaa.yaml'), 'a: [\n');
+    await rm(join(store, 'capabilities'), { recursive: true });
+    await writeFile(join(store, 'capabilities'), 'not a directory');
+    const before = await contents();
+    const known = await run('alfa', ...flags);
+    expect(known).toMatchObject({ code: 1, stdout: '' });
+    expect(known.stderr).toMatch(/2027-01-01-chg-aaaaaaaa\.yaml cannot be read as a change record\n/);
+    expect(known.stderr).toContain('capabilities is not a folder');
+    expect(known.stderr).not.toMatch(/no file|does not exist|Available capability ids:/);
+    expect(await run('nope', ...flags)).toEqual(known);
+    expect(await contents()).toEqual(before);
+  },
+);
+
+it.each([
+  { args: ['line\nbreak'], refusal: 'the capability id is not valid' },
+  { args: ['nope', 'alfa'], refusal: 'journal accepts only one capability id' },
+])('refuses $args without reading records or echoing the arguments', async ({ args, refusal }) => {
+  await writeFile(join(store, 'changes', '2027-01-01-chg-aaaaaaaa.yaml'), 'a: [\n');
+  await writeFile(capabilityPath('Odd Name'), 'a: [\n');
+  const before = await contents();
+  const stderr = `ctxdoc: ${refusal}.\nAvailable capability ids: billing, pricing\nFor usage, run:\n    ctxdoc journal --help\n`;
+  expect(await run(...args)).toEqual({ code: 2, stdout: '', stderr, combined: stderr });
+  expect(await contents()).toEqual(before);
+});

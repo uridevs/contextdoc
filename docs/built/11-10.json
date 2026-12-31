@@ -8,8 +8,10 @@
   ],
   "rules": [
     "When there are no matching notes and no problems, the journal tells you how to add a note.",
-    "When the id is invalid or unknown, the journal lists the available ids and exits 2.",
-    "An unreadable record is always reported; problems with other capabilities are not."
+    "An invalid id or more than one id exits 2 without reading records.",
+    "If a capability has neither a file nor readable notes, the journal lists the available ids and exits 2 if all records could be read, or 1 if any could not.",
+    "If the capabilities folder cannot be read, the journal reports that problem without saying the capability is missing.",
+    "When reading notes, the journal reports unreadable records but not problems with other capabilities."
   ],
   "try": [
     "From a clone with Node.js 22.13 or later and the pnpm dependencies installed, build the command. Run: `pnpm build`",
