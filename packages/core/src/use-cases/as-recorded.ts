@@ -353,8 +353,8 @@ interface Difference {
  * ties that link added. What no answer changes is always the one of the record that brought it.
  * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives. `wayBack`: what to say of having one back.
  */
-export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand'): string[] {
-  return [...inWords(claim, its, differences(claim, its)), ...whyNotTiedToAll(claim, its, notThere, wayBack)];
+export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can'): string[] {
+  return [...inWords(claim, its, differences(claim, its, letGo)), ...whyNotTiedToAll(claim, its, notThere, wayBack)];
 }
 
 /**
@@ -362,6 +362,12 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
  * and what to do with the claim says what comes first; the code was not looked at, and check does; or no answer takes the claim.
  */
 export type WayBack = 'a-yes' | 'what-to-do' | 'check-says' | 'by-hand';
+
+/**
+ * Whether unlink can let go of a tie, as far as whoever says it knows. While some code of the claim cannot be read or compared,
+ * it lets go only of that code; `check-says`: the code was not looked at.
+ */
+export type LetGoNow = 'can' | 'once-code-is-read' | 'check-says';
 
 /** The part of it that is about the ties that are not there. */
 export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, notThere: readonly TieNotThere[], wayBack: WayBack = 'by-hand'): string[] {
@@ -388,7 +394,10 @@ function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, way
       'check-says': 'ctxdoc check says what to do',
       'by-hand': `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`,
     }[wayBack],
-    inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was',
+    // Where an answer can be given, the same thing is said of a doubt that only a record has: the claim of a side that was kept whole
+    // never had the tie, so git has nothing to put back.
+    ...(wayBack === 'by-hand' && { inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was' }),
+    ...(wayBack !== 'by-hand' && { notByGit: true }),
   };
 }
 
@@ -397,7 +406,7 @@ export function filesOfTie(ties: TieNotThere['ties']): string[] {
   return [...new Set(ties.filter(({ tie }, index) => ties.findIndex((one) => same(one.tie, tie)) === index).map(({ file }) => file))];
 }
 
-function differences(claim: Claim, its: ClaimRecords): Difference[] {
+function differences(claim: Claim, its: ClaimRecords, letGo: LetGoNow): Difference[] {
   const { added } = its;
   const ties = tiesBesidesAnswers(its);
   if (claim.answeredIn === undefined) {
@@ -408,13 +417,13 @@ function differences(claim: Claim, its: ClaimRecords): Difference[] {
     return [
       ...fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['text', 'kind', 'audience', 'status']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)])),
       ...whyConfirmedByNobody(claim, added),
-      ...whyNotTiedAsRecorded(claim, ties),
+      ...whyNotTiedAsRecorded(claim, ties, letGo),
     ];
   }
   const brought = fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['kind', 'audience']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)]));
   // With no answer to compare with, the rest nobody knows, and why there is none is said apart.
   const before = tiesOfAnswersBefore(claim, its);
-  return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties, answersBack(claim, its), added, before))), ...brought];
+  return [...fewestOf(lastAnswersOf(claim, its).map((last) => whyNotAsAnswered(claim, last, ties, answersBack(claim, its), added, before, letGo))), ...brought];
 }
 
 /** The ties of a claim that its last answer does not speak of, as the first one before it that does has them: they were put back. */
@@ -481,7 +490,7 @@ function whyConfirmedByNobody({ status, provenance: { confirmedBy, confirmedAt }
   return reasons;
 }
 
-function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly RecordedTies[], back: AnswersBack, added: readonly Brought[], before: readonly RecordedTies[]): Difference[] {
+function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly RecordedTies[], back: AnswersBack, added: readonly Brought[], before: readonly RecordedTies[], letGo: LetGoNow): Difference[] {
   const { file, answer } = last;
   const its = { file, anchors: answer.anchors, tests: answer.tests ?? [] };
   const isNotIn = (ties: readonly { target: string }[]) => ({ target }: { target: string }): boolean => !isTo(target, ties);
@@ -492,7 +501,7 @@ function whyNotAsAnswered(claim: Claim, last: RecordedAnswer, others: readonly R
     ...whyAnotherStatus(claim, last),
     ...whyNotConfirmedSo(claim, last, back),
     ...whyAnEmailInWhatLetGo(last, back),
-    ...whyNotTiedAsRecorded(claim, [...tiesConfirmed(last, back), ...before, its, ...tiesFromBefore(last, back, others), ...later]),
+    ...whyNotTiedAsRecorded(claim, [...tiesConfirmed(last, back), ...before, its, ...tiesFromBefore(last, back, others), ...later], letGo),
   ];
 }
 
@@ -591,7 +600,7 @@ function emailInRecord(hasIt: string): Difference {
   return { is: `${hasIt}, whose actor has an email, and only names are stored`, mend: 'take that email out of that file', notByGit: true };
 }
 
-function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): Difference[] {
+function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[], letGo: LetGoNow = 'can'): Difference[] {
   const reasons: Difference[] = [];
   const code = whyNotTiedSo(claim.anchors, records.flatMap(({ file, anchors }) => anchors.map((tie) => ({ file, tie }))));
   const tests = whyNotTiedSo(claim.tests ?? [], records.flatMap(({ file, tests: ties }) => ties.map((tie) => ({ file, tie }))));
@@ -600,7 +609,11 @@ function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[]): D
   if (inNone.length > 0) {
     reasons.push({
       is: `is tied to ${inNone.join('; ')}, and no change record that can be read says so`,
-      mend: 'put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink',
+      mend: `put back the one that is missing, for example from git but not over another file${{
+        can: ', or let go of those ties with ctxdoc unlink',
+        'once-code-is-read': ', or, once all of the code of the claim can be read, let go of those ties with ctxdoc unlink',
+        'check-says': '. If it cannot be, ctxdoc check says what to do',
+      }[letGo]}`,
       notByGit: true,
     });
   }

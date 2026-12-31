@@ -171,8 +171,6 @@ const notYet = 'ctxdoc reaffirm cannot be done yet, and what to do with this cla
 /** The same when an answer that the claim does not go back to let it go. */
 const wasLetGoIn = (target: string, file: string, other: string): string =>
   `is not tied to ${target}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`;
-/** The same when only a record has a doubt, which putting back the tie alone would hide. */
-const inDoubt = 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was';
 const inLint = (line: string): string => line.replace(aYes, sends).replace(notYet, sends);
 /** Lint and check name it, with the claim, the target and the file, and show and the views have the claim in doubt. */
 async function isNamed(...reasons: readonly string[]): Promise<void> {
@@ -191,6 +189,28 @@ async function nothingIsNamed(status = 'inferred'): Promise<void> {
   expect(await problems()).toEqual([]);
   expect(await shown()).toMatchObject({ status });
 }
+
+describe('a tie that no record has, while other code cannot be read, which stops unlink', () => {
+  const added = 'src/new.ts';
+  const start = `capabilities/${pricing}.yaml: claim ${rule} is tied to ${added}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file`;
+  const inCheck = async (): Promise<string[]> => (await checkClaims({ store, anchoring })).problems.map(({ file, problem }) => `${file}: ${problem}`);
+  beforeEach(async () => {
+    code.set(added, 'new');
+    await link([price]);
+    await editClaim((claim) => ({ ...claim, anchors: [...claim.anchors, { target: added, mode: 'file', fingerprint: 'v1:new' }] }));
+  });
+
+  it('lint, which reads no code, sends to check, and check says to let go of it', async () => {
+    expect(await problems()).toEqual([`${start}. If it cannot be, ctxdoc check says what to do`]);
+    expect(await inCheck()).toEqual([`${start}, or let go of those ties with ctxdoc unlink`]);
+  });
+
+  it('check promises the unlink only once that code can be read', async () => {
+    code.set(price, 'unreadable');
+    expect(await inCheck()).toEqual([`${start}, or, once all of the code of the claim can be read, let go of those ties with ctxdoc unlink`]);
+    await expect(askToUnlink(context, asked({ targets: [added] }))).rejects.toThrow('until that is mended');
+  });
+});
 
 describe('a tie that is not in the claim is named, and puts it in doubt', () => {
   it('when only a record of link has it, also when its code had changed: taking it out ends no doubt', async () => {
@@ -305,8 +325,10 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     let other = '';
     await leftOut(async () => { other = await letGo({ targets: [notice] }); });
     await takeOut(notice);
-    const [is] = wasLetGoIn(notice, file, other).split(': a yes to');
-    await isNamed(`${String(is)}: ${inDoubt}`);
+    // The claim of the side that was kept does not have it, so there is nothing to put back from git.
+    await isNamed(wasLetGoIn(notice, file, other));
+    await confirmAsStillTrue();
+    await nothingIsNamed('confirmed');
   });
 
   it.each([['link', false], ['claim add', true]])('when an answer that let it go was left out, and it was taken out later: a tie of %s', async (_, ofAdd) => {
@@ -380,12 +402,14 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     expect(await problems()).toEqual([]);
   });
 
-  it('and to put the claim back from git is what is said when only a record has the doubt', async () => {
+  it('and the yes of reaffirm is what is said when only a record has the doubt, which that yes ends', async () => {
     await link([price, notice]);
     const file = await linkTest(taxTest);
     await leftOut(async () => { code.set(price, 'x'); await letGo({ targets: [price] }); code.set(price, 'sum'); });
     await takeOut(taxTest);
-    await isNamed(`is not tied to ${taxTest}, and ${file} has that tie: ${inDoubt}`);
+    await isNamed(isNot(taxTest, file));
+    await confirmAsStillTrue();
+    await nothingIsNamed('confirmed');
   });
 
   it('so it cannot be confirmed, and what is let go of it leaves it in doubt', async () => {

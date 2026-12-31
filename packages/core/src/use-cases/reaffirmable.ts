@@ -1,7 +1,7 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
 import { asCommand, visible } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type TieNotThere, type WayBack } from './as-recorded.js';
+import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -76,6 +76,13 @@ export function ifNobodyHasTheRecord(claim: Claim, recorded: Recorded, toMend: r
   if (first === undefined) return yes;
   // With nothing to do about it, something else is wrong that no answer changes.
   return first.whatToDo === undefined ? undefined : `once it is tied to its code, ${yes}`;
+}
+
+/** Whether unlink can let go of a tie that no record has: with code that cannot be read, it lets go only of that code. */
+export function letGoNow(toMend: readonly CodeToMend[] | undefined): LetGoNow {
+  // What a claim is tied to is only told apart from its records when it is looked at.
+  if (toMend === undefined) return 'check-says';
+  return toMend.some(({ is }) => is === 'cannot-be-read') ? 'once-code-is-read' : 'can';
 }
 
 /** How a tie that a claim lacks comes back. With no `toMend`, nobody has looked at its code. */

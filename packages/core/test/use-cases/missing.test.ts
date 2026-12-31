@@ -104,7 +104,7 @@ const without = (id: string) => (all: string): string => {
 async function problems(checked = 2): Promise<LintProblem[]> {
   const said = await lintStore(store);
   const found = await checkClaims(context);
-  expect({ ...found, problems: asLintNames(found.problems) }).toMatchObject({ problems: said, checked });
+  expect({ ...found, problems: asLintNames(found.problems) }).toMatchObject({ problems: asLintNames(said), checked });
   return said;
 }
 
@@ -212,7 +212,7 @@ describe('a change record that is not there or cannot be read', () => {
     expect(await problems()).toEqual([
       {
         file: pricing,
-        problem: `claim ${bulk} is tied to ${code}; ${test}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink`,
+        problem: `claim ${bulk} is tied to ${code}; ${test}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file. If it cannot be, ctxdoc check says what to do`,
       },
     ]);
   });

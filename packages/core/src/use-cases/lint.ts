@@ -4,9 +4,9 @@ import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
+import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
-import { ifNobodyHasTheRecord, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
+import { ifNobodyHasTheRecord, letGoNow, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
 import { shownWithItsTies } from './shown.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
@@ -150,8 +150,8 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
-      const ifNobody = whole === undefined ? addAgain : await whenNobodyHasTheRecord(whole, recorded, asked);
-      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, await wayBackIn(whole, recorded, asked), ifNobody), ...whatIsMissingOf(whole, recorded, ifNobody)];
+      const say = whole === undefined ? undefined : await waysToSay(whole, recorded, asked);
+      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
       const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
       why.forEach((reason) => {
         report(file, `claim ${id} ${reason}${checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : ''}`);
@@ -246,7 +246,7 @@ export function assertNamesCanBeStored(recorded: Recorded): void {
  * can tell. Any of them puts it in doubt. What a record that is there and cannot be read says of the claim nobody
  * knows, so for this it counts as one that is missing.
  */
-export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, wayBack?: WayBack, ifNobodyHasIt?: string): string[] {
+export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, { wayBack, ifNobodyHasIt, letGo }: { wayBack?: WayBack; ifNobodyHasIt?: string; letGo?: LetGoNow } = {}): string[] {
   const { records, byClaim, changeFiles, names } = recorded;
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
@@ -256,7 +256,7 @@ export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, wayBack?:
     ...whyNoAnswerBefore(claim, recorded),
     ...whyNotFromTheList(claim, recorded),
     ...whyNotBroughtBy(claim, named, its),
-    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded), wayBack),
+    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded), wayBack, letGo),
   ];
 }
 
@@ -286,23 +286,21 @@ export interface LostRecord {
   putBack: string;
 }
 
-/** How a tie that a claim lacks comes back, by a look at its code when it can be read: lint does not read it. */
-async function wayBackIn(claim: Claim, recorded: Recorded, { anchoring }: Asked): Promise<WayBack | undefined> {
-  // What a retired claim is tied to counts for nothing (ADR-0026), and with no tie lacking there is nothing to look for.
-  if (claim.status === 'retired' || tiesNotThereOf(claim, recorded).length === 0) return undefined;
-  const found = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [], tests: [] }, recorded, anchoring);
-  return wayBackOfATie(claim, recorded, found?.toMend);
-}
-
 /**
- * What to do when nobody has the record that brought a claim. Which answer stores that it is lost depends on its code: lint
- * does not read it, and sends to check (ADR-0024).
+ * What can be said to do about a claim, which depends on its code. It is looked at only when there is something to say, by whoever
+ * can read it: lint does not, and sends to check (ADR-0024).
  */
-async function whenNobodyHasTheRecord(claim: Claim, recorded: Recorded, { anchoring }: Asked): Promise<string> {
-  // It is said only of a record that is not there, and no answer takes a retired claim or a proposed one.
-  if (recorded.changeFiles.has(claim.provenance.changeId) || claim.status === 'retired' || claim.status === 'proposed') return addAgain;
-  const found = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring);
-  return ifNobodyHasTheRecord(claim, recorded, found?.toMend, found?.shown.status === 'in-doubt') ?? addAgain;
+async function waysToSay(claim: Claim, recorded: Recorded, { anchoring }: Asked): Promise<{ wayBack?: WayBack; ifNobodyHasIt: string; letGo?: LetGoNow }> {
+  const isLost = !recorded.changeFiles.has(claim.provenance.changeId);
+  const lacks = tiesNotThereOf(claim, recorded).length > 0;
+  // What a retired claim is tied to counts for nothing (ADR-0026).
+  if (claim.status === 'retired' || (!isLost && !lacks && whyNotWhatIsRecorded(claim, recorded).length === 0)) return { ifNobodyHasIt: addAgain };
+  const found = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [], tests: [] }, recorded, anchoring);
+  return {
+    ...(lacks && { wayBack: wayBackOfATie(claim, recorded, found?.toMend) }),
+    ifNobodyHasIt: ifNobodyHasTheRecord(claim, recorded, found?.toMend, found?.shown.status === 'in-doubt') ?? addAgain,
+    letGo: letGoNow(found?.toMend),
+  };
 }
 
 /**

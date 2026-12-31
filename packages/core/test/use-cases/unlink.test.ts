@@ -386,7 +386,7 @@ describe('a claim that was in doubt', () => {
     deleted.add(`${last}.yaml`);
     code.set('src/new.ts#isNew', { value: 'newer' });
     const said = (await lintStore(store)).map(({ problem }) => problem).join('\n');
-    expect(said).toContain('is tied to src/new.ts#isNew, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink');
+    expect(said).toContain('is tied to src/new.ts#isNew, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file. If it cannot be, ctxdoc check says what to do');
     expect(said).not.toContain('ctxdoc link');
     await letGo({ targets: ['src/new.ts#isNew'] });
     expect((await shown()).status).toBe('in-doubt');
@@ -664,7 +664,7 @@ describe('the messages about a claim that was left in doubt', () => {
       await writeOver();
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
       const back = 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says what to do';
-      const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was`;
+      const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: ctxdoc check says what to do`;
       expect(await lintNow()).toEqual(
         wasConfirmed
           ? [
@@ -754,7 +754,7 @@ describe('the messages about a claim that was left in doubt', () => {
     await store.write('capability', pricing, side);
     deleted.add(changeFile.slice('changes/'.length));
     // The record of the unlink has that tie too, but the claim does not name that answer.
-    expect(await messages()).toContain('is tied to src/new.ts, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink');
+    expect(await messages()).toContain('is tied to src/new.ts, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file. If it cannot be, ctxdoc check says what to do');
   });
 
   it('do not say to take out what somebody wrote by hand in a claim that has the doubt stored', async () => {

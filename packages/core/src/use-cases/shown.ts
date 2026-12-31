@@ -4,7 +4,7 @@ import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord } from './reaffirmable.js';
+import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -157,7 +157,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
   // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
   const ifNobody = isForReaffirm ? '' : ifNobodyHasTheRecord(claim, recorded, toMend, true);
-  const records = whyNotWhatIsRecorded(claim, recorded, wayBackOfATie(claim, recorded, toMend), ifNobody);
+  const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackOfATie(claim, recorded, toMend), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend) });
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
   const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
