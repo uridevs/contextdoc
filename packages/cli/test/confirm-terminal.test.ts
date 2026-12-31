@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { askedAgain, buildProgram, closeTerminals, comes, env, fg, fgOnceTyped, firstCheck, held, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, typedAtTheShell, type Opened, type Options } from './real-terminal.js';
+import { askedAgain, buildProgram, closeTerminals, comes, env, fg, fgOnceTyped, fgOnceTypedStartedBy, firstCheck, held, late, noTerminal, noTurn, openTerminal, repository, stopped, stoppedByCtrlZ, typedAtTheShell, type Opened, type Options } from './real-terminal.js';
 
 // How the answer is read (ADR-0024, "How a person answers"), with the real program in a real terminal. The other two questions are in
 // start-terminal.test.ts, and everything else of the command is in confirm.test.ts.
@@ -93,6 +93,7 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     ['the end of the input', '\u0004', 1],
     ['Ctrl-C', '\u0003', 130],
     ['Ctrl-C after a y', 'y\u0003', 130],
+    ['Ctrl-C just after y and Enter', 'y\r\u0003', 130],
   ])('saves nothing with any other, says so with no trace, and leaves the terminal as it was: %s', async (_, keys, expected) => {
     const before = await stored();
     const terminal = open();
@@ -103,6 +104,20 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     expect(screen.slice(screen.lastIndexOf(prompt))).toMatch(new RegExp(`\r\n${nothingSaved.replace('.', '\\.')}$`));
     expect(screen).not.toMatch(/bug in ContextDoc|\n {4}at /);
     expect(await stored()).toEqual(before);
+  });
+
+  // All in one write, so that the Ctrl-Z comes just after the Enter whatever the computer does.
+  it('stops with a Ctrl-Z just after y and Enter, saves nothing, and asks again after fg', async () => {
+    const before = await stored();
+    const terminal = open({ through: fg });
+    await terminal.seen(prompt);
+    await terminal.answer('y\r\u001a');
+    await terminal.seen(stoppedByCtrlZ);
+    await terminal.seen(prompt, 2);
+    expect(await stored()).toEqual(before);
+    await terminal.answer('y\r');
+    expect((await terminal.ended).code).toBe(0);
+    expect(await stored()).not.toEqual(before);
   });
 
   // Typed before the program starts, so that nobody has to be in time.
@@ -301,6 +316,30 @@ describe('the answer in a real terminal', { timeout: 60_000 }, () => {
     await terminal.seen(prompt, 2);
     await terminal.answer(keys);
     await endsAfterTypingTooSoon(terminal, expected, before);
+  });
+
+  const thenAnswered = fgOnceTypedStartedBy.flatMap(([by, through]) => [[by, '\r', 1, through], [by, 'y\r', 0, through]] as const);
+  it.each(thenAnswered)('gives the shell back with one Ctrl-Z, and a y and Enter typed then does not answer, when it is started %s, and then %j', async (_, keys, expected, through) => {
+    const before = await stored();
+    const terminal = open({ through });
+    await terminal.seen(prompt);
+    await typedAtTheShell(terminal, workspace, 'y\r');
+    await terminal.seen(prompt, 2);
+    await terminal.answer(keys);
+    await endsAfterTypingTooSoon(terminal, expected, before);
+  });
+
+  it('does not count what was typed while another program had it stopped, when it hears late that it was stopped', async () => {
+    const before = await stored();
+    const terminal = open({ load: late, through: `was=$(stty -g); ${sayingWhich}; ${bringBack}` });
+    await terminal.seen(prompt);
+    await setTimeout(300);
+    process.kill(processOf(terminal), 'SIGSTOP');
+    await terminal.seen('[stopped]');
+    terminal.type('y\r');
+    await terminal.seen(prompt, 2);
+    await terminal.answer('\r');
+    await endsAfterTypingTooSoon(terminal, 1, before);
   });
 
   // With no shell nothing else is written meanwhile, and the terminal is not left in lines.

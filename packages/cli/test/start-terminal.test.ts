@@ -86,6 +86,7 @@ describe.each([
     ['the end of the input', '\u0004', no],
     ['Ctrl-C', '\u0003', 130],
     ['Ctrl-C after a y', 'y\u0003', 130],
+    ['Ctrl-C just after y and Enter', 'y\r\u0003', 130],
   ])('starts no list with any other, says so, and leaves the terminal as it was: %s', async (_, keys, expected) => {
     const terminal = open();
     await terminal.seen(prompt);
@@ -96,6 +97,20 @@ describe.each([
     expect(await lists()).toEqual([]);
     // The store is whole.
     expect(execFileSync(process.execPath, [program, 'lint'], { cwd: workspace, env: env(), encoding: 'utf8' })).toBe('');
+  });
+
+  // All in one write, so that the Ctrl-Z comes just after the Enter whatever the computer does.
+  it('stops with a Ctrl-Z just after y and Enter, saves nothing, and asks again after fg', async () => {
+    const before = await lists();
+    const terminal = open({ through: fg });
+    await terminal.seen(prompt);
+    await terminal.answer('y\r\u001a');
+    await terminal.seen(stoppedByCtrlZ);
+    await terminal.seen(prompt, 2);
+    expect(await lists()).toEqual(before);
+    await terminal.answer('y\r');
+    expect((await terminal.ended).code).toBe(0);
+    expect(await lists()).not.toEqual(before);
   });
 
   it.each([

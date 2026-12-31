@@ -56,8 +56,9 @@ async function ask(question: string): Promise<Answer> {
       const outcome = await askOnce(input, question, gone);
       if (outcome.is === 'suspended') {
         input.setRawMode(false);
-        // The process stops here, and goes on from here with fg.
-        process.kill(process.pid, 'SIGTSTP');
+        // The process stops here, and goes on from here with fg. All of its group stops, as when the terminal does it: with only this
+        // process stopped, a program that started it, or one that it is in a pipe with, would keep the shell waiting.
+        process.kill(0, 'SIGTSTP');
       } else if (outcome.is === 'continued') {
         // A question that takes more than one line would be written over only the last one.
         process.stdout.write('\n');
@@ -107,14 +108,17 @@ function giveBackOnEnd(input: NodeJS.ReadStream): () => void {
 /**
  * Writes the question, throws away what comes until nothing more does, and then reads the answer. When the process goes on after it
  * was stopped, at any moment and in any way, it has to be asked again from the start: what was typed meanwhile was not for it. So what
- * comes counts one turn later: then it is known whether the process had been stopped, which Node tells after what was typed.
+ * comes counts one turn later: then it is known whether the process had been stopped, which Node tells after what was typed. A very
+ * busy computer can tell it later than that, so an answer is given only after as many turns again.
  */
 async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise<Answer>): Promise<Outcome> {
   let give: (outcome: Outcome) => void = () => undefined;
   const given = new Promise<Outcome>((resolve) => {
     give = resolve;
   });
+  let [wentOn, leftAfter, awayAfter] = [false, false, false];
   const goOn = (): void => {
+    wentOn = true;
     give({ is: 'continued' });
   };
   process.on('SIGCONT', goOn);
@@ -147,7 +151,12 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
   let counts = false;
   const read = (data: Buffer): void => {
     seen += 1;
-    if (counts) void aTurn().then(() => counted.write(data));
+    if (counts) {
+      // Noted at once: what counts gets to readline a turn later, and by then the wait after an answer can be over.
+      leftAfter ||= data.includes(ctrlC);
+      awayAfter ||= data.includes(ctrlZ);
+      void aTurn().then(() => counted.write(data));
+    }
     // Ctrl-C and Ctrl-Z do not answer: they are somebody who leaves, also in the middle of what is thrown away.
     else [ctrlC, ctrlZ].filter((key) => data.includes(key)).forEach((key) => counted.write(key));
   };
@@ -170,7 +179,13 @@ async function askOnce(input: NodeJS.ReadStream, question: string, gone: Promise
     }
     if (seen > 0) return { is: 'too-soon' };
     counts = true;
-    return orTooSoon(await Promise.race([given, gone]));
+    const outcome = await Promise.race([given, gone]);
+    if (outcome.is !== 'typed') return orTooSoon(outcome);
+    for (let turns = 0; turns < quietTurns; turns += 1) await aTurn();
+    // A Ctrl-C or a Ctrl-Z just after the Enter is still somebody who leaves.
+    if (leftAfter) return { is: 'stopped' };
+    if (awayAfter) return { is: 'suspended' };
+    return wentOn ? orTooSoon({ is: 'continued' }) : outcome;
   } finally {
     input.off('data', read);
     process.off('SIGCONT', goOn);

@@ -4,6 +4,7 @@ import { serializeDocument } from '../model/serialize.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath, sortIds } from '../ports/store.js';
 import type { Recorded } from './lint.js';
+import { storedAsLost } from './lost.js';
 import type { LostOfTheList } from './people.js';
 import type { AnswerContext } from './two-steps.js';
 
@@ -47,7 +48,7 @@ export async function writePeople({ store, clock, ids }: AnswerContext, { name, 
         list: sortIds(list),
         ...(add !== undefined && { add: sortIds(add) }),
         ...(remove !== undefined && { remove: sortIds(remove) }),
-        ...(lost.length > 0 && { lost: lost.map((one) => one.change) }),
+        ...storedAsLost(lost),
       },
     ],
     status: 'applied',

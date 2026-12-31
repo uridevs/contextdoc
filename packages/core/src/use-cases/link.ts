@@ -9,7 +9,8 @@ import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
-import { assertNamesCanBeStored, readRecorded, tiesNotThereOf, whyNotEveryAnswer } from './lint.js';
+import { assertNamesCanBeStored, readRecorded, tiesNotThereOf, whyNotEveryAnswer, } from './lint.js';
+import { reaffirmIt, unlinkIt } from './reaffirmable.js';
 
 export interface LinkContext extends ClaimContext {
   anchoring: Anchoring;
@@ -82,8 +83,8 @@ async function tie(
 ): Promise<{ capability: string; changeRecord: ChangeRecord; changeFile: string }> {
   const { capability, claim, notThere, whyUntold } = await findClaimToLink(context, input.claim, input.tests ?? []);
   // Only here: before the store was taken, another link could be between its two writes.
-  const code = anchors.map((tie) => putBack(tie, notThere));
-  const tests = testRefs.map((tie) => putBack(tie, notThere));
+  const code = anchors.map((tie) => putBack(claim, tie, notThere));
+  const tests = testRefs.map((tie) => putBack(claim, tie, notThere));
   const isUntold = [...code, ...tests].some(({ tie, problem }) => problem !== undefined && itsIn(notThere, tie)?.in === 'untold');
   assertCanLink(claim, [
     ...(isUntold ? whyUntold.map((why) => `${claim.id} ${why}`) : []),
@@ -138,22 +139,28 @@ async function tie(
 
 /**
  * How a tie goes in the claim, or why it cannot. One that the records have and the claim does not is only put back, with a
- * value that they have: a new one would hide that what it is tied to changed.
+ * value that they have: a new one would hide that what it is tied to changed. For a new one, a person lets go of it first.
  */
-function putBack<T extends Anchor | TestRef>(made: T, notThere: readonly TieNotThere[]): { tie: T; problem?: string } {
+function putBack<T extends Anchor | TestRef>(claim: Claim, made: T, notThere: readonly TieNotThere[]): { tie: T; problem?: string } {
   const its = itsIn(notThere, made);
   if (its === undefined) return { tie: made };
   const those = its.ties as readonly { file: string; tie: T }[];
   const ties = those.map(({ tie }) => tie);
   const refused = (why: string, file = its.file): { tie: T; problem: string } => ({ tie: made, problem: `${made.target}: ${file} has that tie of the claim${why}` });
+  // Each step to the end. A claim that lacks a tie is in doubt, and letting go of it does not clear that.
+  const orLetGo = (): string => {
+    const unlink = unlinkIt(claim.id, 'mode' in made ? { code: [made.target] } : { tests: [made.target] });
+    const andThen = claim.status === 'proposed' ? '' : `, and then, if the claim is in doubt and it is still true, a person on the list of who can answer says so: ${reaffirmIt(claim.id)}`;
+    return `, or let go of it: ${unlink}. Then run this link again${andThen}`;
+  };
   if ('mode' in made && ties.every((tie) => 'mode' in tie && tie.mode !== made.mode)) {
-    return refused(`, and what counts there is ${made.mode === 'body' ? `${linkedTo.signature}: give it with` : `${linkedTo.body}: give it without`} --signature`);
+    return refused(`, and what counts there is ${made.mode === 'body' ? `${linkedTo.signature}: give it with` : `${linkedTo.body}: give it without`} --signature${orLetGo()}`);
   }
   const same = those.filter(({ tie }) => tie.fingerprint === made.fingerprint);
   const [first] = same;
   if (first === undefined) {
     const another = ' with another value than the one of now, ';
-    return refused(another + (its.in === 'untold' ? 'and until then nobody can tell whether it was let go, so a new link could hide a change' : 'so a new link could hide a change: put it back in the claim as it is there'));
+    return refused(another + (its.in === 'untold' ? 'and until then nobody can tell whether it was let go, so a new link could hide a change' : 'so a new link could hide a change: put it back in the claim as it is there') + orLetGo());
   }
   // To change how much a test proves is not to link it (ADR-0025).
   const strengthOf = (tie: T): TestStrength | undefined => ('strength' in tie ? tie.strength : undefined);
@@ -161,7 +168,7 @@ function putBack<T extends Anchor | TestRef>(made: T, notThere: readonly TieNotT
   // Only an answer that counts says whether somebody accepted it.
   if (found !== undefined) return { tie: its.in === 'answer' || its.in === 'last-answer' ? found.tie : made };
   const strength = strengthOf(first.tie);
-  return refused(strength === undefined ? ' with no strength: put it back in the claim as it is there' : ` with strength ${strength}: give that one`, first.file);
+  return refused((strength === undefined ? ' with no strength: put it back in the claim as it is there' : ` with strength ${strength}: give that one`) + orLetGo(), first.file);
 }
 
 function itsIn(notThere: readonly TieNotThere[], tie: Anchor | TestRef): TieNotThere | undefined {
@@ -215,7 +222,8 @@ async function findClaimToLink(
   const recorded = await readRecorded(context.store);
   assertNamesCanBeStored(recorded);
   const { claim } = found;
-  return { ...found, notThere: [...tiesNotThereOf(claim, recorded), ...tiesNotTold(claim, recorded.byClaim.get(id))], whyUntold: whyNotEveryAnswer(claim, recorded) };
+  const untold = tiesNotTold(claim, recorded.byClaim.get(id));
+  return { ...found, notThere: [...tiesNotThereOf(claim, recorded), ...untold], whyUntold: whyNotEveryAnswer(claim, recorded) };
 }
 
 export async function findClaim({ store }: Pick<ClaimContext, 'store'>, id: string): Promise<{ capability: Capability; claim: Claim }> {

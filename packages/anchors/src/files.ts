@@ -2,19 +2,22 @@ import { isUtf8 } from 'node:buffer';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
+export type Source = SourceText | 'missing' | 'nowhere' | 'outside';
+
+/**
+ * The text has one kind of line break, and so has not the one that is as it was written, where a lone carriage return
+ * is left. A position is the same in both.
+ */
+type SourceText = { text: string; written: string } | { notUtf8: number };
+
 /**
  * The text of a file, or its first line that is not UTF-8, unless there is no file with exactly that
  * path, or a symbolic link on the way leads nowhere or out of the repository: nothing is listed or
  * read there. Windows and macOS open src/Pricing.ts when the file is src/pricing.ts and Linux does
  * not, so every name on the way is compared with what the folder lists: a target is good on every
  * system or on none.
- * The text has one kind of line break, and so has not the one that is as it was written, where a lone carriage return
- * is left. A position is the same in both.
  */
-export async function readSource(
-  repository: string,
-  path: string,
-): Promise<{ text: string; written: string } | { notUtf8: number } | 'missing' | 'nowhere' | 'outside'> {
+export async function readSource(repository: string, path: string): Promise<Source> {
   const root = await realpath(repository);
   let folder = root;
   for (const name of path.split('/')) {
@@ -25,7 +28,11 @@ export async function readSource(
     if (!isInside(root, folder)) return 'outside';
   }
   if (await isFolder(folder)) return 'missing';
-  const bytes = await readFile(folder);
+  return sourceOf(await readFile(folder));
+}
+
+/** The text of a file whose bytes are given. */
+export function sourceOf(bytes: Buffer): SourceText {
   // Every wrong byte would be read as the same mark, and a change from one to another would be lost.
   if (!isUtf8(bytes)) return { notUtf8: firstLineNotUtf8(bytes) };
   // Line ends depend on how git checked the file out, and they would count inside a template.

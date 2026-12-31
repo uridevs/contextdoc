@@ -1,4 +1,4 @@
-import type { Capability, ChangeRecord, Claim, DeltaOp } from '../model/schemas.js';
+import type { AnswerOp, Capability, ChangeRecord, Claim } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { documentPath, type Store } from '../ports/store.js';
 import { afterItsRecord } from './link.js';
@@ -11,23 +11,25 @@ export interface SavedAnswer {
   changeFile: string;
 }
 
-export interface AnswerToSave {
+export interface AnswerToSave extends AnswerGiven {
   capability: Capability;
   /** The claim as it is in that capability. */
   before: Claim;
   /** As the answer leaves it. */
   claim: Claim;
+}
+
+export interface AnswerGiven {
   /** The id of the change. */
   change: string;
   /** As whom the person answered. */
   name: string;
   intent: string;
-  operation: Extract<DeltaOp, { op: 'confirm' | 'unlink' }>;
+  operation: AnswerOp;
 }
 
-/** Both texts are ready before the first write, and the record goes first: if the second write fails, it is there to say it. */
-export async function saveAnswer(store: Store, { capability, before, claim, change, name, intent, operation }: AnswerToSave): Promise<SavedAnswer> {
-  const changeRecord: ChangeRecord = {
+export function recordOfAnswer({ change, name, intent, operation }: AnswerGiven): ChangeRecord {
+  return {
     contextdoc: 1,
     id: change,
     origin: 'manual',
@@ -40,6 +42,12 @@ export async function saveAnswer(store: Store, { capability, before, claim, chan
     delta: [operation],
     status: 'applied',
   };
+}
+
+/** Both texts are ready before the first write, and the record goes first: if the second write fails, it is there to say it. */
+export async function saveAnswer(store: Store, { capability, before, claim, ...given }: AnswerToSave): Promise<SavedAnswer> {
+  const { change, operation } = given;
+  const changeRecord = recordOfAnswer(given);
   const changeText = serializeDocument('changeRecord', changeRecord);
   const capabilityText = serializeDocument('capability', { ...capability, claims: capability.claims.map((one) => (one === before ? claim : one)) });
   // Change records are kept as <date>-<id>, the layout of docs/architecture.md.

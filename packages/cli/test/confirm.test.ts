@@ -330,7 +330,7 @@ describe('who is refused before anything is shown', () => {
   const output = (columns: number | undefined): Partial<Terminal> => ({ columns: (its) => (its === 'stdout' ? columns : 80) });
   const [input, both] = [{ input: false }, { input: false, ...output(undefined) }];
   const agent = 'ctxdoc: a person has to answer this, and it was started by an agent, or in a terminal that an agent opened. Nothing was saved: a person can run it in a terminal that no agent opened\n';
-  const noTerminal = (what: string): string => `ctxdoc: confirm asks a question and waits for the answer in a terminal, and ${what}. Nothing was saved: run it in a terminal, with no pipe and no file\n`;
+  const noTerminal = (what: string): string => `ctxdoc: confirm asks a question and waits for the answer in a terminal, and ${what}. Nothing was saved: a person who is on the list of who can answer, which ctxdoc people shows, has to run it in a terminal, with no pipe and no file\n`;
 
   it.each<[string, Options, string]>([
     ['the input', { terminal: input }, noTerminal('its input is not one')],
@@ -521,5 +521,28 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
     expect((await run(link)).code).toBe(0);
     expect(await shown(rounding)).toContain(mail);
     expect((await run(['check'])).code).toBe(0);
+  });
+});
+
+describe('a record of the claim that is lost', () => {
+  it('is named with how to put it back, the last line says that a yes stores it, and then check does not name it', async () => {
+    const target = `${pricing}#BULK_QUANTITY`;
+    expect((await run(['unlink', bulk, target, '--reason', 'It is another.'])).code).toBe(0);
+    const changes = join(at('.contextdoc'), 'changes');
+    const brought = (await Promise.all((await readdir(changes)).map(async (name) => ({ name, text: await readFile(join(changes, name), 'utf8') }))))
+      .filter(({ text }) => text.includes('op: add') && text.includes(bulk));
+    expect(brought).toHaveLength(1);
+    const name = brought[0]?.name ?? '';
+    await rm(join(changes, name));
+
+    const refused = await confirm({ answer: { is: 'ended' } });
+    const change = /chg-\w{8}/.exec(name)?.[0] ?? '';
+    expect(whole(refused)).toMatch(new RegExp(`\nOne of the records of this claim is not there\\. If it can be found, do not answer yes: press Enter, which saves nothing, and put it back\\.\n {2}${change}: put [^\n]+\nWithout the record that brought the claim[^\n]+\nA yes stores that it is lost, and then check and lint do not name it any more\\.\n`));
+    expect(whole(refused).split('\n').at(-1)).toBe(`Confirm ${bulk}, accept its 4 tests, and store that 1 of its records is lost? Only y or yes does all of it: `);
+
+    expect((await confirm()).code).toBe(0);
+    const checked = await run(['lint']);
+    expect({ code: checked.code, stderr: checked.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(checked.stdout).not.toContain(change);
   });
 });

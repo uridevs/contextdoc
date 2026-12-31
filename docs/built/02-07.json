@@ -1,0 +1,36 @@
+{
+  "kind": "new",
+  "part": "Claims",
+  "summary": "A person can say that a claim in doubt is still true, with why, after seeing its code of before and of now.",
+  "can": [
+    "Say that a claim in doubt is still true, with why, after seeing the code that was confirmed before and the code of now.",
+    "Take out the doubt that was left after letting go of what a claim is tied to, and put back a tie that a claim lost.",
+    "Store that a record about a claim is lost for ever, so that the check does not name it any more."
+  ],
+  "rules": [
+    "Only somebody on the list of who can answer can say that a claim is still true, in a terminal. Only y or yes does it, and the reason is needed.",
+    "A yes confirms the claim with its text and its code as they are now, with the name, the date and the reason, and accepts its tests, but for those that the question says it does not accept.",
+    "After a yes the claim is not in doubt. When its code changes again, it is in doubt again.",
+    "When git does not have the code of before, the question says so and shows the code of now.",
+    "While some code of the claim is not there or cannot be read, it is refused, and it says what to do first.",
+    "A claim that nobody has confirmed and is not in doubt is confirmed, not reaffirmed.",
+    "If what the question shows changes while it is open, a yes saves nothing.",
+    "It keeps what a person said. It does not prove that the claim is true, nor who answered."
+  ],
+  "try": [
+    "In a clean clone, with Node.js 22.13 or later, pnpm and a name in git, install and build. Every step runs from its root, in a terminal that no agent opened. Run: pnpm install && pnpm build",
+    "Copy the sample store, to leave it as it is. Run: cp -R fixtures/sample-store try-02-07",
+    "Start the list of who can answer, with you on it. Write y and press Enter. Run: node packages/cli/dist/bin.js people start --store try-02-07",
+    "Confirm the rule of the five copies. Write y and press Enter. Run: node packages/cli/dist/bin.js confirm clm-00000002 --store try-02-07",
+    "Write the sum of the total in another order, which gives the same. It prints nothing. Run: perl -pi -e 's/subtotalCents - discountCents \\+ taxCents,/taxCents + subtotalCents - discountCents,/' fixtures/sample-app/src/pricing.ts",
+    "Check. The three rules of the price are in doubt, and each one says what to do. Run: node packages/cli/dist/bin.js check --store try-02-07",
+    "Say that the rule of the five copies is still true. It shows the code of before and the code of now. Press Enter: it says that nothing was saved. Run: node packages/cli/dist/bin.js reaffirm clm-00000002 --reason 'The same sum in another order.' --store try-02-07",
+    "Take another name in git for one command. It is refused with no question: that name is not on the list, and it says who can answer. Run: GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=somebody-else node packages/cli/dist/bin.js reaffirm clm-00000002 --reason 'The same sum in another order.' --store try-02-07",
+    "Send what it prints to another program. It is refused with no question: a person has to run it in a terminal, with no pipe and no file. Run: node packages/cli/dist/bin.js reaffirm clm-00000002 --reason 'The same sum in another order.' --store try-02-07 | cat",
+    "Ask again, write y and press Enter. It says that the rule was reaffirmed and that its four tests were accepted. Run: node packages/cli/dist/bin.js reaffirm clm-00000002 --reason 'The same sum in another order.' --store try-02-07",
+    "Check. The rule of the five copies is not named any more, and the other two still are. Run: node packages/cli/dist/bin.js check --store try-02-07",
+    "Change the sum once more, and check. The rule of the five copies is in doubt again. Run: perl -pi -e 's/taxCents \\+ subtotalCents - discountCents,/subtotalCents + taxCents - discountCents,/' fixtures/sample-app/src/pricing.ts && node packages/cli/dist/bin.js check --store try-02-07",
+    "Give another name to the number of copies, and ask again. It is refused, because that code is not there, and it says to tie the claim to where it is now and to let go of where it was. Run: perl -pi -e 's/BULK_QUANTITY/COPIES_FOR_DISCOUNT/g' fixtures/sample-app/src/pricing.ts && node packages/cli/dist/bin.js reaffirm clm-00000002 --reason 'The same sum in another order.' --store try-02-07",
+    "Leave the clone as it was. Run: git restore fixtures && rm -r try-02-07"
+  ]
+}

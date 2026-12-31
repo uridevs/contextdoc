@@ -139,6 +139,8 @@ const nameLeft =
   'the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone';
 const testGone = 'the test is no longer there';
 const pieceChanged = 'has changed since it was linked (the whole piece counts)';
+// This store has no list of who can answer, and that comes before any answer.
+const whatToDo = 'somebody has to be able to answer first. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
 const bulkToReview = (target: string, problem: string, inDoubt = true): object => ({
   capability: 'order-pricing',
   claim: ids.bulk,
@@ -147,6 +149,7 @@ const bulkToReview = (target: string, problem: string, inDoubt = true): object =
   records: [],
   code: [{ target, problem, inDoubt }],
   tests: [],
+  ...(inDoubt && { whatToDo }),
 });
 
 describe('checkClaims', () => {

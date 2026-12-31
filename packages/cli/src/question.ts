@@ -17,7 +17,7 @@ import {
   type UnlinkQuestion,
 } from '@contextdoc/core';
 import { linesOfCodeFor, type Line } from './lines.js';
-import { andStoresLost, linesOfLost } from './lost-lines.js';
+import { andStoresLost, linesOfLost, linesOfLostRecords } from './lost-lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
 export const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
@@ -30,7 +30,8 @@ export interface QuestionPrinter {
 }
 
 // Each one is one line and is understood alone: after Ctrl-Z and fg it is written again, and what was printed before it is not.
-export const confirmPrompt = (claim: string): string => `Confirm ${claim}? Only y or yes confirms it: `;
+export const confirmPrompt = ({ claim: { id }, tests, lost }: ConfirmQuestion): string =>
+  lost.length === 0 ? `Confirm ${id}? Only y or yes confirms it: ` : promptOf([`Confirm ${id}`, ...testsAccepted(tests), ...andStoresLost(lost)], 'confirms it');
 export const startPrompt = ({ lost }: StartPeopleQuestion): string => promptOf(['Start the list of who can answer', ...andStoresLost(lost)], 'starts it');
 /** It says how many people, also of those who stay out without being named, because it is what is read, and a name given without quotes is several. */
 export function changePrompt({ change, names, now, out, lost }: ChangePeopleQuestion): string {
@@ -45,10 +46,19 @@ export function changePrompt({ change, names, now, out, lost }: ChangePeopleQues
 }
 
 /** All that a yes does, one thing after another. Alone, the first one says what it does in its own words. */
-function promptOf(does: readonly string[], alone: string): string {
+export function promptOf(does: readonly string[], alone: string): string {
   const [last = '', before] = [does.at(-1), does.slice(0, -1)];
   if (before.length === 0) return `${last}? Only y or yes ${alone}: `;
   return `${before.join(', ')}, and ${last}? Only y or yes ${before.length === 1 ? 'does both' : 'does all of it'}: `;
+}
+
+/** What a yes does with the tests, to be said with the rest that it does. */
+export function testsAccepted(tests: readonly Pick<TestInQuestion, 'whyNotAccepted'>[]): string[] {
+  const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
+  if (all === 0) return [];
+  const its = all === 1 ? 'its test' : `its ${String(all)} tests`;
+  if (accepted === 0) return [`leave ${its} not accepted`];
+  return [accepted === all ? `accept ${its}` : `accept only ${String(accepted)} of ${its}`];
 }
 
 /** It says all that a yes does. */
@@ -72,15 +82,10 @@ const whatTheListIs =
 const wholeList = 'The whole list of who can answer for the claims, as a yes leaves it:';
 const addedByNoneThatIsThere = 'No record that is there says who added these, and what they answered counts:';
 
-const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
+export const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
 
-/**
- * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
- * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
- */
-export function printQuestion({ capability, claim, code, tests, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
-  line(forAgents);
-  line('');
+/** What the claim says, who wrote it and where it comes from. */
+export function printClaim(capability: string, claim: Claim, line: (line: string) => void): void {
   line(`Claim ${claim.id} of ${documentPath('capability', capability)}: ${claim.text}`);
   line(`  Kind: ${claim.kind}`);
   line(`  Audience: ${claim.audience}`);
@@ -90,6 +95,16 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
     line(`  Source: ${type}:${ref}`);
     if (note !== undefined) line(`  Note of that source: ${note}`);
   });
+}
+
+/**
+ * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
+ * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
+ */
+export function printQuestion({ capability, claim, code, tests, lost, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
+  line(forAgents);
+  line('');
+  printClaim(capability, claim, line);
   line('');
   if (code.length === 0) line('Code: none');
   code.forEach(({ target, mode, passages }) => {
@@ -107,6 +122,7 @@ export function printQuestion({ capability, claim, code, tests, name, list }: Co
     codeOut(linesOfCodeFor(passages, columns));
     line('');
   });
+  linesOfLostRecords(lost).forEach(line);
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line(`A yes confirms this claim${whatIsAccepted(tests)}, with your name and the date.`);
@@ -143,7 +159,9 @@ export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: strin
   line('');
   line(`Why, as it will be kept: ${reason}`);
   line('');
-  whatIsLeft(question).forEach(line);
+  const after = whatIsLeft(question);
+  after.forEach(line);
+  if (after.length > 0) line('');
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
   line('A yes lets go of those ties, with your name, the date and that reason. It does not confirm the claim.');
@@ -165,24 +183,26 @@ function linesOfTestTies({ tests }: TiesInQuestion): string[] {
   return tests.flatMap(({ target, strength, is, onlyIn }) => [`  Test (${whatItProves(strength)}, ${nowInWords[is]}): ${target}`, ...notInTheClaim(onlyIn)]);
 }
 
-function notInTheClaim(file: string | undefined): string[] {
-  return file === undefined ? [] : [`    It is not in the claim, and ${file} has it.`];
+function notInTheClaim(files: readonly string[] = []): string[] {
+  if (files.length === 0) return [];
+  return [`    It is not in the claim, and ${files.join(' and ')} ${files.length === 1 ? 'has it' : 'have it, not with the same values'}.`];
 }
 
 /** What a yes leaves, besides the ties, and what it means. */
-function whatIsLeft({ claim, status, stays, leaves }: UnlinkQuestion): string[] {
+function whatIsLeft({ claim, status, leaves }: UnlinkQuestion): string[] {
   const lines: string[] = [];
   if (leaves.noCode) {
     const mark = isNotTied({ ...claim, anchors: [] }) ? ', and it is shown as "not tied"' : '';
     lines.push(`The claim is left tied to no code: no change in the code will put it in doubt${mark}.`);
   }
   if (leaves.inDoubt) {
+    const until = 'until a person on the list of who can answer says that it is still true';
     lines.push(
       status === 'in-doubt'
-        ? 'The claim is in doubt and stays in doubt, also if the code goes back to what it was.'
-        : 'Some of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so also when that code can be read again.',
+        ? `The claim is in doubt and stays in doubt ${until}, also if the code goes back to what it was.`
+        : `Some of the code that is let go of cannot be read or compared, so nobody can tell whether it had changed. Because of that the claim is left in doubt, and it stays so ${until}, also when that code can be read again.`,
     );
-    if (stays.code.length === 0) lines.push('Nobody can make it good while it is tied to no code.');
+    if (leaves.whatToDo !== undefined) lines.push(`What to do about it after a yes: ${leaves.whatToDo}`);
   }
   return lines;
 }
@@ -247,11 +267,11 @@ function printLost(lost: readonly LostOfTheList[], folder: string, line: (line: 
   line('');
 }
 
-function answersAs(name: string): string {
+export function answersAs(name: string): string {
   return `You answer as ${name}, the name in git config user.name.`;
 }
 
-function whatItProves(strength: TestStrength | undefined): string {
+export function whatItProves(strength: TestStrength | undefined): string {
   return strength === undefined ? 'nobody said how much it proves' : `said to prove: ${strength}`;
 }
 
@@ -262,7 +282,7 @@ function writtenBy({ provenance: { recordedBy, recordedAt } }: Claim): string {
   return `an agent, ${name}${model === undefined ? '' : ` (${model})`}, ${on}`;
 }
 
-function whatIsAccepted(tests: readonly TestInQuestion[]): string {
+export function whatIsAccepted(tests: readonly Pick<TestInQuestion, 'whyNotAccepted'>[]): string {
   const [all, accepted] = [tests.length, tests.filter(({ whyNotAccepted }) => whyNotAccepted === undefined).length];
   if (all === 0) return '';
   if (accepted === 0) return all === 1 ? ' and does not accept its test' : ` and accepts none of its ${String(all)} tests`;

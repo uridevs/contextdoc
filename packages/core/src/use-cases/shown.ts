@@ -2,8 +2,9 @@ import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
-import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
+import { inDoubtSince, isAsConfirmed, type WayBack } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
+import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow, whatComesFirst } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -25,6 +26,8 @@ export interface Why {
   code: CodeReason[];
   /** None of them changes what is shown of it (ADR-0025). */
   tests: Reason[];
+  /** What to do about a claim in doubt, to be read by itself. Not there when its reasons already say it. */
+  whatToDo?: string;
 }
 
 /** `not-checked` is never stored: it is a claim with code that could not be read or compared, or was not looked at. */
@@ -49,8 +52,14 @@ export function isNotTied({ kind, anchors }: Claim): boolean {
   return anchors.length === 0 && kind !== 'purpose';
 }
 
-/** The reasons as a person reads them, one for each line, in the order in which every command gives them. */
+/** The reasons as a person reads them, one for each line, in the order in which every command gives them, and what to do. */
 export function linesOfWhy(claim: ShownClaim): string[] {
+  const whatToDo = claim.why?.whatToDo;
+  return [...linesOfReasons(claim), ...(whatToDo === undefined ? [] : [`What to do: ${whatToDo}`])];
+}
+
+/** Without what to do, for a question: whoever answers it is already doing something. */
+export function linesOfReasons(claim: ShownClaim): string[] {
   const last = lastConfirmed(claim);
   const { records, letGo, code, tests }: Why = claim.why ?? { records: [], code: [], tests: [] };
   return [
@@ -96,7 +105,8 @@ function withoutWhoConfirmed(claim: Claim): Claim {
 export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
   const looked = claims.filter(({ status }) => status !== 'retired');
-  const found = anchoring === undefined ? undefined : await lookAt(looked, anchoring);
+  // Also at the code of the ties that they lack: what to do depends on it.
+  const found = anchoring === undefined ? undefined : await lookAt([...looked, ...looked.map((claim) => tiesPutBack(claim, recorded))], anchoring);
   return claims.map((claim) => shownAs(claim, recorded, found));
 }
 
@@ -110,8 +120,8 @@ export interface TieNow {
 type Ties = Pick<Claim, 'anchors' | 'tests'>;
 
 /** What is shown of one claim and how each of its ties is now, by one look at the code. The others are ties that it does not have. */
-export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow }> {
-  const found = await lookAt([claim, others], anchoring);
+export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring, asking: Asking = {}): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow; toMend: CodeToMend[] }> {
+  const found = await lookAt([claim, others, tiesPutBack(claim, recorded)], anchoring);
   const nowOf = (tie: Anchor | TestRef): TieNow => {
     const its = found.get(tie);
     if (its === undefined) throw new Error('a tie was not looked at');
@@ -128,33 +138,64 @@ export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Rec
         return { is: 'cannot-be-read' };
     }
   };
-  return { shown: shownAs(claim, recorded, found), nowOf };
+  return { shown: shownAs(claim, recorded, found, asking), nowOf, toMend: toMendIn(withItsTies(claim, recorded), found) };
+}
+
+/** The code of a claim that nobody can take as it is now: it is not there, or cannot be read or compared. */
+function toMendIn({ anchors }: Claim, found: ReadonlyMap<Anchor | TestRef, Found>): CodeToMend[] {
+  return anchors.flatMap((anchor): CodeToMend[] => {
+    const its = found.get(anchor);
+    const reason = problemOf(anchor, its);
+    if (its === undefined || reason === undefined || its.is === 'changed') return [];
+    return [{ target: anchor.target, problem: reason.problem, is: reason.inDoubt ? 'not-there' : 'cannot-be-read' }];
+  });
 }
 
 /** With nothing found the code was not looked at. */
-function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined): ShownClaim {
+/** Which question asks, when one does. `lettingGo`: of unlink, the code that its yes lets go of. */
+interface Asking {
+  isForReaffirm?: boolean;
+  lettingGo?: readonly string[];
+}
+
+/** How a tie that is lacking comes back, as that question can say it. */
+function wayBackAsAsked(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined, { lettingGo }: Asking): WayBack {
+  const wayBack = wayBackOfATie(claim, recorded, toMend);
+  if (wayBack !== 'what-to-do' || lettingGo === undefined || toMend === undefined) return wayBack;
+  const isAllLetGo = toMend.length > 0 && toMend.every(({ target }) => lettingGo.includes(target)) && whatComesFirst(claim, recorded, []) === undefined;
+  return isAllLetGo ? 'after-this-yes' : 'not-after-this-yes';
+}
+
+function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, asking: Asking = {}): ShownClaim {
   if (claim.status === 'retired') return claim;
-  const records = whyNotWhatIsRecorded(claim, recorded);
+  const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
+  // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
+  const ifNobody = asking.isForReaffirm === true ? '' : ifNobodyHasTheRecord(claim, recorded, toMend, true);
+  const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackAsAsked(claim, recorded, toMend, asking), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend) });
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
-  const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
-  const same = code.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
+  const tied = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
+  // Of a tie that is lacking, only that its code cannot be taken: what to do with the claim speaks of it.
+  const lacking = tiesPutBack(claim, recorded).anchors.flatMap((anchor) => (found?.get(anchor)?.is === 'changed' ? [] : (problemOf(anchor, found?.get(anchor)) ?? [])));
+  const code = [...tied, ...lacking];
+  const same = tied.length === 0 ? whatIsTheSame(claim.anchors) : undefined;
   const tests = (claim.tests ?? []).flatMap((test) => problemOfTest(test, found?.get(test), same) ?? []);
   const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
+  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, toMend) : undefined;
   return {
     ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
     ...(isNotTied(claim) && { notTied: true as const }),
-    ...((since !== undefined || records.length + code.length + tests.length > 0) && {
-      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests },
+    ...((since !== undefined || whatToDo !== undefined || records.length + code.length + tests.length > 0) && {
+      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests, ...(whatToDo !== undefined && { whatToDo }) },
     }),
   };
 }
 
 function letGoInDoubt(file: string): string {
-  return `when a tie was let go in ${file}, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was`;
+  return `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was`;
 }
 
 /** What there is now where a claim is tied. The words are not chosen here. */

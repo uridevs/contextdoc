@@ -8,9 +8,23 @@ const lineBreak = /[\n\v\f\r\u0085\p{Zl}\p{Zp}]/u;
 /** Those, and the invisible ones, those that change the direction of reading and those with no meaning of their own. U+2800 is the blank of Braille. */
 const notSeen = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
+// A command that the tool builds is marked inside its sentence, so that a terminal can give it a line of its own. The mark is
+// new in each run, so no text of a store can have it. Nothing that is shown or printed has it: visible() and jsonOf() take it out.
+const mark = `\u0000${Math.random().toString(36).slice(2)}\u0000`;
+
+/** A command of the tool, to be put inside a sentence. */
+export function asCommand(command: string): string {
+  return `${mark}${command}${mark}`;
+}
+
+/** A sentence in the parts around its commands: those at an odd index are the commands. */
+export function partsAroundCommands(sentence: string): string[] {
+  return sentence.split(mark);
+}
+
 /** A text as it is shown to a person: one line, with {U+000A} in the place of a character that is not seen. */
 export function visible(text: string): string {
-  return text.replace(notSeen, (character) => `{${codeOf(character)}}`);
+  return partsAroundCommands(text).join('').replace(notSeen, (character) => `{${codeOf(character)}}`);
 }
 
 /** A text without the characters that visible() marks. */
@@ -25,7 +39,8 @@ export function visibleCode(line: string): string {
 
 /** JSON with the same data, where the characters that visible() marks are escaped. The line feeds are those between its fields. */
 export function jsonOf(value: unknown, filter?: (key: string, value: unknown) => unknown): string {
-  return JSON.stringify(value, filter, 2).replace(notSeen, (character) =>
+  // As JSON writes the mark inside a string.
+  return JSON.stringify(value, filter, 2).replaceAll(JSON.stringify(mark).slice(1, -1), '').replace(notSeen, (character) =>
     character === '\n' ? character : character.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''),
   );
 }

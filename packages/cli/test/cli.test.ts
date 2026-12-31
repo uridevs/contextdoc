@@ -50,6 +50,7 @@ async function run(args: string[], options: RunOptions = {}): Promise<Run> {
     head: () => Promise.resolve(git.head),
     root: () => Promise.resolve(git.root ?? workspace),
     history: () => ({ of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) }),
+    past: { versionsOf: () => { throw new Error('no command looks for the code of before'); }, now: () => 0 },
   };
   const environment: CliEnvironment = {
     cwd: options.cwd ?? workspace,
@@ -93,7 +94,7 @@ describe('ctxdoc journal', () => {
   const person = { type: 'human', name: 'Pedro Example' } as const;
   const moment = '2027-01-12T23:30:00Z';
   const gitMustNotRun = (): never => { throw new Error('journal called git'); };
-  const withoutGit = { replace: { git: { config: gitMustNotRun, head: gitMustNotRun, root: gitMustNotRun, history: gitMustNotRun } } };
+  const withoutGit = { replace: { git: { config: gitMustNotRun, head: gitMustNotRun, root: gitMustNotRun, history: gitMustNotRun, past: { versionsOf: gitMustNotRun, now: gitMustNotRun } } } };
 
   async function handNote(id: string, parts: Partial<NoteOp> = {}): Promise<void> {
     const operation: NoteOp = {
@@ -890,6 +891,9 @@ describe('ctxdoc link', () => {
   });
 });
 
+// These stores have no list of who can answer, and that comes before any answer.
+const whatToDo = 'What to do: somebody has to be able to answer first. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+
 describe('ctxdoc link and check, with tests', () => {
   const testFile = (): string => join(workspace, 'test', 'pricing.test.ts');
   const title = 'takes 10 % off: five copies, order #2';
@@ -947,10 +951,10 @@ describe('ctxdoc link and check, with tests', () => {
   it.each([
     [[tests.replace('5, 90', '5, 80'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
     [[tests.replace('toBe(price)', 'toBeDefined()'), pricing], [`Test: ${target}: ${changed}, and not the code`]],
-    [[tests, pricing.replace('< 5', '< 6')], ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)']],
+    [[tests, pricing.replace('< 5', '< 6')], ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', whatToDo]],
     [
       [tests.replace('5, 90', '5, 80'), pricing.replace('< 5', '< 6')],
-      ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', `Test: ${target}: ${changed}`],
+      ['Status: in doubt', 'Code: src/pricing.ts#priceOrder: has changed since it was linked (the whole piece counts)', `Test: ${target}: ${changed}`, whatToDo],
     ],
   ])('check says whether the code or the test changed, and exits 1', async ([test, code], lines) => {
     await link('src/pricing.ts#priceOrder', '--test', `asserts-real:${target}`);
@@ -1192,6 +1196,7 @@ describe('ctxdoc check', () => {
         `capabilities/order-pricing.yaml: clm-00000002: ${bulkText}`,
         '  Status: in doubt',
         '  Code: src/pricing.ts#BULK_QUANTITY: has changed since it was linked (the whole piece counts)',
+        `  ${whatToDo}`,
         '1 of 3 claims to review.',
         '',
       ].join('\n'),
@@ -1245,6 +1250,7 @@ describe('ctxdoc check', () => {
         'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
         '  Status: in doubt',
         '  Code: src/notice.ts#sendNotice: the code is no longer there',
+        `  ${whatToDo}`,
         '1 of 3 claims to review.',
         '',
       ].join('\n'),
@@ -1286,6 +1292,7 @@ describe('ctxdoc check', () => {
         'capabilities/order-pricing.yaml: clm-00000022: A failed notice is sent again twice.',
         '  Status: in doubt',
         '  Code: src/notice.ts#sendNotice: the file still has something with that name, but not something that a claim can be tied to: the code that was tied may be another thing now, or gone',
+        `  ${whatToDo}`,
         '1 of 3 claims to review.',
         '',
       ].join('\n'),
@@ -2339,7 +2346,7 @@ describe('ctxdoc lint', () => {
         'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, ctxdoc check says what to do',
         '',
       ].join('\n'),
       stderr: '',
@@ -2357,7 +2364,7 @@ describe('ctxdoc lint', () => {
       stdout: [
         'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
         'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, ctxdoc check says what to do',
         '',
       ].join('\n'),
       stderr: '',
@@ -2543,6 +2550,18 @@ describe('a store that cannot be read whole', () => {
     expect((await lstat(store('capabilities'))).isSymbolicLink()).toBe(true);
     expect(await everyFile()).toEqual(before);
     expect(await readdir(workspace)).not.toContain('gone');
+  });
+
+  it.each([
+    ['a link that leads nowhere', 'views/ is a symbolic link that leads nowhere', 'views: put back the folder it leads to, or put the folder itself in its place'],
+    ['a file', 'views is not a folder', 'views: take it out of there, and put the folder back in its place, for example from git'],
+  ])('is refused by check and lint when views/ is %s, as by render', async (what, said, todo) => {
+    await rm(store('views'), { recursive: true, force: true });
+    if (what === 'a file') await writeFile(store('views'), 'x\n');
+    else await symlink(join(workspace, 'gone'), store('views'), 'junction');
+    for (const command of [['check'], ['lint'], ['lint', '--json'], ['render']]) {
+      expect(await run(command), command.join(' ')).toEqual({ code: 2, stdout: '', stderr: `ctxdoc: the store cannot be read: ${said}\n  ${todo}\n` });
+    }
   });
 
   // Latin-1 has one byte for that letter, which is not UTF-8. Read as text, it would be saved as another character.

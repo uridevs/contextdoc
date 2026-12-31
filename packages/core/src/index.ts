@@ -16,7 +16,7 @@ export { testStrengths } from './model/schemas.js';
 export { holdsEmail, intentOfPeople } from './model/person-names.js';
 export { validateModel, type ModelKind, type ModelOf, type Validation } from './model/validate.js';
 export { parseDocument, serializeDocument, type DocumentKind } from './model/serialize.js';
-export { jsonOf, problemsOfNewTexts, visible, visibleCode, whyNotOneLine } from './model/texts.js';
+export { asCommand, jsonOf, partsAroundCommands, problemsOfNewTexts, visible, visibleCode, whyNotOneLine } from './model/texts.js';
 export type {
   AnchorPiece,
   AnchorResolution,
@@ -36,6 +36,7 @@ export { timestampOf, type Clock } from './ports/clock.js';
 export { encodeId, type IdPrefix, type IdSource } from './ports/id-source.js';
 export { createMemoryStore } from './ports/memory-store.js';
 export type { FileHistory, History, VersionInGit } from './ports/history.js';
+export type { Gap, PastFiles, PastVersion, SearchLimit } from './ports/past-files.js';
 export type { FoundFile, RepositoryFiles } from './ports/repository-files.js';
 export {
   InvalidStoreIdError,
@@ -54,6 +55,7 @@ export { CommandError, StoreToMendError } from './use-cases/command-error.js';
 export { addCapability, assertCapabilityId, initStore, readCapability, type NewCapability } from './use-cases/capabilities.js';
 export { checkClaims, type CheckContext, type CheckResult, type ClaimToReview } from './use-cases/check.js';
 export { askToConfirm, confirmClaim, type CodeInQuestion, type ConfirmContext, type ConfirmQuestion, type TestInQuestion } from './use-cases/confirm.js';
+export { changeSince, codeOfBefore, searchLimit, textBefore, tiesBefore, type ChangeSince, type CodeOfBefore, type Confirmed, type LetGo, type TextBefore, type TieBefore, type TieWithCode, type WhyNoCode, type WhyNoValue } from './use-cases/before.js';
 export { oneInEachLine, type LostOfTheList } from './use-cases/people.js';
 export { askToChangePeople, changePeople, type ChangePeopleQuestion, type PeopleToChange } from './use-cases/change-people.js';
 export { askToStartPeople, startPeople, type StartPeopleQuestion } from './use-cases/start-people.js';
@@ -63,8 +65,11 @@ export { changeInName, waysOut, type WayOut } from './use-cases/way-out.js';
 export { claimsOfFile } from './use-cases/claims-of-file.js';
 export { addClaim, type AddClaimInput, type ClaimContext } from './use-cases/claims.js';
 export { assertClaimId, linkClaim, type CodeLink, type Link, type LinkClaimInput, type LinkContext, type TestToLink } from './use-cases/link.js';
+export { askToReaffirm, reaffirmClaim, type CodeToReaffirm, type LetGoSince, type NotInClaim, type ReaffirmInput, type ReaffirmQuestion, type TestToReaffirm } from './use-cases/reaffirm.js';
+export { unlinkIt } from './use-cases/reaffirmable.js';
+export type { PutBack, TiedTwice } from './use-cases/reaffirmable.js';
 export { askToUnlink, unlinkClaim, type CodeTie, type TestTie, type TiesInQuestion, type UnlinkContext, type UnlinkInput, type UnlinkQuestion } from './use-cases/unlink.js';
-export { lintStore, readRecorded, type LintProblem, type Recorded } from './use-cases/lint.js';
+export { lintStore, readRecorded, type LintProblem, type LostRecord, type Recorded } from './use-cases/lint.js';
 export { NoteCapabilityError, notesOf, writeNote, type ShownNote } from './use-cases/notes.js';
 export { everythingOfThem, nameForText } from './use-cases/names.js';
 export { listCapabilities, showCapability, type CapabilitySummary, type ShowContext, type ShownCapability } from './use-cases/show.js';

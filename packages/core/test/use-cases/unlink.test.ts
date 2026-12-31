@@ -31,6 +31,7 @@ import {
   type UnlinkQuestion,
   type Unresolved,
 } from '../../src/index.js';
+import { asLintNames, asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "What is kept of an answer" and "Every answer has its record"; ADR-0025, "Changing a tie does not clear a doubt".
@@ -159,7 +160,7 @@ async function claimNow(id = rule): Promise<Claim> {
 async function shown(id = rule): Promise<ShownClaim> {
   const claim = (await showCapability({ store, anchoring }, pricing)).claims.find((one) => one.id === id);
   if (claim === undefined) throw new Error(`${id} is not there`);
-  return claim;
+  return asShown(claim);
 }
 const whyNow = async (): Promise<string> => linesOfWhy(await shown()).join('\n');
 
@@ -175,17 +176,17 @@ async function refused(asking: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asking().then(() => undefined, (reason: unknown) => reason);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
-const stays = /when a tie was let go in changes\/\S+\.yaml, it was in doubt, for its code or because it was not what its change records said, or some of its code could not be read or compared: it stays in doubt, also if all that goes back to what it was/;
+const stays = /a tie was let go in changes\/\S+\.yaml while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was/;
 
 describe('the question', () => {
   it('has the claim, how it is shown and why, each tie that goes and that stays with how it is now and its value, and what a yes leaves', async () => {
     code.set(price, { value: 'another sum' });
     code.delete(bulkTest);
     const before = await stored();
-    expect(await ask({ targets: [notice], tests: [bulkTest] })).toEqual({
+    expect(asShown(await ask({ targets: [notice], tests: [bulkTest] }))).toEqual({
       capability: pricing,
       claim: await claimNow(),
       status: 'in-doubt',
@@ -199,7 +200,7 @@ describe('the question', () => {
         tests: [{ target: taxTest, strength: 'runs-only', is: 'same', now: 'v1:9360' }],
       },
       reason: why,
-      leaves: { inDoubt: true, noCode: false },
+      leaves: { inDoubt: true, noCode: false, whatToDo: `if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'` },
       name: ada,
       list: [ada, pedro],
     } satisfies UnlinkQuestion);
@@ -360,7 +361,7 @@ describe('a claim that was in doubt', () => {
     await letGo({ targets: claim.anchors.slice(0, 1).map(({ target }) => target), tests: claim.anchors.length > 0 ? [] : [bulkTest] });
     expect((await shown()).status).toBe('in-doubt');
     expect(await whyNow()).toContain(`changes/${record}.yaml`);
-    expect(await refused(() => askToConfirm(context, rule))).toContain(`${rule} is in doubt, so it cannot be confirmed: it stays in doubt. Nothing was saved`);
+    expect(await refused(() => askToConfirm(context, rule))).toContain(`${rule} is in doubt, so it cannot be confirmed. Nothing was saved`);
   });
 
   it('is in doubt since the first tie let go in doubt, and not since one let go before, when it was good', async () => {
@@ -385,7 +386,7 @@ describe('a claim that was in doubt', () => {
     deleted.add(`${last}.yaml`);
     code.set('src/new.ts#isNew', { value: 'newer' });
     const said = (await lintStore(store)).map(({ problem }) => problem).join('\n');
-    expect(said).toContain('is tied to src/new.ts#isNew, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink');
+    expect(said).toContain('is tied to src/new.ts#isNew, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file. If it cannot be, ctxdoc check says what to do');
     expect(said).not.toContain('ctxdoc link');
     await letGo({ targets: ['src/new.ts#isNew'] });
     expect((await shown()).status).toBe('in-doubt');
@@ -545,7 +546,7 @@ describe('a tie that was changed by hand before another one was let go', () => {
     expect(await problems()).toBe('');
     await withTie(target, (tie) => ({ ...tie, [field]: third }));
     const was = (good as unknown as Record<string, string | undefined>)[field];
-    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt' : `put back "${was}"`}`);
+    expect(await problems()).toBe(`claim ${rule} is tied to ${target} with another ${field} than changes/${record}.yaml: ${was === undefined ? 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says what to do' : `put back "${was}"`}`);
     await withTie(target, (tie) => (was === undefined ? without(field)(tie) : { ...tie, [field]: was }));
     expect(await tieNow(target)).toEqual(good);
     expect(await problems()).toBe('');
@@ -604,7 +605,7 @@ describe('the messages about a claim that was left in doubt', () => {
   async function messages(): Promise<string> {
     const lint = (await lintStore(store)).map(({ problem }) => problem);
     const { problems, toReview } = await checkClaims({ store, anchoring });
-    expect(problems.map(({ problem }) => problem)).toEqual(lint);
+    expect(asLintNames(problems).map(({ problem }) => problem)).toEqual(lint.map((one) => one.replace(/, and ctxdoc check says what to do$/, '')));
     expect(toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');
@@ -662,8 +663,8 @@ describe('the messages about a claim that was left in doubt', () => {
     it('say to put the claim back when answeredIn is taken out too, and name the tie that was let go: no answer of the claim says so any more', async () => {
       await writeOver();
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
-      const back = 'put the claim back from git as it was. Without that it stays in doubt';
-      const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was`;
+      const back = 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says what to do';
+      const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: ctxdoc check says what to do`;
       expect(await lintNow()).toEqual(
         wasConfirmed
           ? [
@@ -753,7 +754,7 @@ describe('the messages about a claim that was left in doubt', () => {
     await store.write('capability', pricing, side);
     deleted.add(changeFile.slice('changes/'.length));
     // The record of the unlink has that tie too, but the claim does not name that answer.
-    expect(await messages()).toContain('is tied to src/new.ts, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file, or let go of those ties with ctxdoc unlink');
+    expect(await messages()).toContain('is tied to src/new.ts, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file. If it cannot be, ctxdoc check says what to do');
   });
 
   it('do not say to take out what somebody wrote by hand in a claim that has the doubt stored', async () => {
@@ -768,7 +769,7 @@ describe('the messages about a claim that was left in doubt', () => {
     expect(said).not.toMatch(/take .* out/);
   });
 
-  it('say to add it again when an answer that confirms comes after the doubt, as of any claim', async () => {
+  it('send to check, and not to add it again, when an answer that confirms comes after the doubt, as of any claim', async () => {
     code.set(price, { value: 'x' });
     await letGo({ targets: [price] });
     const before = await letGo({ tests: [taxTest] });
@@ -785,7 +786,7 @@ describe('the messages about a claim that was left in doubt', () => {
     await edit('capability', pricing, 'status: in-doubt', 'status: confirmed');
     expect(await lintStore(store)).toEqual([]);
     deleted.add(`${added}.yaml`);
-    expect((await lintStore(store)).map(({ problem }) => problem).join()).toContain('take the claim out and add it again');
+    expect((await lintStore(store)).map(({ problem }) => problem).join()).toContain('If nobody has that record, ctxdoc check says what to do');
   });
 
   it('do not say to take it out when the record that brought it was discarded, nor to add it again when its file cannot be read whole', async () => {
@@ -1016,11 +1017,12 @@ describe('an answer that confirms nothing, among the records', () => {
     expect(await problems()).not.toContain('changes/2026-12-2');
   });
 
-  it('when it is lost and the claim was good, the message does not promise that it can be confirmed again', async () => {
+  it('when it is lost and the claim was good, the message says until when it stays in doubt, and not to confirm it again', async () => {
     const record = await letGo({ targets: [notice] });
     deleted.add(`${record}.yaml`);
     code.set(price, { value: 'x' });
-    expect(await problems()).toContain('put back "inferred" as its status, and confirm it again if nothing else leaves it in doubt');
+    expect(await problems()).toContain('Without it the claim stays in doubt until a person on the list of who can answer says that it is still true');
+    expect(await problems()).not.toMatch(/inferred|confirm it again/);
   });
 
   it('is not before the first one that confirms a claim', async () => {
@@ -1053,7 +1055,7 @@ describe('an answer that confirms nothing, among the records', () => {
 describe('what is refused, with nothing saved', () => {
   it.each<[string, Partial<UnlinkInput>, RegExp]>([
     ['no target', {}, /^nothing to let go of was given: .*Nothing was saved$/],
-    ['a tie that the claim does not have, with one that it has', { targets: [notice, 'src/other.ts'] }, /^nothing was let go of clm-00000002\. Nothing was saved: ctxdoc show order-pricing says what it is tied to\nsrc\/other\.ts: the claim is not tied to it$/i],
+    ['a tie that the claim does not have, with one that it has', { targets: [notice, 'src/other.ts'] }, /^nothing was let go of clm-00000002\. Nothing was saved\nsrc\/other\.ts: the claim is not tied to it\nTo see what it is tied to: ctxdoc show order-pricing$/i],
     ['code given as a test', { tests: [notice] }, /^nothing was let go of clm-00000002\. Nothing was saved\nsrc\/notice\.ts#sendNotice: the claim is tied to it as code, and not as a test$/],
     ['a test given as code', { targets: [bulkTest] }, /takes 10 % off: the claim is tied to it as a test: give it with --test$/],
     ['the same target twice', { targets: [notice, notice] }, /src\/notice\.ts#sendNotice: is given twice$/],

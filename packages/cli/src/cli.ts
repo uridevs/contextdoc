@@ -9,6 +9,7 @@ import {
   addClaim,
   askToChangePeople,
   askToConfirm,
+  askToReaffirm,
   askToStartPeople,
   askToUnlink,
   assertCapabilityId,
@@ -17,6 +18,7 @@ import {
   checkClaims,
   claimsOfFile,
   codeNotLookedAt,
+  codeOfBefore,
   confirmClaim,
   documentPath,
   holdsEmail,
@@ -31,6 +33,7 @@ import {
   oneInEachLine,
   parseDocument,
   readRecorded,
+  reaffirmClaim,
   renderStoreViews,
   showCapability,
   showPeople,
@@ -61,12 +64,13 @@ import {
 } from '@contextdoc/core';
 import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
-import { linesFor, type Line } from './lines.js';
+import { hasToFillIn, linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
 import { linesOfNote } from './note-lines.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
+import { lookingInGit, printReaffirmQuestion, reaffirmPrompt, tiesToLookFor } from './reaffirm-question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { linesOfWaysOut } from './way-out-lines.js';
 
@@ -104,7 +108,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   // And what goes wrong, through this one, each line with its own indent.
   const outError = (...lines: Line[]): void => {
-    environment.stderr(textOfLines(lines.flatMap((line) => linesFor(line, environment.terminal?.columns('stderr')))));
+    // How to fill in what is between quotes is said once, after the last command that has it.
+    const last = lines.findLastIndex(hasToFillIn);
+    environment.stderr(textOfLines(lines.flatMap((line, index) => linesFor(line, environment.terminal?.columns('stderr'), index === last))));
   };
 
   const printProblem = (problem: LintProblem): void => {
@@ -158,6 +164,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     if (answer.is === 'typed' && (answer.text === 'y' || answer.text === 'yes')) return true;
     exitCode = answer.is === 'stopped' ? STOPPED : PROBLEMS_FOUND;
     return false;
+  }
+
+  /** Which tests an answer accepted. */
+  function sayTests({ tests = [] }: Claim, change: string): void {
+    tests.forEach(({ target, acceptedIn }) => {
+      out(`  Test ${acceptedIn === change ? 'accepted' : 'not accepted'}: ${target}`);
+    });
   }
 
   function startIsAccepted(terminal: Terminal, question: StartPeopleQuestion, folder: string): Promise<boolean> {
@@ -490,15 +503,44 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         code: (lines) => { environment.stdout(textOfLines(lines)); },
         columns: terminal.columns('stdout'),
       });
-      if (!(await saidYes(terminal, confirmPrompt(claimId)))) {
+      if (!(await saidYes(terminal, confirmPrompt(question)))) {
         out(`Nothing was saved: ${claimId} is not confirmed.`);
         return;
       }
       const { claim: confirmed, changeRecord, changeFile } = await confirmClaim(context, question);
       out(`Confirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
-      confirmed.tests?.forEach(({ target, acceptedIn }) => {
-        out(`  Test ${acceptedIn === changeRecord.id ? 'accepted' : 'not accepted'}: ${target}`);
+      sayTests(confirmed, changeRecord.id);
+    });
+
+  program
+    .command('reaffirm')
+    .description('say that a claim in doubt, or a confirmed one, is still true with its text and its code as they are now: shows the claim, each thing that it is tied to, with the code that was confirmed before when it is another and git has it, what was let go since and what a yes puts back, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes does it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the reason, the name in git config user.name and the date')
+    .argument('<claim>', 'the claim id, as show prints it')
+    .requiredOption('--reason <text>', 'why it is still true, in one line, to be kept with the answer. It is needed')
+    .action(async (claimId: string, options: { reason: string }) => {
+      const terminal = whereAPersonIs(environment, 'reaffirm');
+      const store = await openStore();
+      // Before git is read, so that a wrong id is never reported as a problem of git.
+      assertClaimId(claimId);
+      const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
+      const question = await askToReaffirm(context, { claim: claimId, reason: options.reason });
+      const looked = tiesToLookFor(question);
+      if (looked.length > 0) out(lookingInGit);
+      // With the store free: it can last longer than another command waits.
+      const answers = await codeOfBefore(environment.git.past, looked);
+      const found = new Map(looked.flatMap((tie, index) => { const its = answers[index]; return its === undefined ? [] : [[tie, its.code] as const]; }));
+      printReaffirmQuestion(question, found, {
+        line: out,
+        code: (lines) => { environment.stdout(textOfLines(lines)); },
+        columns: terminal.columns('stdout'),
       });
+      if (!(await saidYes(terminal, reaffirmPrompt(question, found)))) {
+        out(`Nothing was saved: ${claimId} is as it was.`);
+        return;
+      }
+      const { claim: confirmed, changeRecord, changeFile } = await reaffirmClaim(context, question);
+      out(`Reaffirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
+      sayTests(confirmed, changeRecord.id);
     });
 
   program
@@ -534,7 +576,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const store = await openStore();
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
       problems.forEach(printProblem);
-      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, letGo, code, tests }) => {
+      toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, letGo, code, tests, whatToDo }) => {
         out(`${documentPath('capability', capabilityId)}: ${claimId}: ${text}`);
         if (status === 'in-doubt') out('  Status: in doubt');
         if (status === 'not-checked') out('  Status: not checked');
@@ -547,6 +589,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         tests.forEach(({ target, problem }) => {
           out(`  Test: ${target}: ${problem}`);
         });
+        if (whatToDo !== undefined) out(`  What to do: ${whatToDo}`);
       });
       const claims = `${String(checked)} ${checked === 1 ? 'claim' : 'claims'}`;
       if (toReview.length > 0) {
@@ -803,9 +846,12 @@ function personAt({ env, terminal }: CliEnvironment, command: string): { termina
     ...(terminal?.columns('stdout') === undefined ? ['its output'] : []),
   ];
   if (terminal === undefined || missing.length > 0) {
+    // With no terminal it is most often a script or an agent that reads this, and it could put one there by itself. So it says who
+    // has to run it: all but the command that starts the list are only for somebody who is on it.
+    const who = command === 'people start' ? 'a person' : 'a person who is on the list of who can answer, which ctxdoc people shows,';
     return {
       why: `${command} asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one`,
-      todo: 'run it in a terminal, with no pipe and no file',
+      todo: `${who} has to run it in a terminal, with no pipe and no file`,
     };
   }
   return { terminal };

@@ -29,6 +29,7 @@ import {
   type TestResolution,
   type Unresolved,
 } from '../../src/index.js';
+import { asCheckNames, asLintNames, asShown, unmarked } from '../as-shown.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
 // ADR-0024, "How a person answers", "What is kept of an answer" and "Every answer has its record"; ADR-0025, "What an answer does".
@@ -156,7 +157,7 @@ async function claimNow(id = bulk): Promise<Claim> {
 async function shown(id = bulk): Promise<ShownClaim> {
   const claim = (await showCapability({ store, anchoring }, pricing)).claims.find((one) => one.id === id);
   if (claim === undefined) throw new Error(`${id} is not there`);
-  return claim;
+  return asShown(claim);
 }
 
 /** Why it was refused, all in one text, once it is sure that the store is the same byte by byte. */
@@ -165,7 +166,7 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asked().then(() => undefined, (why: unknown) => why);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
 describe('the question', () => {
@@ -182,6 +183,7 @@ describe('the question', () => {
         { target: bulkTest, strength: 'asserts-real', fingerprint: 'v1:9000', changed: false, passages: [{ line: 3, text: '9000\n// ' }] },
         { target: taxTest, strength: 'runs-only', fingerprint: 'v1:9360', changed: false, passages: [{ line: 3, text: '9360\n// ' }] },
       ],
+      lost: [],
       name: 'Pedro Example',
       list: ['Pedro Example'],
     } satisfies ConfirmQuestion);
@@ -498,12 +500,13 @@ describe('something that changes while the question is open', () => {
 
 // Check 7.
 describe('a claim that is not shown as inferred', () => {
-  it('is refused in doubt, with why, and names no command that is not there', async () => {
+  it('is refused in doubt, with why and the command that ends it, and names none that is not there', async () => {
     code.set(price, { value: 'another sum' });
     const why = await refused(() => askToConfirm(context, bulk));
     expect(why).toContain(`${bulk} is in doubt, so it cannot be confirmed. Nothing was saved`);
     expect(why).toContain(`In doubt: ${price}: has changed since it was linked`);
-    expect(why).not.toMatch(/reaffirm|correct|retire|stays in doubt/);
+    expect(why).toContain(`What to do: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason '<why>'`);
+    expect(why).not.toMatch(/correct|retire|stays in doubt/);
   });
 
   it('is refused not checked, with the code and why', async () => {
@@ -586,7 +589,7 @@ describe('what somebody writes by hand', () => {
   /** The claim is an error in lint and in check, with those words, and nobody shows it as confirmed. */
   async function isWrong(...words: (string | RegExp)[]): Promise<void> {
     const problems = await lintStore(store);
-    expect((await checkClaims({ store, anchoring })).problems).toEqual(problems);
+    expect(asLintNames((await checkClaims({ store, anchoring })).problems)).toEqual(asCheckNames(problems));
     const text = problems.map(({ file, problem }) => `${file}: ${problem}`).join('\n');
     for (const word of words) expect(text).toMatch(word);
     const claim = await shown();
@@ -650,7 +653,7 @@ describe('what somebody writes by hand', () => {
   it('is an error: the record of the answer, deleted, and it says its name', async () => {
     await confirm();
     instead.set(`change/${answered}.yaml`, undefined);
-    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. If nobody has that record, take answeredIn, confirmedBy and confirmedAt out of the claim and acceptedIn out of its tests, put back "inferred" as its status, and confirm it again`);
+    await isWrong(`${start}has its last answer in ${answer}, which has no change record: put back ${answerFile}, for example from git. Without it the claim stays in doubt until a person on the list of who can answer says that it is still true`);
   });
 
   const than = `than ${answerFile}, its last answer`;
@@ -766,13 +769,13 @@ describe('what somebody writes by hand', () => {
     await confirm();
     code.set(price, { value: 'another sum' });
     await edit('capability', pricing, `      - target: ${price}\n        mode: body\n        fingerprint: v1:sum\n`, '');
-    await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: put it back as it is there`);
+    await isWrong(`${start}is not tied to ${price}, and ${answerFile}, its last answer, has that tie: ctxdoc check says what to do`);
   });
 
   it('is an error on a confirmed claim: the tie to a test, taken out', async () => {
     await confirm();
     await edit('capability', pricing, `      - target: ${taxTest}\n        fingerprint: v1:9360\n        strength: runs-only\n        acceptedIn: ${answer}\n`, '');
-    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: put it back as it is there`);
+    await isWrong(`${start}is not tied to ${taxTest}, and ${answerFile}, its last answer, has that tie: ctxdoc check says what to do`);
   });
 
   it('is an error on a confirmed claim: the acceptance of a test that was not accepted, and of one tied later', async () => {
@@ -794,9 +797,10 @@ describe('a record that is not there', () => {
     await confirm();
     instead.set(`change/${added}.yaml`, undefined);
     expect((await shown()).status).toBe('confirmed');
-    const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`;
+    const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. If nobody has that record, ctxdoc check says what to do`;
     expect(await lintStore(store)).toEqual([{ file: capabilityFile, problem }]);
-    expect((await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem }]);
+    const byItsCheck = problem.replace('ctxdoc check says what to do', `a yes stores that it is lost: ctxdoc reaffirm ${bulk} --reason '<why>'`);
+    expect(asShown(await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem: byItsCheck }]);
   });
 
   it('counts as one that is there and cannot be read: the claim is good without the one that brought it, and not without the one of its answer', async () => {
@@ -811,6 +815,7 @@ describe('a record that is not there', () => {
     expect(linesOfWhy(await shown())).toEqual([
       `In doubt: it refers to change chg-00000001, and changes/${added}.yaml cannot be read: mend that file first`,
       `In doubt: it has its last answer in ${answerFile}, which cannot be read: mend that file first`,
+      `What to do: mend first changes/${added}.yaml and ${answerFile}: until then nobody can answer`,
     ]);
   });
 

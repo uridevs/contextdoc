@@ -3,7 +3,8 @@ import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { readWithRecords } from './lint.js';
+import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
+import { storedAsLost } from './lost.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -22,6 +23,8 @@ export interface ConfirmQuestion {
   claim: Claim;
   code: CodeInQuestion[];
   tests: TestInQuestion[];
+  /** The records about the claim that are not there, which a yes stores as lost (ADR-0024). */
+  lost: LostRecord[];
   /** As whom the person answers. */
   name: string;
   /** Who can answer. If it is another one when the answer comes, nothing is saved. */
@@ -79,6 +82,7 @@ export function confirmClaim(context: ConfirmContext, shown: ConfirmQuestion): P
         ...{ op: 'confirm', claim: id, recordedAt },
         ...(answeredIn !== undefined && { after: answeredIn }),
         ...{ status: 'confirmed', text, anchors, ...(tests !== undefined && { tests }) },
+        ...storedAsLost(question.lost),
       },
     });
   });
@@ -93,20 +97,19 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const name = whoCanAnswer(inGit, recorded);
   const [shown] = await shownClaims([claim], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');
-  assertInferred(shown, claim);
+  assertInferred(shown);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));
   const tests = await fileByFile((claim.tests ?? []).map((test) => ({ target: test.target, ask: () => testInQuestion(anchoring, test) })));
-  return { capability, claim, question: { capability: capability.id, claim, code, tests, name, list: recorded.people.list } };
+  return { capability, claim, question: { capability: capability.id, claim, code, tests, lost: lostRecordsOf(claim, recorded), name, list: recorded.people.list } };
 }
 
-function assertInferred(shown: ShownClaim, stored: Claim): void {
+function assertInferred(shown: ShownClaim): void {
   const { id, status } = shown;
   switch (status) {
     case 'inferred':
       return;
     case 'in-doubt':
-      // One that is only worked out ends when what is wrong is mended.
-      throw new CommandError(`${id} is in doubt, so it cannot be confirmed${stored.status === 'in-doubt' ? ': it stays in doubt' : ''}. Nothing was saved`, linesOfWhy(shown));
+      throw new CommandError(`${id} is in doubt, so it cannot be confirmed. Nothing was saved`, linesOfWhy(shown));
     case 'not-checked':
       throw new CommandError(`${id} cannot be confirmed, because some of its code cannot be read or compared: mend that first. Nothing was saved`, linesOfWhy(shown));
     case 'confirmed':
@@ -117,7 +120,7 @@ function assertInferred(shown: ShownClaim, stored: Claim): void {
   }
 }
 
-async function codeInQuestion(anchoring: CodeText, { target, mode }: Anchor): Promise<CodeInQuestion> {
+export async function codeInQuestion(anchoring: CodeText, { target, mode }: Anchor): Promise<CodeInQuestion> {
   const [path, symbol] = splitTarget(target);
   const text = await (mode === 'file' ? anchoring.textOf(path) : anchoring.textOf(path, symbol));
   // Its value was the same a moment ago, so something is changing it.
@@ -125,7 +128,7 @@ async function codeInQuestion(anchoring: CodeText, { target, mode }: Anchor): Pr
   return { target, mode, passages: text.passages };
 }
 
-async function testInQuestion(anchoring: Anchoring & CodeText, { target, strength, fingerprint }: TestRef): Promise<TestInQuestion> {
+export async function testInQuestion(anchoring: Anchoring & CodeText, { target, strength, fingerprint }: TestRef): Promise<TestInQuestion> {
   const [path, title] = splitTarget(target);
   const its = { target, ...(strength !== undefined && { strength }), fingerprint };
   const notAccepted = (why: string, passages: readonly Passage[] = []): TestInQuestion => ({ ...its, changed: false, passages, whyNotAccepted: why });

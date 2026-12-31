@@ -45,7 +45,7 @@ async function ctxdoc(...command: string[]): Promise<{ code: number; stdout: str
     },
     clock: { now: notUsed },
     ids: { next: notUsed },
-    git: { config: notUsed, head: notUsed, root: () => Promise.resolve(repository), history: notUsed },
+    git: { config: notUsed, head: notUsed, root: () => Promise.resolve(repository), history: notUsed, past: { versionsOf: notUsed, now: notUsed } },
   });
   return { code, stdout, stderr };
 }

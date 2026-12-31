@@ -1,4 +1,4 @@
-import type { Clock, History, IdSource } from '@contextdoc/core';
+import type { Clock, History, IdSource, PastFiles } from '@contextdoc/core';
 
 /**
  * What a git repository can tell the command line: the author, the current commit, its root folder and what it has of a store.
@@ -12,6 +12,8 @@ export interface GitReader {
   root(): Promise<string>;
   /** What git has of the files of a store, given by its folder, in the repository that the folder is in. */
   history(store: string): History;
+  /** What git has of the files of the repository. Only the code of before is looked for in it. */
+  past: PastFiles;
 }
 
 /** What a person did when they were asked: typed a line, left without one, or stopped the command with Ctrl-C. */

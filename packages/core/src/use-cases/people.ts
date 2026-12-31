@@ -2,6 +2,7 @@ import { asOneName } from '../model/person-names.js';
 import { sortIds } from '../ports/store.js';
 import type { KeptRecord } from './as-recorded.js';
 import type { LintProblem } from './lint.js';
+import { lostIn } from './lost.js';
 
 // The list of who can answer (ADR-0024, "The list"). It stops slips and shortcuts: whoever changes the files by hand
 // can get past it, and a name in git proves nothing about who a person is.
@@ -54,8 +55,8 @@ function peopleByChange(records: readonly KeptRecord[]): ByChange {
 export function whatItSaysOfPeople({ file, record }: KeptRecord): OfPeople | undefined {
   for (const operation of record.delta) {
     if (operation.op !== 'people') continue;
-    const { after = [], list, add = [], remove = [], lost = [] } = operation;
-    return { file, after, list, add, remove, lost };
+    const { after = [], list, add = [], remove = [] } = operation;
+    return { file, after, list, add, remove, lost: lostIn(operation) };
   }
   return undefined;
 }

@@ -1,4 +1,4 @@
-import { visible, visibleCode, type Passage } from '@contextdoc/core';
+import { partsAroundCommands, visible, visibleCode, type Passage } from '@contextdoc/core';
 
 // In a terminal, a line that is longer than it goes on at the left edge, where a text could look like another line of the
 // tool. So the tool cuts the lines itself, and what follows goes further in than any line of its own starts. For a file
@@ -11,6 +11,8 @@ const usualColumns = 80;
 /** With less room than this for a text, the terminal cuts it, and nothing can be done. */
 const leastRoom = 8;
 
+const howToFillIn = String.raw`In what you write between the quotes of a command, write each ' in it as '\''`;
+
 /** What is printed: a line of the tool, or a command for a shell, to be copied. */
 export type Line = string | { command: string };
 
@@ -18,12 +20,29 @@ export type Line = string | { command: string };
  * A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. A command is
  * never cut: with a line break inside, a shell would run it by halves.
  */
-export function linesFor(line: Line, columns: number | undefined): string[] {
+export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true): string[] {
   if (typeof line !== 'string') return [`    ${visible(line.command)}`];
-  const text = visible(line);
-  if (columns === undefined) return [text];
-  const [first = '', ...others] = partsOf(text, roomIn(columns, 0), roomIn(columns, goesOn.length));
-  return [first, ...others.map((part) => goesOn + part)];
+  if (columns === undefined) return [visible(line)];
+  const cut = (part: string, indent: string): string[] => {
+    const [first = '', ...others] = partsOf(part, roomIn(columns, indent.length), roomIn(columns, goesOn.length));
+    return [indent + first, ...others.map((one) => goesOn + one)];
+  };
+  // The parts at an odd index are the commands that the tool built, each in a line of its own.
+  const parts = partsAroundCommands(line).map(visible);
+  const [whole = ''] = parts;
+  if (parts.length === 1) return cut(whole, '');
+  const printed = parts.flatMap((part, index) => {
+    if (index % 2 === 1) return [`    ${part}`];
+    if (index === 0) return part.trim() === '' ? [] : cut(part, '');
+    const rest = part.replace(/^\.?\s*/, '');
+    return rest === '' ? [] : cut(rest, goesOn);
+  });
+  return saysHowToFillIn && hasToFillIn(line) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
+}
+
+/** Whether a line has a command in which something is to be written between quotes, so that it is said how. */
+export function hasToFillIn(line: Line): boolean {
+  return typeof line === 'string' && partsAroundCommands(line).some((part, index) => index % 2 === 1 && part.includes("'<"));
 }
 
 /** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */

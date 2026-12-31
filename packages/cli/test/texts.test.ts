@@ -289,6 +289,7 @@ describe('a store that already has every kind of character, in every field', () 
       '  - In doubt: src/pricing.ts#BULK_QUANTITY: has changed since it was linked (the whole piece counts)',
       `  - In doubt: ${shown('src/pricing.ts#Code')}: the code is no longer there`,
       `  - To review: ${shown('src/pricing.test.ts#Title')}: the test is no longer there`,
+      '  - What to do: somebody has to be able to answer first. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start',
       '  - Code (whole piece): src/pricing.ts#BULK_QUANTITY',
       `  - Code (whole piece): ${shown('src/pricing.ts#Code')}`,
     ];
@@ -352,12 +353,13 @@ describe('a store that already has every kind of character, in every field', () 
       `  - In doubt: src/pricing.ts\\#${written('Code')}: the code is no longer there`,
     ];
     const whyTest = `  - To review: src/pricing.test.ts\\#${written('Title')}: the test is no longer there`;
+    const whatToDo = '  - What to do: somebody has to be able to answer first. Nobody is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
     expect(view.split('\n').slice(2)).toEqual([
       ...[`# ${written('Title')}`, '', written('Summary'), '', `Owners: ${written('Owner')}`, ''],
       ...['## Rules', '', `- ${written('Text')} _(in-doubt, clm-00000001)_`],
-      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ...whyCode, whyTest, ''],
+      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ...whyCode, whyTest, whatToDo, ''],
       ...['## Decisions', '', `- ${written('Text')} _(in-doubt, clm-00000002)_`, `  - Alternative: ${written('Alternative')}`],
-      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ...whyCode, ''],
+      ...[`  - Source: ticket: ${written('Ref')} — ${written('Note')}`, ...whyCode, whatToDo, ''],
     ]);
     const after = await stored();
     for (const [file, bytes] of before) expect(after.get(file)).toBe(bytes);

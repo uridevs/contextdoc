@@ -160,6 +160,7 @@ const addOp = z.strictObject({
   claim,
 });
 
+const someOrNone = 'must have at least one, or not be there';
 const [oneAnchor, oneTest, someTie] = ['must have at least one anchor', 'must have at least one test', 'must have anchors, tests or both'];
 
 // The anchors and the tests a claim gained. When it happened is here because the record itself has no time:
@@ -177,6 +178,9 @@ const linkOp = z
 /** The record of the answer before this one, if there was one: it gives the order without trusting the clocks (ADR-0024). */
 const answerBefore = changeId.exactOptional();
 
+/** The records that were not there, which the question named. If one comes back, nothing is wrong. */
+const lostRecords = z.array(changeId).min(1, someOrNone).exactOptional();
+
 // What a person answered about a claim: the claim as the answer left it, with the value of each tie (ADR-0024).
 const confirmOp = z.strictObject({
   op: z.literal('confirm'),
@@ -187,6 +191,15 @@ const confirmOp = z.strictObject({
   text,
   anchors: z.array(anchor),
   tests: z.array(testRef).exactOptional(),
+  /** Those about the claim. */
+  lost: lostRecords,
+});
+
+/** Says that a claim is still true, with the code of now (ADR-0025). */
+const reaffirmOp = z.strictObject({
+  ...confirmOp.shape,
+  op: z.literal('reaffirm'),
+  why: text,
 });
 
 // The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).
@@ -208,8 +221,6 @@ const unlinkOp = z.strictObject({
     .refine((value) => value.anchors !== undefined || value.tests !== undefined, someTie),
 });
 
-const someOrNone = 'must have at least one, or not be there';
-
 // A change of the list of who can answer, with the whole list as it leaves it (ADR-0024, "The list").
 const peopleOp = z.strictObject({
   op: z.literal('people'),
@@ -219,12 +230,12 @@ const peopleOp = z.strictObject({
   list: personNames.min(1, 'must have at least one name'),
   add: personNames.min(1, someOrNone).exactOptional(),
   remove: personNames.min(1, someOrNone).exactOptional(),
-  /** The records of the list that were not there, which the question named. If one comes back, nothing is wrong. */
-  lost: z.array(changeId).min(1, someOrNone).exactOptional(),
+  /** Those of the list. */
+  lost: lostRecords,
 });
 
 // The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, unlink, people or note' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, unlink, people or note' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -245,8 +256,15 @@ const changeRecordFields = z.strictObject({
   status: z.enum(['open', 'applied', 'discarded']),
 });
 
+/** What a person answers about a claim. Each one has the whole claim, as the answer left it. */
+export type AnswerOp = Extract<DeltaOp, { op: 'confirm' | 'reaffirm' | 'unlink' }>;
+
+export function isAnswerOp(operation: DeltaOp): operation is AnswerOp {
+  return operation.op === 'confirm' || operation.op === 'reaffirm' || operation.op === 'unlink';
+}
+
 type RecordFields = z.infer<typeof changeRecordFields>;
-const isAnswer = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'confirm' || op === 'unlink');
+const isAnswer = ({ delta }: RecordFields): boolean => delta.some(isAnswerOp);
 const isOfPeople = ({ delta }: RecordFields): boolean => delta.some(({ op }) => op === 'people');
 
 /** The sentence of the tool is always good: somebody can be called as one of its words. */

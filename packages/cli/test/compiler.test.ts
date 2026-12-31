@@ -43,6 +43,7 @@ async function run(...args: string[]): Promise<number> {
       head: () => Promise.resolve('0123456789abcdef0123456789abcdef01234567'),
       root: () => Promise.resolve(folder),
       history: () => ({ of: () => Promise.resolve(undefined), elsewhere: () => Promise.resolve([]) }),
+      past: { versionsOf: () => { throw new Error('no command looks for the code of before'); }, now: () => 0 },
     },
   };
   return runCli(args, environment);
