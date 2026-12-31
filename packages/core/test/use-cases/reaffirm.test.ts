@@ -963,7 +963,7 @@ describe('what is refused, with nothing saved', () => {
 
   it('an inferred claim, and names confirm', async () => {
     await link([price]);
-    expect(await refused()).toContain(`${rule} is inferred, and nobody has confirmed it yet: ctxdoc confirm ${rule}`);
+    expect(await refused()).toBe(`${rule} is inferred, and nobody has confirmed it yet, so there is nothing to reaffirm. Nothing was saved\nTo confirm it: ctxdoc confirm ${rule}`);
   });
 
   it.each(['retired', 'proposed'] as const)('a claim that is %s', async (status) => {

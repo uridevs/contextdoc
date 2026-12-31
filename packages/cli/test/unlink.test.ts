@@ -392,7 +392,7 @@ describe('what is refused before the question', () => {
   });
 
   it.each<[string, string[], string]>([
-    ['a tie that the claim does not have, with what says which it has', ['unlink', bulk, percent, 'src/other.ts', '--reason', reason], `ctxdoc: nothing was let go of ${bulk}. Nothing was saved: \n    ctxdoc show order-pricingsays what it is tied to\n  src/other.ts: the claim is not tied to it\n`],
+    ['a tie that the claim does not have, with what says which it has', ['unlink', bulk, percent, 'src/other.ts', '--reason', reason], `ctxdoc: nothing was let go of ${bulk}. Nothing was saved\n  src/other.ts: the claim is not tied to it\n  To see what it is tied to: \n    ctxdoc show order-pricing\n`],
     ['nothing to let go of', ['unlink', bulk, '--reason', reason], 'ctxdoc: nothing to let go of was given: name some code or a test that the claim is tied to. Nothing was saved\n'],
     ['no reason', ['unlink', bulk, percent], "error: required option '--reason <text>' not specified\n"],
     ['a reason of one space', ['unlink', bulk, percent, '--reason', ' '], 'ctxdoc: a reason is needed, to be kept with the answer. Nothing was saved\n'],

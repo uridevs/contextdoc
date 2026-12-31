@@ -200,8 +200,8 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
     ...tests.flatMap(whyNot(testRefs, 'tests', anchors, 'as code, and not as a test')),
   ];
   // Of one that it has and was given in another way, the problem itself says what to do.
-  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs, ...lacks], target)) ? '' : `: ${asCommand(`ctxdoc show ${capability.id}`)} says what it is tied to`;
-  if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved${whereToLook}`, problems);
+  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs, ...lacks], target)) ? [] : [`To see what it is tied to: ${asCommand(`ctxdoc show ${capability.id}`)}`];
+  if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved`, [...problems, ...whereToLook]);
 }
 
 /** Of every answer that needs one. */

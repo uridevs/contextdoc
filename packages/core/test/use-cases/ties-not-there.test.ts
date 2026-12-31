@@ -552,7 +552,7 @@ describe('unlink, on a tie that is not there', () => {
     await takeOut(notice);
     await takeOut(bulkTest);
     const problemsOf = (change: Partial<UnlinkInput>): Promise<unknown> => askToUnlink(context, asked(change)).then(() => [], (error: unknown) => (error instanceof CommandError ? error.problems : error));
-    expect(await problemsOf({ targets: [whole] })).toEqual([`${whole}: the claim is not tied to it`]);
+    expect(((await problemsOf({ targets: [whole] })) as string[]).map(unmarked)).toEqual([`${whole}: the claim is not tied to it`, `To see what it is tied to: ctxdoc show ${pricing}`]);
     expect(await problemsOf({ targets: [bulkTest] })).toEqual([`${bulkTest}: ${other} has that tie of the claim as a test: give it with --test`]);
     expect(await problemsOf({ tests: [notice] })).toEqual([`${notice}: ${file} has that tie of the claim as code, and not as a test`]);
   });

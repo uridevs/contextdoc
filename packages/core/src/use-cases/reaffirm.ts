@@ -176,7 +176,9 @@ function assertCanBeReaffirmed({ status: stored }: Claim, shown: ShownClaim): vo
   const { id, status } = shown;
   if (stored === 'retired') throw new CommandError(`${id} is retired, so nobody has to say that it is still true. Nothing was saved`);
   if (stored === 'proposed') throw new CommandError(`${id} is proposed, and only a claim that is confirmed or in doubt can be reaffirmed. Nothing was saved`, linesOfWhy(shown));
-  if (status === 'inferred') throw new CommandError(`${id} is inferred, and nobody has confirmed it yet: ${asCommand(`ctxdoc confirm ${id}`)}. Nothing was saved`);
+  if (status === 'inferred') {
+    throw new CommandError(`${id} is inferred, and nobody has confirmed it yet, so there is nothing to reaffirm. Nothing was saved`, [`To confirm it: ${asCommand(`ctxdoc confirm ${id}`)}`]);
+  }
 }
 
 async function codeToReaffirm(anchoring: Anchoring & CodeText, anchor: Anchor, before: TieBefore): Promise<CodeToReaffirm> {
