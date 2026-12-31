@@ -10,6 +10,14 @@ const record = {
   contextdoc: 1, id: 'chg-4t7m2x9k', actor: { type: 'agent', name: 'Claude Code' }, delta: [operation],
 };
 
+it('requires a note id rather than arbitrary text in a reason record', () => {
+  const reason = { op: 'reason', note: 'chg-00000001', recordedAt: operation.recordedAt, why: operation.why };
+  expect(validateModel('changeRecord', { ...record, delta: [reason] }).ok).toBe(true);
+  expect(validateModel('changeRecord', { ...record, delta: [{ ...reason, note: 'arbitrary text' }] })).toEqual({
+    ok: false, problems: ['delta[0].note: must be chg- and 8 characters of lowercase Crockford base32'],
+  });
+});
+
 describe('the note record', () => {
   it('reads and writes the four fields in canonical order', () => {
     const yaml = `contextdoc: 1

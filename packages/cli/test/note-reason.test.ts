@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandError, parseDocument } from '@contextdoc/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runCli, type GitReader } from '../src/index.js';
+import { buildProgram } from './real-terminal.js';
 
 let store: string;
 let sequence: number;
@@ -94,6 +96,54 @@ async function contents() {
 
 const command = ['note', 'reason', note];
 it.each([
+  ['a repeated agent option', ['--agent', 'First', '--agent', 'Second'], '--agent was given twice. Nothing was saved. Give it only once.'],
+  ['a swallowed agent option', ['--agent', '--why'], 'missing a value for --agent before --why. Nothing was saved'],
+])('refuses %s without changing any bytes', async (_label, options, advice) => {
+  await seed('change');
+  const before = await contents();
+  const result = await run([...command, '--why', why, ...options]);
+  expect(result).toMatchObject({ code: 2, stdout: '' });
+  expect(result.stderr).toContain(advice);
+  expect(await contents()).toEqual(before);
+});
+
+it.each([
+  ['forgotten quotes', ['--why', 'lo', 'pidió', 'ana@example.test']],
+  ['unsupported option', ['--why', why, '--text', 'ana@example.test']],
+])('refuses %s with advice and no echoed input', async (_label, options) => {
+  await seed('change');
+  const before = await contents();
+  const result = await run([...command, ...options]);
+  expect(result).toEqual({ code: 2, stdout: '', stderr:
+    'ctxdoc: put each text between quotes. Nothing was saved. For the options, run:\n    ctxdoc note reason --help\n',
+  });
+  expect(await contents()).toEqual(before);
+});
+
+it('refuses an unsupported option even when --why is missing, with no write', async () => {
+  await seed('change');
+  const before = await contents();
+  const result = await run([...command, '--why-unknown']);
+  expect(result).toMatchObject({ code: 2, stdout: '' });
+  expect(result.stderr).toContain("required option '--why <text>'");
+  expect(result.stderr).toContain('Nothing was saved. For the options, run:\n    ctxdoc note reason --help\n');
+  expect(await contents()).toEqual(before);
+});
+
+it.each([
+  [['--why', '--strict era confuso'], '--strict era confuso'],
+  [['--why=--strict era confuso'], '--strict era confuso'],
+  [['--why', '-- porque sí'], '-- porque sí'],
+])('stores the quoted reason %j', async (options, wanted) => {
+  await seed('change');
+  const before = await readFile(changeFile(original));
+  expect(await run([...command, ...options])).toMatchObject({ code: 0, stderr: '' });
+  expect((await run(['journal'])).stdout).toContain(`  Reason: ${wanted} — Pedro`);
+  expect(await readFile(changeFile(original))).toEqual(before);
+  expect((await readdir(join(store, 'changes'))).sort()).toEqual([original, '2027-01-20-chg-00000002.yaml']);
+});
+
+it.each([
   ['empty', '', 'give it a text'],
   ['spaces', '   ', 'give it a text'],
   ['invisible', '\u200b\u2800', 'give it a text'],
@@ -101,6 +151,7 @@ it.each([
   ['control character', 'a\u001bb', 'remove line breaks and control characters'],
   ['consumed option', '--agent=Example', 'give each text between quotes'],
   ['email', 'a@example.test', 'remove the e-mail'],
+  ['email after two hyphens', '--ana@example.test', 'remove the e-mail'],
   ['looks like email', 'react@19', 'put a space before it'],
   ['too long', '🙂'.repeat(2001), 'say it in fewer words'],
 ])('refuses %s without changing any bytes', async (_label, value, advice) => {
@@ -110,6 +161,7 @@ it.each([
   expect(result).toMatchObject({ code: 2, stdout: '' });
   expect(result.stderr).toContain(advice);
   expect(result.stderr).not.toContain('a@example.test');
+  expect(result.stderr).not.toContain('ana@example.test');
   expect(result.stderr).not.toContain('react@19');
   expect(await contents()).toEqual(before);
 });
@@ -204,4 +256,45 @@ it('shows both reasons after a join, ordered by when they were written, and skip
   expect(await run(['lint'])).toEqual({ code: 0, stdout: '', stderr: '' });
   expect((await run(['journal'])).stdout).toContain('No notes yet.');
   expect((await run(['show', 'pricing', '--json'])).stdout).not.toContain('notes');
+});
+
+async function seedReason(file: string, id: string, recordedAt: string, why: string) {
+  await writeFile(changeFile(file), JSON.stringify({
+    contextdoc: 1, id, actor: { type: 'human', name: 'Pedro' },
+    delta: [{ op: 'reason', note, recordedAt, why }],
+  }));
+}
+
+it('shows the local day of the later reason across midnight', async () => {
+  await seed('change');
+  await seedReason('2027-01-20-chg-00000002.yaml', 'chg-00000002', '2027-01-20T23:30:00Z', why);
+  const program = await buildProgram(store);
+  for (const [TZ, day] of [['UTC', '20'], ['Europe/Madrid', '21']] as const) {
+    const output = execFileSync(process.execPath, [program, '--store', store, 'journal'], {
+      cwd: store, env: { ...process.env, TZ, CLAUDE_CODE_CHILD_SESSION: undefined, CODEX_CI: undefined, CLAUDECODE: undefined },
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000,
+    });
+    expect(output).toContain(`  Reason: ${why} — Pedro, ${day} January 2027\n`);
+  }
+});
+
+it('keeps the original reason alongside a later reason from a stored record', async () => {
+  await seed('change', 'Un precio nuevo.', '    why: Original reason.\n');
+  await seedReason('2027-01-20-chg-00000002.yaml', 'chg-00000002', '2027-01-20T12:00:00Z', why);
+  const result = await run(['journal']);
+  expect(result).toMatchObject({ code: 0, stderr: '' });
+  expect(result.stdout).toContain(`  Reason: Original reason.\n  Reason: ${why} — Pedro, 20 January 2027\n`);
+});
+
+it('orders reasons of the same second by id, not by file name', async () => {
+  await seed('change');
+  // The higher id is read first because that file was named with the wrong day.
+  await seedReason('2027-01-19-chg-00000003.yaml', 'chg-00000003', '2027-01-20T12:00:00Z', 'Higher id.');
+  await seedReason('2027-01-20-chg-00000002.yaml', 'chg-00000002', '2027-01-20T12:00:00Z', 'Lower id.');
+  const result = await run(['journal']);
+  expect(result).toMatchObject({ code: 0, stderr: '' });
+  expect(result.stdout.split('\n').filter((line) => line.startsWith('  Reason: '))).toEqual([
+    '  Reason: Lower id. — Pedro, 20 January 2027',
+    '  Reason: Higher id. — Pedro, 20 January 2027',
+  ]);
 });

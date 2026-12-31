@@ -90,7 +90,7 @@ Notes show their id in `note`, `show` and `journal`. A later reason is saved sep
 
 All `note` commands wait their turn with the other commands that write to the store. If two commands try to add a reason to the same note, only one saves it.
 
-Update older copies of ContextDoc before using a store with a later reason. A version that reads notes but not later reasons makes `lint` and `check` exit 1 and tell you to update ContextDoc and leave the file alone. Its `journal` prints the notes it can read, names the file and exits 1. Its `show` exits 0 without the later reason. It refuses to save a note while that file is present.
+Update older copies of ContextDoc before using a store with a later reason. A version that reads notes but not later reasons makes `lint` and `check` exit 1 and tell you to update ContextDoc and leave the file alone. Its `journal` prints the notes it can read, names the file and exits 1. Its `show` exits 0 without the later reason. While that file is present, commands that store a name, owner or answer, including `note` and `claim add`, exit 2 without saving.
 
 ### Let Claude Code keep the journal
 

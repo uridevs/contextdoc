@@ -347,17 +347,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         'Text that looks like an e-mail, such as react@19, is also refused.',
         'A person leaves --agent out.',
       ].join('\n'))
-      .configureOutput({
-        outputError: (message) => {
-          if (!decision && message.startsWith("error: unknown option '--alternative'")) {
-            outError('ctxdoc: --alternative is not accepted by note change. Nothing was saved');
-          } else if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
-            outError('ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', { command: `ctxdoc note ${kind} --help` });
-          } else {
-            outError(...usageError(message));
-          }
-        },
-      })
+      .configureOutput({ outputError: (message) => { outError(...noteUsage(kind, message)); } })
       .argument('<capability>', 'the capability id');
     noteOptionsOnce(command, singleNoteOptions, decision);
     command
@@ -391,11 +381,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .requiredOption('--why <text>', 'why it changed or was decided, on one line, up to 2,000 characters', (value) => noteTextValue('--why', value, 'reason'))
     .option('--agent <name>', 'the agent that wrote the reason, or unknown if nobody knows its name', (value) => noteTextValue('--agent', value, 'reason'))
     .addHelpText('after', '\nLeave out e-mails and text that looks like one, such as react@19.\nA person leaves --agent out.')
-    .configureOutput({
-      outputError: (message) => {
-        outError(...usageError(message), 'For the options, run:', { command: 'ctxdoc note reason --help' });
-      },
-    })
+    .configureOutput({ outputError: (message) => { outError(...noteUsage('reason', message)); } })
     .action(async (id: string, { why, agent }: { why: string; agent?: string }) => {
       const store = await openStore();
       const actor = await actorOfNote(environment, agent);
@@ -403,7 +389,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Added a reason in ${saved.capability}:`);
       linesOfNote(saved).forEach(out);
     });
-  noteOptionsOnce(reason, ['--why', '--agent'], false);
+  noteOptionsOnce(reason, reasonOptions, false);
 
   const claim = program.command('claim').description('work with claims');
   claim
@@ -870,6 +856,18 @@ function knownAgent(env: CliEnvironment['env']): boolean {
 }
 
 const singleNoteOptions: readonly string[] = ['--text', '--why', '--why-unknown', '--agent'];
+const reasonOptions: readonly string[] = ['--why', '--agent'];
+
+function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Line[] {
+  const help = { command: `ctxdoc note ${kind} --help` };
+  if (kind === 'change' && message.startsWith("error: unknown option '--alternative'")) {
+    return ['ctxdoc: --alternative is not accepted by note change. Nothing was saved'];
+  }
+  if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
+    return ['ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', help];
+  }
+  return kind === 'reason' ? [...usageError(message), 'Nothing was saved. For the options, run:', help] : usageError(message);
+}
 
 function noteOptionsOnce(command: Command, flags: readonly string[], decision: boolean): void {
   const seen = new Set<string>();
@@ -885,10 +883,11 @@ function noteOptionsOnce(command: Command, flags: readonly string[], decision: b
 }
 
 function noteTextValue(option: '--text' | '--why' | '--alternative' | '--agent', value: string, decision: boolean | 'reason'): string {
-  const flag = decision === 'reason' ? /^--[^=]+|^-h$/ : decision ? /^--(?:agent|why|text|alternative|help)|^-h$/ : /^--(?:agent|why|text)/;
+  const flag = decision === true ? /^--(?:agent|why|text|alternative|help)|^-h$/ : /^--(?:agent|why|text)/;
   const [name = ''] = value.split('=', 1);
-  const agentConsumed = singleNoteOptions.includes(name) || name === '--help' || name === '-h' || (decision && name === '--alternative');
-  const consumed = option === '--agent' && decision !== 'reason' ? (agentConsumed ? name : undefined) : flag.exec(value)?.[0];
+  const options = decision === 'reason' ? reasonOptions : singleNoteOptions;
+  const isOption = options.includes(name) || name === '--help' || name === '-h' || (decision === true && name === '--alternative');
+  const consumed = option === '--agent' || decision === 'reason' ? (isOption ? name : undefined) : flag.exec(value)?.[0];
   if (consumed !== undefined) {
     throw new CommandError(`missing a value for ${option} before ${consumed}. Nothing was saved: give each text between quotes`);
   }
