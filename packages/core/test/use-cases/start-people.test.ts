@@ -120,7 +120,7 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
 describe('starting the list with nobody on it', () => {
   it('leaves on it only the person of git, who can then confirm', async () => {
     const question = await askToStartPeople(context);
-    expect(question).toEqual({ name: pedro, list: [pedro], out: [], last: [], answered: [] });
+    expect(question).toEqual({ name: pedro, list: [pedro], addedByNone: [], out: [], last: [], lost: [], answered: [] });
     const { changeRecord, changeFile } = await startPeople(context, JSON.parse(JSON.stringify(question)) as typeof question);
     expect(changeFile).toBe(`changes/2026-12-27-${changeRecord.id}.yaml`);
     expect(changeRecord).toMatchObject({
@@ -213,7 +213,7 @@ describe('starting it again after joining branches with nobody in common', () =>
     expect(why).not.toContain('git config');
 
     name = pedro;
-    expect(await askToStartPeople(context)).toEqual({ name: pedro, list: [pedro], out: [marta], last: [last('a1'), last('a2')], answered: [] });
+    expect(await askToStartPeople(context)).toEqual({ name: pedro, list: [pedro], addedByNone: [], out: [marta], last: [last('a1'), last('a2')], lost: [], answered: [] });
     const { changeRecord } = await start();
     expect(changeRecord.delta).toMatchObject([{ after: [change('a1'), change('a2')], list: [pedro], add: [pedro] }]);
     expect(await listNow()).toEqual([pedro]);

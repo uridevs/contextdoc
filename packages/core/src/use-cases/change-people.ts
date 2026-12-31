@@ -1,15 +1,16 @@
 import { asOneName, withoutWhatIsNotSeen, whyNotName } from '../model/person-names.js';
-import type { ChangeRecord } from '../model/schemas.js';
+import type { ChangeRecord, Claim } from '../model/schemas.js';
 import { sortIds, type Store } from '../ports/store.js';
 import { CommandError } from './command-error.js';
 import { readRecorded, type Recorded } from './lint.js';
 import { lastRecordsOf, writePeople, type LastRecords } from './people-record.js';
-import { linesOfWhoAnswers, oneInEachLine, wasEverAdded, type People } from './people.js';
+import { linesOfWhoAnswers, lostOfTheList, oneInEachLine, wasEverAdded, type LostOfTheList, type People } from './people.js';
 import { claimsOf, whoAnswered } from './start-people.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
 
 // Adding and removing people, by somebody on the list of who can answer (ADR-0024, "The list"), in the two steps of
-// two-steps.ts. While the last records do not say the same, any change settles it, because it comes after all of them.
+// two-steps.ts. While the last records do not say the same, any change settles it, because it comes after all of them. When a
+// record of the list is not there, any change stores that it is lost, and then nobody is told of it again.
 
 export interface PeopleToChange {
   change: 'add' | 'remove';
@@ -20,7 +21,7 @@ export interface PeopleToChange {
 /** All that a person has to see before changing the list. Nothing in it is cut, and it can go through JSON. */
 export interface ChangePeopleQuestion {
   change: 'add' | 'remove';
-  /** Who the command adds or removes, each one once. While the last records do not say the same, one to add can be in all of them. */
+  /** Who the command adds or removes, each one once. While the last records do not say the same, or a record of the list is not there, one to add can be in all of them. */
   names: readonly string[];
   /** As whom the person answers. */
   name: string;
@@ -28,7 +29,9 @@ export interface ChangePeopleQuestion {
   now: readonly string[];
   /** The whole list as a yes leaves it. */
   list: readonly string[];
-  /** Whoever comes in, and a change of the list took out before. Whoever joins two branches may not know it. */
+  /** Whoever counts as added only because a record is not there, on the list or not: what they answered counts, and no record that is there says who added them. */
+  addedByNone: readonly string[];
+  /** Whoever comes in, and a change of the list took out before, or left out when it settled a join or started the list again. Whoever joins two branches may not know it. */
   takenOutBefore: readonly string[];
   /** Whoever comes in, was never added before and gave an answer that a claim is good by, which counts after a yes. */
   answered: readonly string[];
@@ -38,6 +41,8 @@ export interface ChangePeopleQuestion {
   youStayOut: boolean;
   /** The last records of the list, which the new one comes after. */
   last: LastRecords;
+  /** The records of the list that are not there and that another one comes after. A yes stores that they are lost. */
+  lost: readonly LostOfTheList[];
   /** The names of the command that look like another one, of it or of the last records: only capital letters or characters that are not seen change. */
   alike: readonly { name: string; like: string }[];
   /** The names of the command in which nothing is seen. */
@@ -51,8 +56,8 @@ export function askToChangePeople(context: AnswerContext, asked: PeopleToChange)
 
 /** The second step, for a yes: the record is written only if everything is as it was shown. */
 export function changePeople(context: AnswerContext, shown: ChangePeopleQuestion): Promise<{ changeRecord: ChangeRecord; changeFile: string }> {
-  return saveAsShown(context.store, shown, () => prepare(context, shown), ({ question: { change, names, name, list, last } }) =>
-    writePeople(context, { name, list, [change]: names, last }),
+  return saveAsShown(context.store, shown, () => prepare(context, shown), ({ question: { change, names, name, list, last, lost } }) =>
+    writePeople(context, { name, list, [change]: names, last, lost }),
   );
 }
 
@@ -74,11 +79,13 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
   return {
     question: {
       ...{ change, names, name, now, list },
-      takenOutBefore: comeIn.filter((one) => people.everRemoved.has(one)),
+      addedByNone: people.addedByNone,
+      takenOutBefore: comeIn.filter((one) => people.everOut.has(one)),
       answered: await answeredBefore(store, recorded, comeIn.filter((one) => !wasEverAdded(people, one))),
       out: inSome.filter((one) => !now.includes(one) && !names.includes(one)),
       youStayOut: !list.includes(name),
       last: lastRecordsOf(recorded),
+      lost: lostOfTheList(people),
       alike: alikeOnes(names, inSome),
       nothingSeen: names.filter((one) => withoutWhatIsNotSeen(one) === ''),
     },
@@ -91,8 +98,18 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
  */
 async function answeredBefore(store: Store, recorded: Recorded, neverAdded: readonly string[]): Promise<string[]> {
   if (neverAdded.length === 0) return [];
-  const answered = whoAnswered(await claimsOf(store), recorded);
+  const answered = whoAnswered(await claimsToTell(store), recorded);
   return neverAdded.filter((name) => answered.includes(name));
+}
+
+async function claimsToTell(store: Store): Promise<Claim[]> {
+  try {
+    return await claimsOf(store);
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    const why = 'nobody can tell whether those who come in had already answered here, because not all the claims can be read. Nothing was saved';
+    throw new CommandError(why, [error.message, ...error.problems, 'ctxdoc check says what to do. Then run this again']);
+  }
 }
 
 /** Any other would leave a record that says nothing of what changed, and lint would then stop everybody. */
@@ -113,13 +130,13 @@ function namesToStore(given: readonly string[]): string[] {
 }
 
 function assertCanChange(change: 'add' | 'remove', names: readonly string[], people: People): void {
-  const { list, inSome, differ } = people;
+  const { list, inSome, differ, missing } = people;
   const refuse = (why: string, title: string, those: readonly string[]): void => {
     if (those.length > 0) throw new CommandError(`${why}. Nothing was saved`, [title, ...oneInEachLine(those), ...linesOfWhoAnswers(people)]);
   };
   if (change === 'remove') {
     refuse('somebody who is not on the list of who can answer cannot be removed', 'not on it:', names.filter((name) => !inSome.includes(name)));
-  } else if (differ === undefined) {
+  } else if (differ === undefined && missing.length === 0) {
     refuse('somebody who is already on the list of who can answer cannot be added again', 'already on it:', names.filter((name) => list.includes(name)));
   }
 }

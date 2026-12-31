@@ -33,7 +33,8 @@ function linesOfWho(inGit: ShownPeople['inGit'], list: readonly string[], notInA
     if (isToMend || notInAll.length === 0 || notInAll.includes(name)) return [`${its}.`];
     return [
       `${its}, which is in none of the last records of the list.`,
-      `If you are in one of them with a name that you had before in git, put it back with git config user.name and that name between ${quotesOf(platform)}, and start the list again with ctxdoc people start.`,
+      'If you are in one of them with a name that you had before in git, only that one can start the list again. To go on with the new one:',
+      ...stepsToGoOnAs(name, platform, [{ what: 'Start the list again, and answer y', command: 'ctxdoc people start' }]),
       'If not, take no name of the list: ask one of those who can start it again to do it, and then to add you with ctxdoc people add.',
     ];
   }
@@ -50,24 +51,46 @@ function linesOfWho(inGit: ShownPeople['inGit'], list: readonly string[], notInA
  * taken out of the list, is told to take no name of it. A command has the name only when a shell and whoever copies it read the same.
  */
 function linesToGoOnAs(name: string, platform: NodeJS.Platform): Line[] {
-  const [quoted, quotes] = [quotedFor(platform, name), quotesOf(platform)];
+  return [
+    'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:',
+    ...stepsToGoOnAs(name, platform),
+    'If not, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add. If you were taken out of it, ask them to add you again.',
+  ];
+}
+
+/** Every step to the end, with those that go between putting the old name back and adding the new one. */
+function stepsToGoOnAs(name: string, platform: NodeJS.Platform, between: readonly { what: string; command: string }[] = []): Line[] {
+  const [quoted, quotes, read] = [quotedFor(platform, name), quotesOf(platform), whatAShellReads(platform, name)];
+  // No kind of quotes is promised for a name that they cannot write.
+  const its = read === undefined ? `the name between ${quotes}` : 'that name';
   // After --, a name that starts with a hyphen is not read as an option. Git needs nothing for that.
   const add = name.startsWith('-') ? 'ctxdoc people add --' : 'ctxdoc people add';
   const step = (what: string, command: string, andThen = ''): Line[] =>
-    quoted === undefined ? [`${what}, with ${command} and the name between ${quotes}${andThen}.`] : [`${what}${andThen}:`, { command: `${command} ${quoted}` }];
+    quoted === undefined ? [`${what}, with ${command} and ${its}${andThen}.`] : [`${what}${andThen}:`, { command: `${command} ${quoted}` }];
+  const at = (index: number): string => `  ${String(between.length + index)}.`;
   return [
-    'If you are on it with a name that you had before in git, only that one can answer. To go on with the new one:',
     `  1. Put back the one that you had, with git config user.name and that name between ${quotes}.`,
-    ...step('  2. Add the new one', add, ', and answer y'),
-    ...step('  3. Set the new one again', 'git config user.name'),
+    ...between.flatMap(({ what, command }, index): Line[] => [`  ${String(index + 2)}. ${what}:`, { command }]),
+    ...step(`${at(2)} Add the new one`, add, ', and answer y'),
+    ...step(`${at(3)} Set the new one again`, 'git config user.name'),
+    ...(read === undefined ? [] : [`  A shell can read this of that name as something else, also between ${quotes}: ${read}. How to write it is not the same in cmd, PowerShell and Git Bash.`]),
+    ...(platform === 'win32' && name.startsWith('-') ? ['  PowerShell can take away the --, so add the new one in cmd or in Git Bash.'] : []),
     '  The one that you had stays on the list until somebody on it takes it out with ctxdoc people remove.',
-    'If not, take no name of the list: ask somebody who is on it to answer, or to add you with ctxdoc people add. If you were taken out of it, ask them to add you again.',
   ];
 }
 
 /** In cmd, single quotes are letters like any other. */
 function quotesOf(platform: NodeJS.Platform): string {
   return platform === 'win32' ? 'double quotes' : 'quotes';
+}
+
+/** What cmd, PowerShell or Git Bash can read as something else in a name between double quotes. PowerShell takes the curved ones as double quotes too. */
+function whatAShellReads(platform: NodeJS.Platform, name: string): string | undefined {
+  if (platform !== 'win32') return undefined;
+  const its = [...new Set(name.match(/["$`%!\\\u201C\u201D\u201E]/g) ?? [])];
+  // Git Bash takes it for a folder.
+  if (name.startsWith('/')) its.push('the / that it starts with');
+  return its.length < 2 ? its[0] : `${its.slice(0, -1).join(', ')} and ${its.at(-1) ?? ''}`;
 }
 
 /** The name for a command, or none when some shell of that system could read another one. */

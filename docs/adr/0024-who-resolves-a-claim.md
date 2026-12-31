@@ -28,7 +28,7 @@ Option 1.
 - **If the last ones do not say the same, `check` and `lint` fail** and name who is in one and not in another, until somebody on the list changes it again. So two branches that add different people need one more command after joining them: `people add` with both names. The question of each change shows the whole list as it will be, and who stays out.
 - **It always starts with an answer.** `init` asks the person at the terminal whether they are the first on it. If nobody can answer, `init` makes the store without a list and says so, and `people start` asks the same later. Until then nobody can resolve anything.
 - **`people start` works only while nobody is on the list:** in a store that has none, and when the branches that were joined have nobody in common. In the second case it takes only somebody who is in one of the last records, also if another branch removed them. The list is that person alone, until they add others. `init` follows the same rule.
-- **Anyone on it adds or removes others,** one or more at a time. The last one cannot be removed. While the last records do not say the same, somebody who is already on it can be added again, to leave it as it is.
+- **Anyone on it adds or removes others,** one or more at a time. The last one cannot be removed. While the last records do not say the same, or one of the records of the list is not there, somebody who is already on it can be added again, to leave it as it is.
 - **Anyone can read it,** with `people`, which also says what to do when somebody's name in git has changed.
 - Whoever leaves it keeps their name on what they answered.
 
@@ -106,7 +106,7 @@ In the claim, **`answeredIn` is the id of the record of its last answer.** Every
 - The first one has nothing before it: its `list` is its `add`. It is the same for `people start` after a join, because nobody was in all of them.
 - The one that turns roles on has `anonymize`, and none of its `after` has it. Its `list` is its `add` too, because the list starts again.
 - A record that comes after one with roles has `anonymize` too. If not, it is not what its change left.
-- If a record of its `after` is not there, this is not looked at, and nobody is stopped for it.
+- If a record of its `after` is not there, this is not looked at, and nobody is stopped for it. Then whoever is in its `list` or in its `remove` counts as added, because they were on the list by then. So a list changed by hand there can make an old answer count.
 
 **Of a retired claim, the only error is that no record retires it.** Any other difference is a note of `lint`, which does not fail: what it is tied to counts for nothing any more, and no command could mend it. So **a missing record that only a retired claim or its records name is a note.**
 
