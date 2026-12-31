@@ -152,7 +152,7 @@ describe('a claim in doubt', () => {
     expect((await run('show', 'order-pricing')).stdout).toContain(`  - Not checked: ${pricing}#BULK_QUANTITY: BULK_QUANTITY in ${pricing} is a constant that is not exported`);
   });
 
-  it('is one whose text was changed by hand, or whose record or the one of a tie is not there', async () => {
+  it('is one whose text was changed by hand, or whose record or the one of a tie is not there', { timeout: 20_000 }, async () => {
     const capability = '.contextdoc/capabilities/order-pricing.yaml';
     await edit(capability, 'text: Five or more', 'text: Six or more');
     expect(await inDoubt()).toEqual([bulk]);

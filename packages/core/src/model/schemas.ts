@@ -292,8 +292,11 @@ const noteOp = z.strictObject({
   text,
   why: text.exactOptional(),
   alternatives: z.array(text).min(1, someOrNone).exactOptional(),
+  replaces: changeId.exactOptional(),
 }).refine(({ kind, alternatives }) => kind === 'decision' || alternatives === undefined, {
   error: 'only a decision has alternatives', path: ['alternatives'],
+}).refine(({ kind, replaces }) => kind === 'decision' || replaces === undefined, {
+  error: 'only a decision replaces another decision', path: ['replaces'],
 });
 
 export const noteRecord = z.strictObject({

@@ -13,6 +13,7 @@ Unless you change only its format: `ctxdoc show` lists the parts of the applicat
 
 - **`change`:** whoever uses the application would notice it. For anything else (format, names, refactors, tests, documentation) note nothing.
 - **`decision`:** the person chose one option and discarded others, or set a rule for later work, also when no code changes. How you chose to write the code is not one.
+- **If a decision takes the place of one that is already noted,** add `--replaces <id>` to the new one, with the id on the first line of the old one in `ctxdoc show <part>`. Do not edit or note the old one again.
 - One note for each thing, and never the same thing as a change and as a decision.
 - **The reason is only what the person or the task says.** If nobody said it, put `--why-unknown` in place of `--why`. Do not work it out, do not write a guess in the text, and do not stop to ask.
 - **Never write a key, a password, or the name, e-mail, telephone or any other data of a person,** even if the task has them. Say it without them: "un cliente".
