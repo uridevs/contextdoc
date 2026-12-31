@@ -12,6 +12,7 @@ import { assertNamesCanBeStored, readRecorded } from './lint.js';
 
 type NoteInput = Omit<NoteOp, 'op' | 'recordedAt'>;
 export type ShownNote = NoteOp & Pick<NoteRecord, 'id' | 'actor'>;
+export class NoteCapabilityError extends CommandError {}
 
 const noteLimit = 2000;
 const noteNumbers = new Intl.NumberFormat('en-US');
@@ -25,7 +26,8 @@ function assertNoteLength({ text, why, alternatives = [] }: NoteInput): void {
 }
 
 export async function writeNote({ store, clock, ids }: ClaimContext, input: NoteInput, given: Actor): Promise<ShownNote> {
-  for (const [option, value] of [['--text', input.text], ['--why', input.why]] as const) {
+  const texts = [['--text', input.text], ['--why', input.why], ...(input.alternatives ?? []).map((value) => ['--alternative', value] as const)] as const;
+  for (const [option, value] of texts) {
     if (value !== undefined && withoutNotSeen(value).trim() === '') throw new CommandError(`${option} must not be empty. Nothing was saved: give it a text`);
   }
   const problems = problemsOfNewTexts({ text: input.text, why: input.why, alternatives: input.alternatives });
@@ -44,7 +46,7 @@ export async function writeNote({ store, clock, ids }: ClaimContext, input: Note
     const capabilities = await store.list('capability');
     const unavailable = (problems?: readonly string[]): CommandError => {
       const available = capabilities.length === 0 ? 'none' : capabilities.join(', ');
-      return new CommandError(`capability ${input.capability} does not exist. Nothing was saved. Available capabilities: ${available}. Use one of them or create one with ctxdoc capability add`, problems);
+      return new NoteCapabilityError(`capability ${input.capability} does not exist. Nothing was saved. Available capabilities: ${available}. Use one of them or create one:`, problems);
     };
     try {
       assertCapabilityId(input.capability);
