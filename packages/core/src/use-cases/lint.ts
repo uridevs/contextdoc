@@ -6,9 +6,9 @@ import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
 import { CommandError, StoreToMendError } from './command-error.js';
-import { wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
+import { ifNobodyHasTheRecord, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
-import { shownClaims, shownWithItsTies } from './shown.js';
+import { shownWithItsTies } from './shown.js';
 import { dayOf, everythingOfThem, nameMeantBy, nameOfCapability, nameOfRecord, namesOf, type NamedFile, type Names } from './names.js';
 
 export interface LintProblem {
@@ -150,7 +150,8 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
-      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt' }) : [...whyNotWhatIsRecorded(whole, recorded, await wayBackIn(whole, recorded, asked)), ...whatIsMissingOf(whole, recorded, await whenNobodyHasTheRecord(whole, recorded, asked))];
+      const ifNobody = whole === undefined ? addAgain : await whenNobodyHasTheRecord(whole, recorded, asked);
+      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, await wayBackIn(whole, recorded, asked), ifNobody), ...whatIsMissingOf(whole, recorded, ifNobody)];
       const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
       why.forEach((reason) => {
         report(file, `claim ${id} ${reason}${checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : ''}`);
@@ -245,12 +246,12 @@ export function assertNamesCanBeStored(recorded: Recorded): void {
  * can tell. Any of them puts it in doubt. What a record that is there and cannot be read says of the claim nobody
  * knows, so for this it counts as one that is missing.
  */
-export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, wayBack?: WayBack): string[] {
+export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, wayBack?: WayBack, ifNobodyHasIt?: string): string[] {
   const { records, byClaim, changeFiles, names } = recorded;
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
   return [
-    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
+    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true, ...(ifNobodyHasIt !== undefined && { ifNobodyHasIt }) }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
     ...whyNoAnswer(claim, recorded),
     ...whyNoAnswerBefore(claim, recorded),
     ...whyNotFromTheList(claim, recorded),
@@ -294,15 +295,14 @@ async function wayBackIn(claim: Claim, recorded: Recorded, { anchoring }: Asked)
 }
 
 /**
- * What to do when nobody has the record that brought a claim. A confirm stores that it is lost, so it is said of a claim
- * that confirm does not refuse. For that the code has to be read: lint does not read it, and sends to check (ADR-0024).
+ * What to do when nobody has the record that brought a claim. Which answer stores that it is lost depends on its code: lint
+ * does not read it, and sends to check (ADR-0024).
  */
-async function whenNobodyHasTheRecord(claim: Claim, recorded: Recorded, { sendsToCheck, anchoring }: Asked): Promise<string> {
-  const isGoodByItsRecords = claim.status === 'inferred' && !recorded.changeFiles.has(claim.provenance.changeId) && isAnswered(claim, recorded) && whyNotWhatIsRecorded(claim, recorded).length === 0;
-  if (!isGoodByItsRecords || toMendFirst(recorded).length > 0 || recorded.people.list.length === 0) return addAgain;
-  if (sendsToCheck === true) return 'ctxdoc check says what to do';
-  const [shown] = anchoring === undefined ? [] : await shownClaims([claim], recorded, anchoring);
-  return shown?.status === 'inferred' ? `run ctxdoc confirm ${claim.id}: a yes stores that it is lost` : addAgain;
+async function whenNobodyHasTheRecord(claim: Claim, recorded: Recorded, { anchoring }: Asked): Promise<string> {
+  // It is said only of a record that is not there, and no answer takes a retired claim or a proposed one.
+  if (recorded.changeFiles.has(claim.provenance.changeId) || claim.status === 'retired' || claim.status === 'proposed') return addAgain;
+  const found = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring);
+  return ifNobodyHasTheRecord(claim, recorded, found?.toMend, found?.shown.status === 'in-doubt') ?? addAgain;
 }
 
 /**
@@ -616,7 +616,7 @@ const addAgain = 'take the claim out and add it again, and delete the records th
 
 /** To be read after the id of a change that has no record, with what to do when it cannot be put back. */
 function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names, ifNobodyHasIt?: string): string {
-  const end = ifNobodyHasIt === undefined ? '' : `. If nobody has that record, ${ifNobodyHasIt}`;
+  const end = ifNobodyHasIt === undefined || ifNobodyHasIt === '' ? '' : `. If nobody has that record, ${ifNobodyHasIt}`;
   if (recordedAt === undefined) return `: put it back, for example from git but not over another file${end}`;
   const name = `${recordedAt.slice(0, 10)}-${id}`;
   return `: put back ${documentPath('change', name)}, for example from git${names.ifTaken(`${name}${storeLayout.change.extension}`)}${end}`;

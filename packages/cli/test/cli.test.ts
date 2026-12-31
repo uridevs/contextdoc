@@ -1327,7 +1327,7 @@ describe('ctxdoc lint', () => {
         'capabilities/billing.yaml: paths: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: claims: Invalid input: expected array, received undefined',
         'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, ctxdoc check says what to do',
         '',
       ].join('\n'),
       stderr: '',
@@ -1345,7 +1345,7 @@ describe('ctxdoc lint', () => {
       stdout: [
         'capabilities/billing.yaml: line 2: Unresolved alias (the anchor must be set before the alias): missing',
         'capabilities/billing.yaml: cannot be read as a capability: correct that, or put it back from git as it was, or take it out of capabilities/ if it never was one',
-        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it',
+        'capabilities/order-pricing.yaml: claim clm-00000002 refers to change chg-00000001, which has no change record: put back changes/2026-12-17-chg-00000001.yaml, for example from git. If nobody has that record, ctxdoc check says what to do',
         '',
       ].join('\n'),
       stderr: '',

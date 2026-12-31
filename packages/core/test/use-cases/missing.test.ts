@@ -15,6 +15,7 @@ import {
   type Store,
   type StoreFile,
 } from '../../src/index.js';
+import { asLintNames } from '../as-shown.js';
 
 // ADR-0024, "What is missing, and what cannot be read", and what of "Every answer has its record" needs no answer.
 
@@ -102,7 +103,8 @@ const without = (id: string) => (all: string): string => {
 /** What lint says, once it is sure that check says the same and goes on with the claims that can be read. */
 async function problems(checked = 2): Promise<LintProblem[]> {
   const said = await lintStore(store);
-  expect(await checkClaims(context)).toMatchObject({ problems: said, checked });
+  const found = await checkClaims(context);
+  expect({ ...found, problems: asLintNames(found.problems) }).toMatchObject({ problems: said, checked });
   return said;
 }
 
@@ -169,7 +171,7 @@ describe('a change record that is not there or cannot be read', () => {
   it('is named by the claim that it brought, with the name of its file', async () => {
     instead.set(`change/${added}.yaml`, undefined);
     expect(await problems()).toEqual([
-      { file: pricing, problem: `claim ${bulk} refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it` },
+      { file: pricing, problem: `claim ${bulk} refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, ctxdoc check says what to do` },
     ]);
   });
 
@@ -474,7 +476,7 @@ describe('a name that a file with another thing has', () => {
       { file: `changes/${three}.yaml`, problem: `must be called ${one}.yaml` },
       {
         file: pricing,
-        problem: `claim ${tax} refers to change chg-00000003, which has no change record: put back changes/${three}.yaml, for example from git. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`,
+        problem: `claim ${tax} refers to change chg-00000003, which has no change record: put back changes/${three}.yaml, for example from git. ${first(`changes/${three}.yaml`, 'change, chg-00000001')}. If nobody has that record, ctxdoc check says what to do`,
       },
     ]);
   });

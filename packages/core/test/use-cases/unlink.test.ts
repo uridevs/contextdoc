@@ -769,7 +769,7 @@ describe('the messages about a claim that was left in doubt', () => {
     expect(said).not.toMatch(/take .* out/);
   });
 
-  it('say to add it again when an answer that confirms comes after the doubt, as of any claim', async () => {
+  it('send to check, and not to add it again, when an answer that confirms comes after the doubt, as of any claim', async () => {
     code.set(price, { value: 'x' });
     await letGo({ targets: [price] });
     const before = await letGo({ tests: [taxTest] });
@@ -786,7 +786,7 @@ describe('the messages about a claim that was left in doubt', () => {
     await edit('capability', pricing, 'status: in-doubt', 'status: confirmed');
     expect(await lintStore(store)).toEqual([]);
     deleted.add(`${added}.yaml`);
-    expect((await lintStore(store)).map(({ problem }) => problem).join()).toContain('take the claim out and add it again');
+    expect((await lintStore(store)).map(({ problem }) => problem).join()).toContain('If nobody has that record, ctxdoc check says what to do');
   });
 
   it('do not say to take it out when the record that brought it was discarded, nor to add it again when its file cannot be read whole', async () => {

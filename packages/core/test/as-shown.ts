@@ -11,6 +11,11 @@ export const asShown = <T>(result: T): T => JSON.parse(jsonOf(result)) as T;
 export const asCheckNames = (problems: readonly LintProblem[]): LintProblem[] =>
   problems.map((one) => ({ ...one, problem: one.problem.replace(/, and ctxdoc check says what to do$/, '') }));
 
-/** What check names, as lint says it: lint reads no code, so of a tie that is not there it sends to check. */
+/** What check names, as lint says it: lint reads no code, so of a tie or a record that is not there it sends to check. */
 export const asLintNames = (problems: readonly LintProblem[]): LintProblem[] =>
-  problems.map((one) => ({ ...one, problem: one.problem.replace(/a yes to ctxdoc reaffirm puts that tie back\. If the claim should not have it, let it go with ctxdoc unlink$/, 'ctxdoc check says what to do') }));
+  problems.map((one) => ({
+    ...one,
+    problem: one.problem
+      .replace(/a yes to ctxdoc reaffirm puts that tie back\. If the claim should not have it, let it go with ctxdoc unlink$/, 'ctxdoc check says what to do')
+      .replace(/(If nobody has that record, ).*a yes stores that it is lost: .*$/, '$1ctxdoc check says what to do'),
+  }));

@@ -56,6 +56,28 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
 }
 
+/**
+ * What to do when nobody has the record that brought a claim: a yes to confirm or to reaffirm stores that it is lost (ADR-0024).
+ * Undefined when neither ever can, so that only adding the claim again is left. With no `toMend`, nobody has looked at its code.
+ */
+export function ifNobodyHasTheRecord(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined, isInDoubt: boolean): string | undefined {
+  // No answer takes one of these.
+  if (claim.status === 'proposed' || claim.status === 'retired') return undefined;
+  if (toMend === undefined) return 'ctxdoc check says what to do';
+  const isForConfirm = claim.status === 'inferred' && !isInDoubt;
+  // The command goes last: in a terminal it has a line of its own.
+  const yes = `a yes stores that it is lost: ${isForConfirm ? asCommand(`ctxdoc confirm ${claim.id}`) : reaffirmIt(claim.id)}`;
+  const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
+  if (files.length > 0) return `once ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} mended, ${yes}`;
+  if (recorded.people.list.length === 0) return `once somebody can answer, ${yes}`;
+  if (toMend.length > 0) return `once all of its code is there and can be read, ${yes}`;
+  if (isForConfirm) return yes;
+  const first = whatComesFirst(claim, recorded, []);
+  if (first === undefined) return yes;
+  // With nothing to do about it, something else is wrong that no answer changes.
+  return first.whatToDo === undefined ? undefined : `once it is tied to its code, ${yes}`;
+}
+
 /** How a tie that a claim lacks comes back. With no `toMend`, nobody has looked at its code. */
 export function wayBackOfATie(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined): WayBack {
   // When there is nothing to say of what to do, no answer can be counted on.

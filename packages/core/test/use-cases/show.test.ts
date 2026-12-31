@@ -18,6 +18,7 @@ import {
   type Store,
   type Unresolved,
 } from '../../src/index.js';
+import { asShown } from '../as-shown.js';
 
 // ADR-0025, "What is shown".
 
@@ -206,9 +207,9 @@ describe('what is shown of a claim', () => {
   });
 
   it('is in doubt when the record that brought it is not there, or the one of a tie', async () => {
-    expect(await shown(bulk, withoutRecord(addedFile))).toEqual({
+    expect(asShown(await shown(bulk, withoutRecord(addedFile)))).toEqual({
       status: 'in-doubt',
-      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`], code: [], tests: [], whatToDo },
+      why: { records: [`refers to change chg-00000001, which has no change record: put back ${addedFile}, for example from git. If nobody has that record, once somebody can answer, a yes stores that it is lost: ctxdoc reaffirm ${bulk} --reason '<why>'`], code: [], tests: [], whatToDo },
     });
     const { status, why } = await shown(bulk, withoutRecord(linkedFile));
     expect(status).toBe('in-doubt');

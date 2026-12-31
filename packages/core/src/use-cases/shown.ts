@@ -4,7 +4,7 @@ import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed } from './as-recorded.js';
 import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend } from './reaffirmable.js';
+import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -120,7 +120,7 @@ export interface TieNow {
 type Ties = Pick<Claim, 'anchors' | 'tests'>;
 
 /** What is shown of one claim and how each of its ties is now, by one look at the code. The others are ties that it does not have. */
-export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow; toMend: CodeToMend[] }> {
+export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Recorded, anchoring: Anchoring, isForReaffirm = false): Promise<{ shown: ShownClaim; nowOf: (tie: Anchor | TestRef) => TieNow; toMend: CodeToMend[] }> {
   const found = await lookAt([claim, others, tiesPutBack(claim, recorded)], anchoring);
   const nowOf = (tie: Anchor | TestRef): TieNow => {
     const its = found.get(tie);
@@ -138,7 +138,7 @@ export async function shownWithItsTies(claim: Claim, others: Ties, recorded: Rec
         return { is: 'cannot-be-read' };
     }
   };
-  return { shown: shownAs(claim, recorded, found), nowOf, toMend: toMendIn(withItsTies(claim, recorded), found) };
+  return { shown: shownAs(claim, recorded, found, isForReaffirm), nowOf, toMend: toMendIn(withItsTies(claim, recorded), found) };
 }
 
 /** The code of a claim that nobody can take as it is now: it is not there, or cannot be read or compared. */
@@ -152,10 +152,12 @@ function toMendIn({ anchors }: Claim, found: ReadonlyMap<Anchor | TestRef, Found
 }
 
 /** With nothing found the code was not looked at. */
-function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined): ShownClaim {
+function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, isForReaffirm = false): ShownClaim {
   if (claim.status === 'retired') return claim;
   const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
-  const records = whyNotWhatIsRecorded(claim, recorded, wayBackOfATie(claim, recorded, toMend));
+  // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
+  const ifNobody = isForReaffirm ? '' : ifNobodyHasTheRecord(claim, recorded, toMend, true);
+  const records = whyNotWhatIsRecorded(claim, recorded, wayBackOfATie(claim, recorded, toMend), ifNobody);
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
   const code = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);

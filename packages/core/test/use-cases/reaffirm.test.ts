@@ -1497,8 +1497,7 @@ describe('what to do about a claim in doubt', () => {
 
   describe('is to confirm it, for an inferred claim whose record of claim add is lost', () => {
     const lost = `claim ${rule} refers to change chg-00000001, which has no change record: put back ${added}, for example from git. If nobody has that record, `;
-    const addAgain = 'take the claim out and add it again, and delete the records that ctxdoc lint then names for it';
-    const inCheck = async (): Promise<string[]> => (await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
+    const inCheck = async (): Promise<string[]> => asShown(await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
     const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
     beforeEach(async () => {
       await link([price, notice]);
@@ -1507,23 +1506,64 @@ describe('what to do about a claim in doubt', () => {
     });
 
     it('when confirm can: check says so, lint sends to check, and after the yes both end well', async () => {
-      expect(await inCheck()).toEqual([`${lost}run ctxdoc confirm ${rule}: a yes stores that it is lost`]);
+      expect(await inCheck()).toEqual([`${lost}a yes stores that it is lost: ctxdoc confirm ${rule}`]);
       expect(await inLint()).toEqual([`${lost}ctxdoc check says what to do`]);
       await confirm();
       expect(await inCheck()).toEqual([]);
       expect(await inLint()).toEqual([]);
     });
 
-    it('and not when its code changed, which confirm refuses', async () => {
+    const reaffirms = `a yes stores that it is lost: ctxdoc reaffirm ${rule} --reason '<why>'`;
+
+    it('and to reaffirm it when its code changed, which confirm refuses', async () => {
       code.set(price, 'other');
-      expect(await inCheck()).toEqual([`${lost}${addAgain}`]);
+      expect(await inCheck()).toEqual([`${lost}${reaffirms}`]);
       expect(await refused(() => askToConfirm(context, rule))).toContain('cannot be confirmed');
+      await reaffirm();
+      expect(await inCheck()).toEqual([]);
+      expect(await inLint()).toEqual([]);
     });
 
-    it('and not when nobody can answer', async () => {
+    it('once its code can be taken, when it cannot now', async () => {
+      code.set(price, notThere);
+      expect(await inCheck()).toEqual([`${lost}once all of its code is there and can be read, ${reaffirms}`]);
+    });
+
+    it('once the file that stops every answer is mended', async () => {
       await store.write('change', '2026-12-26-chg-0000000z', 'nothing');
-      expect(await inCheck()).toContain(`${lost}${addAgain}`);
-      expect(await inLint()).toContain(`${lost}${addAgain}`);
+      expect(await inCheck()).toContain(`${lost}once changes/2026-12-26-chg-0000000z.yaml is mended, a yes stores that it is lost: ctxdoc confirm ${rule}`);
+      expect(await inLint()).toContain(`${lost}ctxdoc check says what to do`);
+    });
+  });
+
+  describe('with the record of claim add lost, is never to take the claim out while a yes can store that it is lost', () => {
+    const lost = `claim ${rule} refers to change chg-00000001, which has no change record: put back ${added}, for example from git`;
+    const reaffirms = `a yes stores that it is lost: ctxdoc reaffirm ${rule} --reason '<why>'`;
+    const inCheck = async (): Promise<string[]> => asShown(await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
+    const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    const endsWell = async (): Promise<void> => {
+      await reaffirm();
+      expect(await inCheck()).toEqual([]);
+      expect(await inLint()).toEqual([]);
+    };
+
+    it('of a claim that is confirmed', async () => {
+      await link([price]);
+      await confirm();
+      lose(added);
+      expect(await inCheck()).toEqual([`${lost}. If nobody has that record, ${reaffirms}`]);
+      expect(await inLint()).toEqual([`${lost}. If nobody has that record, ctxdoc check says what to do`]);
+      await endsWell();
+    });
+
+    it('of a claim that is in doubt because of it, and the question of reaffirm sends to do nothing by hand', async () => {
+      await link([price]);
+      lose(added);
+      expect(asShown(await shown()).why?.records).toEqual([`${lost.slice(`claim ${rule} `.length)}. If nobody has that record, ${reaffirms}`]);
+      expect(await inLint()).toEqual([`${lost}. If nobody has that record, ctxdoc check says what to do`]);
+      expect((await ask()).why.join()).toContain(lost.slice(`claim ${rule} `.length));
+      expect((await ask()).why.join()).not.toContain('If nobody has');
+      await endsWell();
     });
   });
 

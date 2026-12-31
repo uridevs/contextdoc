@@ -797,9 +797,10 @@ describe('a record that is not there', () => {
     await confirm();
     instead.set(`change/${added}.yaml`, undefined);
     expect((await shown()).status).toBe('confirmed');
-    const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. If nobody has that record, take the claim out and add it again, and delete the records that ctxdoc lint then names for it`;
+    const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. If nobody has that record, ctxdoc check says what to do`;
     expect(await lintStore(store)).toEqual([{ file: capabilityFile, problem }]);
-    expect((await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem }]);
+    const byItsCheck = problem.replace('ctxdoc check says what to do', `a yes stores that it is lost: ctxdoc reaffirm ${bulk} --reason '<why>'`);
+    expect(asShown(await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem: byItsCheck }]);
   });
 
   it('counts as one that is there and cannot be read: the claim is good without the one that brought it, and not without the one of its answer', async () => {
