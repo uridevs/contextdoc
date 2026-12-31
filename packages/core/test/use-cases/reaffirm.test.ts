@@ -1558,9 +1558,18 @@ describe('what to do about a claim in doubt', () => {
       expect(await inLint()).toEqual([]);
     });
 
-    it('once its code can be taken, when it cannot now', async () => {
+    // Put back by hand, the claim is not in doubt and only confirm takes it. Tied again and let go of where it was, only reaffirm does.
+    it('to run check once its code can be taken, when it cannot now: which of the two it is depends on how', async () => {
       code.set(price, notThere);
-      expect(await inCheck()).toEqual([`${lost}once all of its code is there and can be read, ${reaffirms}`]);
+      expect(await inCheck()).toEqual([`${lost}once all of its code is there and can be read, ctxdoc check says what to do`]);
+      code.set(price, 'sum');
+      expect(await inCheck()).toEqual([`${lost}a yes stores that it is lost: ctxdoc confirm ${rule}`]);
+      code.set(price, notThere);
+      await link([whole]);
+      await letGo({ targets: [price] });
+      expect(await whatToDo()).toMatch(saysReaffirm());
+      await reaffirm();
+      expect(await inCheck()).toEqual([]);
     });
 
     it('once the file that stops every answer is mended', async () => {
@@ -1597,6 +1606,15 @@ describe('what to do about a claim in doubt', () => {
       expect(await inLint()).toEqual([`${lost}. If nobody has that record, ctxdoc check says what to do`]);
       expect((await ask()).why.join()).toContain(lost.slice(`claim ${rule} `.length));
       expect((await ask()).why.join()).not.toContain('If nobody has');
+      await endsWell();
+    });
+
+    it('and of one that is in doubt whatever its code does, it names reaffirm also before its code can be taken', async () => {
+      await link([price]);
+      lose(added);
+      code.set(price, notThere);
+      expect(await inCheck()).toEqual([`${lost}. If nobody has that record, once all of its code is there and can be read, ${reaffirms}`]);
+      code.set(price, 'sum');
       await endsWell();
     });
   });

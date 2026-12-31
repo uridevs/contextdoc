@@ -70,7 +70,11 @@ export function ifNobodyHasTheRecord(claim: Claim, recorded: Recorded, toMend: r
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
   if (files.length > 0) return `once ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} mended, ${yes}`;
   if (recorded.people.list.length === 0) return `once somebody can answer, ${yes}`;
-  if (toMend.length > 0) return `once all of its code is there and can be read, ${yes}`;
+  if (toMend.length > 0) {
+    // With nothing else in doubt, how the code comes back says which of the two takes the claim.
+    const isForEither = claim.status === 'inferred' && whyNotWhatIsRecorded(claim, recorded).length === 0;
+    return `once all of its code is there and can be read, ${isForEither ? 'ctxdoc check says what to do' : yes}`;
+  }
   if (isForConfirm) return yes;
   const first = whatComesFirst(claim, recorded, []);
   if (first === undefined) return yes;
