@@ -1,4 +1,4 @@
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
 import {
   CommandError,
@@ -42,6 +42,7 @@ import {
   storeLayout,
   testStrengths,
   unlinkClaim,
+  visible,
   waysOut,
   whyNotOneLine,
   withoutNotSeen,
@@ -75,6 +76,7 @@ import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
 import { lookingInGit, printReaffirmQuestion, reaffirmPrompt, tiesToLookFor } from './reaffirm-question.js';
 import { openRepository, placeIn } from './repository-files.js';
+import { inheritedStoreConflict } from './system.js';
 import { linesOfWaysOut } from './way-out-lines.js';
 
 // Exit codes everywhere: 0 done, 1 problems found, 2 bad usage or a store that cannot be read or
@@ -90,6 +92,12 @@ const STOPPED = 130;
 const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
 const noteKindFirst = 'ctxdoc: put change, decision or reason first, right after note. Nothing was saved';
 const noteTextOptionWithValue = /^--(?:text|why|alternative)=/;
+
+class InheritedStoreError extends CommandError {
+  constructor(message: string, readonly advice: readonly Line[]) {
+    super(message);
+  }
+}
 
 export async function runCli(argv: readonly string[], environment: CliEnvironment): Promise<number> {
   let exitCode = DONE;
@@ -148,9 +156,35 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     }
   }
 
+  async function findStore(use: 'read' | 'write'): Promise<string> {
+    return locateStore(environment, storeOption(), async (folder) => {
+      const conflict = await inheritedStoreConflict(environment, folder);
+      if (conflict === undefined) return;
+      const shown = shownPath(environment.cwd, folder);
+      const problem = conflict.why === undefined
+        ? `${shown} belongs to another worktree of this project.`
+        : `cannot tell whether ${shown} belongs to another worktree of this project. ${conflict.why.replace(/\.?$/, '.')}`;
+      if (use === 'read') {
+        outError(`ctxdoc: Warning: ${problem}`);
+        return;
+      }
+
+      const whole = folder.split(sep).join('/');
+      const path = visible(whole) === whole ? whole : shown;
+      const escaped = (environment.platform ?? process.platform) === 'win32'
+        ? path.replaceAll("'", "''")
+        : path.replaceAll("'", String.raw`'\''`);
+      throw new InheritedStoreError(`${problem} Nothing was saved.`, [
+        ...(conflict.why === undefined ? ['Bring a commit that contains .contextdoc/ into this worktree.'] : []),
+        'To save there instead, put the rest of your command after:',
+        { command: `ctxdoc --store='${escaped}'` },
+      ]);
+    });
+  }
+
   // Every command but init and lint needs a store whose settings can be read.
-  async function openStore(): Promise<OpenedStore> {
-    const store = openFolder(await locateStore(environment, storeOption()));
+  async function openStore(use: 'read' | 'write'): Promise<OpenedStore> {
+    const store = openFolder(await findStore(use));
     const read = parseDocument('settings', (await store.read('settings', SETTINGS_ID)) ?? '');
     if (!read.ok) {
       throw new CommandError(`${documentPath('settings', SETTINGS_ID)} cannot be read`, read.problems);
@@ -269,7 +303,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('show the list of who can answer for the claims, whether its last records say the same, and whether the name in git config user.name is on it. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
-      const shown = await showPeople(answerContext(await openStore()));
+      const shown = await showPeople(answerContext(await openStore('read')));
       if (options.json === true) outJson(shown);
       else linesOfPeople(shown, environment.platform ?? process.platform).forEach(out);
     });
@@ -278,7 +312,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('start the list of who can answer for the claims, with you alone, while nobody is on it: shows it whole and asks. A person has to answer, in a terminal. Only y or yes starts it; exit 1 with any other answer, which saves nothing. Being on the list is a name in git: whoever has that name in git config user.name can answer')
     .action(async () => {
       const terminal = whereAPersonIs(environment, 'people start');
-      const store = await openStore();
+      const store = await openStore('write');
       const context = answerContext(store);
       const question = await askToStartPeople(context);
       if (!(await startIsAccepted(terminal, question, store.folder))) {
@@ -307,7 +341,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       .argument('<name...>', 'the name and surname of each person, as they have it in git config user.name, never an e-mail: between double quotes when it has spaces, because each argument is one person')
       .action(async (names: string[]) => {
         const terminal = whereAPersonIs(environment, `people ${change}`);
-        const store = await openStore();
+        const store = await openStore('write');
         const context = answerContext(store);
         const question = await askToChangePeople(context, { change, names });
         printChangeQuestion(question, shownPath(environment.cwd, store.folder), out);
@@ -331,7 +365,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .option('--owner <owner>', 'whom to ask about it: a name or a team such as @acme/payments, never an e-mail (repeatable)', collect, [])
     .option('--path <glob>', 'code it lives in, relative to the repository root (repeatable)', collect, [])
     .action(async (id: string, options: { title: string; summary: string; owner: string[]; path: string[] }) => {
-      const added = await addCapability(await openStore(), {
+      const added = await addCapability(await openStore('write'), {
         id,
         title: options.title,
         summary: options.summary,
@@ -376,7 +410,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       if ((why !== undefined) === (whyUnknown === true)) {
         throw new CommandError('give either --why <text> or --why-unknown, not both. Nothing was saved');
       }
-      const store = await openStore();
+      const store = await openStore('write');
       const actor = await actorOfNote(environment, agent);
       const saved = await writeNote({ store, clock: environment.clock, ids: environment.ids }, {
         kind, capability, text, ...(why === undefined ? {} : { why }),
@@ -396,7 +430,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .addHelpText('after', '\nLeave out e-mails and text that looks like one, such as react@19.\nA person leaves --agent out.')
     .configureOutput({ outputError: (message) => { outError(...noteUsage('reason', message)); } })
     .action(async (id: string, { why, agent }: { why: string; agent?: string }) => {
-      const store = await openStore();
+      const store = await openStore('write');
       const actor = await actorOfNote(environment, agent);
       const saved = await writeReason({ store, clock: environment.clock, ids: environment.ids }, id, why, actor);
       out(`Added a reason in ${saved.capability}:`);
@@ -426,7 +460,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           throw new CommandError('--alternative is accepted only for --kind decision');
         }
         const sources = options.source.map(parseSource);
-        const store = await openStore();
+        const store = await openStore('write');
         // Before git is read, so that a wrong id is never reported as a problem of git.
         assertCapabilityId(capabilityId);
         const actor = await currentActor(environment);
@@ -476,7 +510,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         throw new CommandError('--signature needs at least one <path>#<symbol>');
       }
       const testsToLink = options.test.map(parseTest);
-      const store = await openStore();
+      const store = await openStore('write');
       // Before git is read, so that a wrong id is never reported as a problem of git.
       assertClaimId(claimId);
       const anchoring = openCode(await environment.git.root());
@@ -505,7 +539,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<claim>', 'the claim id, as show prints it')
     .action(async (claimId: string) => {
       const terminal = whereAPersonIs(environment, 'confirm');
-      const store = await openStore();
+      const store = await openStore('write');
       // Before git is read, so that a wrong id is never reported as a problem of git.
       assertClaimId(claimId);
       const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
@@ -540,7 +574,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     })
     .action(async (claimId: string, options: { reason: string }) => {
       const terminal = whereAPersonIs(environment, 'reaffirm');
-      const store = await openStore();
+      const store = await openStore('write');
       // Before git is read, so that a wrong id is never reported as a problem of git.
       assertAnswerClaimId(claimId);
       const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
@@ -573,7 +607,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .requiredOption('--reason <text>', 'why they are let go of, in one line and without an e-mail or anything that looks like one, to be kept with the answer. It is needed')
     .action(async (claimId: string, targets: string[], options: { test: string[]; reason: string }) => {
       const terminal = whereAPersonIs(environment, 'unlink');
-      const store = await openStore();
+      const store = await openStore('write');
       // Before git is read, so that a wrong id is never reported as a problem of git.
       assertAnswerClaimId(claimId);
       const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
@@ -594,7 +628,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .command('check')
     .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
-      const store = await openStore();
+      const store = await openStore('read');
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
       problems.forEach(printProblem);
       toReview.forEach(({ capability: capabilityId, claim: claimId, text, status, lastConfirmed, records, letGo, code, tests, whatToDo }) => {
@@ -641,7 +675,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       if (capabilityId !== undefined && options.file !== undefined) {
         throw new CommandError('give a capability or --file <path>, not both');
       }
-      const store = await openStore();
+      const store = await openStore('read');
       if (options.file !== undefined) {
         const root = await environment.git.root();
         const capabilities = await claimsOfFile({ store, files: openRepository(root), anchoring: openCode(root) }, options.file);
@@ -712,7 +746,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       outputError: () => { outError('ctxdoc: journal accepts one optional capability id and only the --decisions option. Run:', { command: 'ctxdoc journal --help' }); },
     })
     .action(async (ids: string[], { decisions }: { decisions?: boolean }) => {
-      const store = await openStore();
+      const store = await openStore('read');
       const [capability] = ids;
       const refusal = ids.length > 1 ? 'journal accepts only one capability id'
         : capability !== undefined && !validCapabilityId(capability) ? 'the capability id is not valid' : undefined;
@@ -803,7 +837,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('write the product and technical views of one capability, or of all, with the claims that are in doubt now or not checked, and why')
     .argument('[capability]', 'the capability id')
     .action(async (capabilityId: string | undefined) => {
-      const { context, notLookedAt } = await codeToShow(await openStore());
+      const { context, notLookedAt } = await codeToShow(await openStore('write'));
       const { views, claims } = await renderStoreViews(context, capabilityId);
       for (const view of views) out(`Wrote ${documentPath('view', view)}`);
       if (notLookedAt !== undefined && claims > 0) out(`${codeNotLookedAt}: ${notLookedAt}`);
@@ -814,7 +848,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 when there is something. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
-      const store = openFolder(await locateStore(environment, storeOption()));
+      const store = openFolder(await findStore('read'));
       const problems = await lintStore(store);
       if (options.json === true) {
         outJson(problems);
@@ -832,6 +866,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     if (error instanceof CommanderError) {
       // Commander has already printed its message or the help.
       return error.exitCode === 0 ? DONE : BAD_USAGE;
+    }
+    if (error instanceof InheritedStoreError) {
+      outError(`ctxdoc: ${error.message}`, ...error.advice);
+      return BAD_USAGE;
     }
     if (error instanceof CommandError) {
       const message = `ctxdoc: ${error.message}`;
