@@ -1,4 +1,4 @@
-import type { LostOfTheList, LostRecord } from '@contextdoc/core';
+import type { LostOfTheList, LostRecord, ReaffirmQuestion } from '@contextdoc/core';
 import type { Line } from './lines.js';
 import { chosen, gitAt } from './way-out-lines.js';
 
@@ -36,6 +36,24 @@ export function linesOfLostRecords(lost: readonly LostRecord[]): string[] {
 /** The end of the last line of a question, which says all that a yes does. */
 export function andStoresLost(lost: readonly unknown[]): string[] {
   return lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`];
+}
+
+export function lostCorrectionCount(count: number): string {
+  return `${String(count)} lost correction${count === 1 ? '' : 's'}`;
+}
+
+/** When only spacing differs, show the spacing that could otherwise go unnoticed. */
+export function textBeside(text: string, others: readonly string[]): string {
+  const apart = (value: string): string => value.trim().replace(/\s+/gu, ' ');
+  if (!others.some((other) => text !== other && apart(text) === apart(other))) return text;
+  return text.replace(/^ +| {2,}| +$/g, (spaces) => '{U+0020}'.repeat(spaces.length));
+}
+
+export function linesOfLostCorrections(corrections: NonNullable<ReaffirmQuestion['corrections']>, current: string, replacement?: string): string[] {
+  return corrections.flatMap(({ file, name, recordedAt, text, everAdded }) => [
+    `  ${file} says that ${name}${everAdded ? '' : ' (no record ever added them to the list of who can answer)'} corrected it on ${recordedAt.slice(0, 10)} to:`,
+    `    ${textBeside(text, [current, ...(replacement === undefined ? [] : [replacement])])}`,
+  ]);
 }
 
 /**

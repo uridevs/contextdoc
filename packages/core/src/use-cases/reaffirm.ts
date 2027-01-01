@@ -5,6 +5,7 @@ import { changeSince, textBefore, tiesBefore, type ChangeSince, type TextBefore,
 import { asCommand, problemsOfNewTexts, withoutNotSeen } from '../model/texts.js';
 import { reaffirmIt, replacementText } from './answer-commands.js';
 import { CommandError } from './command-error.js';
+import { correctionsBefore } from './correction-before.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
 import { filesOfTie, type ClaimRecords } from './as-recorded.js';
@@ -30,7 +31,7 @@ export interface ReaffirmInput {
  * All that a person has to see before answering, but for the code of before, which whoever shows it looks for with codeOfBefore:
  * its value is here, and the same value is the same code. Nothing in it is cut, and it can go through JSON.
  */
-export interface ReaffirmQuestion {
+export interface ReaffirmQuestion extends ReturnType<typeof correctionsBefore> {
   /** The id of its capability. */
   capability: string;
   /** As it is stored, with who wrote it. */
@@ -175,6 +176,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason, newText }: 
     twice: [...anchors.twice, ...tests.twice],
     putBack: whatGoesBack(claim, recorded.byClaim.get(id)),
     ...{ lost, reason, name, list: recorded.people.list },
+    ...correctionsBefore(claim, recorded),
   };
   return { capability, question, ties: tests.stay.map((test, index) => withSourceAfter(test, sources[index])) };
 }

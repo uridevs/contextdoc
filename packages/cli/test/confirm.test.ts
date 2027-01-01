@@ -501,6 +501,7 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
 
   it.each([
     ['confirm', bulk, 'answer', ['confirm', bulk], 'the answer is saved with a new record, and the one of now does no harm'],
+    ['correct', bulk, 'answer', ['correct', bulk, '--text', 'Six or more copies get a discount.', '--reason', 'The threshold changed.'], 'the answer is saved with a new record\\. If you want to check the claim first, run: \\n {4}ctxdoc check'],
     ['link', rounding, 'link', link, 'until then the claim is not tied to what that record says, also when ctxdoc check names nothing'],
   ])('says after %s that the claim did not change, and what it says to do ends well', async (_, id, what, args, then) => {
     const before = await readFile(at(capability), 'utf8');
@@ -514,7 +515,9 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a sto
       ),
     );
     expect(await readFile(at(capability), 'utf8')).toBe(before);
-    expect((await run(['check'])).code).toBe(what === 'link' ? 1 : 0);
+    const checked = await run(['check']);
+    expect(checked.code).toBe(args[0] === 'confirm' ? 0 : 1);
+    if (args[0] === 'correct') expect(joined(checked.stdout)).toContain('does not have the correction recorded in changes/');
     expect((await run(args)).code).toBe(0);
     expect(await readFile(at(capability), 'utf8')).not.toBe(before);
     expect((await run(['lint'])).stdout).toBe('');

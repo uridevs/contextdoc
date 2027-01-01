@@ -3,6 +3,7 @@ import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { textBefore, type TextBefore } from './before.js';
 import { CommandError } from './command-error.js';
+import { correctionsBefore } from './correction-before.js';
 import { assertClaimId, findClaim } from './link.js';
 import { assertRetirementAllows, readWithRecords, type Recorded } from './lint.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
@@ -24,7 +25,7 @@ interface RetireTie {
   is: TieNow['is'] | 'not-looked-at';
 }
 
-export interface RetireQuestion {
+export interface RetireQuestion extends Pick<ReturnType<typeof correctionsBefore>, 'corrections'> {
   capability: string;
   claim: Claim;
   status: Claim['status'] | 'not-checked';
@@ -85,6 +86,7 @@ async function prepare(context: RetireContext, { claim: id, reason }: RetireInpu
   const why = (shown.why?.records ?? []).map((cause) => `In doubt: it ${cause}`);
   if (shown.why?.letGo !== undefined) why.push(`In doubt: ${shown.why.letGo}`);
   const before = textBefore(claim, recorded);
+  const { corrections } = correctionsBefore(claim, recorded);
   const records = recorded.records.filter(({ record }) => record.delta.some((op) =>
     op.op === 'people' || (op.op === 'add' ? op.claim.id === id : 'claim' in op && op.claim === id),
   ));
@@ -98,6 +100,7 @@ async function prepare(context: RetireContext, { claim: id, reason }: RetireInpu
       ...(confirmedBy !== undefined && { confirmed: { name: confirmedBy.name, ...(confirmedAt !== undefined && { date: confirmedAt.slice(0, 10) }) } }),
       ...('text' in before && before.confirmed !== undefined && before.text !== claim.text && { textBefore: before }),
       name, list: recorded.people.list, records,
+      ...(corrections !== undefined && { corrections }),
     },
   };
 }

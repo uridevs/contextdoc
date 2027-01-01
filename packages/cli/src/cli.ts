@@ -661,6 +661,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Let go of ${countOfTies(goes)} of ${claimId} of ${documentPath('capability', capabilityId)} as ${name} through ${changeFile}:`);
       goes.code.forEach(({ target, mode }) => { out(`  Code (${modeNames[mode]}): ${target}`); });
       goes.tests.forEach(({ target }) => { out(`  Test: ${target}`); });
+      question.leaves.corrections?.forEach((file) => { out(`  ${claimId} stays in doubt: it does not have the correction recorded in ${file}.`); });
     });
 
   program

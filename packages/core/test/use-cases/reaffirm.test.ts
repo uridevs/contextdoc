@@ -1936,7 +1936,7 @@ describe('what unlink, link and check say after a reaffirm', () => {
     ]);
   });
 
-  it('distinguishes an unanswered doubt left out in a join from one answered by a correction', async () => {
+  it('names the lost correction instead of a tie doubt it already answered', async () => {
     await link([price]);
     await confirm();
     await link([notice]);
@@ -1952,10 +1952,11 @@ describe('what unlink, link and check say after a reaffirm', () => {
     await store.write('capability', pricing, withDoubt);
     who = pedro;
     const question = await askToReaffirm(context, { claim: rule, newText: other, reason });
-    await reaffirmClaim(context, question);
+    const { changeFile } = await reaffirmClaim(context, question);
     await isConfirmedBy(pedro);
     await store.write('capability', pricing, side);
-    await isConfirmedBy(ada);
+    expect(await problems()).toEqual([expect.stringContaining(`does not have the correction recorded in ${changeFile}`)]);
+    await isInDoubt();
   });
 
   it('nor does a reaffirm of the side that was left out count against the unlink of the one that stays', async () => {

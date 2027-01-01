@@ -225,6 +225,35 @@ export function doubtsLeftOut(claim: Claim, its: ClaimRecords | undefined): { ta
   );
 }
 
+type RecordedCorrection = RecordedAnswer & { answer: Extract<AnswerOp, { op: 'correct' }> };
+
+/** Corrections outside the claim's history that come after its last answer, looking through answers that only carried a doubt forward. */
+export function correctionsLeftBehind(claim: Claim, its: ClaimRecords | undefined): RecordedCorrection[] {
+  if (its === undefined || claim.status === 'retired' || !its.answers.some(({ answer }) => answer.op === 'correct')) return [];
+  const { answers } = everyAnswerBack(claim, its);
+  const onTheWay = new Set(answers.flat());
+  const from = new Set([claim.answeredIn]);
+  for (const group of answers) {
+    if (!group.every((one) => !confirms(one) && one.answer.status === 'in-doubt')) break;
+    group.forEach(({ answer }) => from.add(answer.after));
+  }
+  const comesAfterTheLast = (one: RecordedAnswer): boolean => {
+    if (from.has(undefined)) return true;
+    const seen = new Set<string>();
+    const queue = comesAfter(one);
+    for (const change of queue) {
+      if (from.has(change)) return true;
+      if (seen.has(change)) continue;
+      seen.add(change);
+      queue.push(...its.answers.filter((other) => other.change === change).flatMap(comesAfter));
+    }
+    return false;
+  };
+  return its.answers.filter((one): one is RecordedCorrection => one.answer.op === 'correct' && !onTheWay.has(one) && comesAfterTheLast(one));
+}
+
+export const correctionWasLeftBehind = (file: string): string => `does not have the correction recorded in ${file}`;
+
 /**
  * The ties that a record of a claim has, the claim does not, and nobody can tell whether somebody let go of them. What an answer
  * on the way back says of a tie is known and, when all of those are there, tiesNotThere gives each one that a record of link
@@ -413,10 +442,12 @@ interface Difference {
  */
 export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can', correcting = false, causesOnly = false): string[] {
   const reasons = differences(claim, its, letGo);
+  const corrections = correctionsLeftBehind(claim, its).map(({ file }) => correctionWasLeftBehind(file));
   if (causesOnly) return [
     ...reasons.map(({ is }) => is),
     ...notThere.map((tie) => isNotThere(tie, wayBack).is),
     ...doubtsLeftOut(claim, its).map(({ target, file }) => `is tied to ${target}, and ${file} left the claim in doubt and names that tie`),
+    ...corrections,
   ];
   const leftOut = doubtsLeftOut(claim, its).map(({ target, kind, file }) => {
     const why = `is tied to ${target}, and ${file} left the claim in doubt and names that tie`;
@@ -425,7 +456,8 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
     const unlink = unlinkIt(claim.id, kind === 'anchors' ? { code: [target] } : { tests: [target] }, true);
     return `${why}. If the claim should not have that tie, let it go: ${unlink}`;
   });
-  return [...inWords(claim, its, reasons, correcting), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut];
+  const textAdvice = corrections.length === 0 || correcting ? undefined : 'follow the advice for the lost correction instead of putting the old text back';
+  return [...inWords(claim, its, reasons, correcting, textAdvice), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut, ...corrections];
 }
 
 /**
@@ -446,13 +478,14 @@ export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, not
   return inWords(claim, its, notThere.map((one) => isNotThere(one, wayBack)));
 }
 
-function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[], correcting = false): string[] {
+function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[], correcting = false, textAdvice?: string): string[] {
   const [inDoubt, saysSo] = [claim.status === 'in-doubt' || isLeftInDoubt(its), saysInDoubt(claim, its)];
   // To mend the claim piece by piece would lead out of a doubt that it no longer says, and so would taking out what an answer left.
   const leadsOut = ({ takesOut, notByGit }: Difference): boolean => inDoubt && notByGit !== true && (!saysSo || takesOut === true);
   return reasons.map((one) => {
     if (correcting && one.correction === 'text') return `${one.is}. A yes replaces the text in the claim`;
     if (correcting && one.correction === 'doubt') return `${one.is}. A yes ends that doubt`;
+    if (textAdvice !== undefined && one.correction === 'text') return `${one.is}: ${textAdvice}`;
     return `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`;
   });
 }

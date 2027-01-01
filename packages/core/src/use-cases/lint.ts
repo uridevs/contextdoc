@@ -1,10 +1,11 @@
 import * as z from 'zod';
 import { changeId, claimId, isAnswerOp, type Capability, type ChangeRecord, type Claim } from '../model/schemas.js';
 import { parseDocument, parseYaml } from '../model/serialize.js';
+import { asCommand } from '../model/texts.js';
 import { newerFormat } from '../model/validate.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, retiredBy, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
+import { answersBack, correctionsLeftBehind, correctionWasLeftBehind, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, retiredBy, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
 import { addToList, retireIt } from './answer-commands.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { ifNobodyHasTheRecord, letGoNow, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
@@ -180,8 +181,11 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
       const say = whole === undefined ? undefined : await waysToSay(whole, recorded, asked);
       const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
       const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
+      const [correction] = sendsToCheck && whole !== undefined ? correctionsLeftBehind(whole, its) : [];
       why.forEach((reason) => {
-        report(file, `claim ${id} ${reason}${checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : ''}`);
+        const next = correction === undefined || reason !== correctionWasLeftBehind(correction.file) || whole === undefined ? undefined : whatToDoAbout(whole, recorded, []);
+        const advice = next !== undefined ? `. To see whether its code needs mending first, run: ${asCommand('ctxdoc check', true)}. ${next}` : checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : '';
+        report(file, `claim ${id} ${reason}${advice}`);
       });
     }
   }
@@ -288,7 +292,7 @@ export function retirementProblem(claim: Claim, recorded: Recorded, mode: 'displ
   if (answeredIn !== undefined) {
     const file = changeFiles.get(answeredIn);
     if (file === undefined) {
-      return `${why}: its last answer, ${answeredIn}, has no change record${howToPutBack({ changeId: answeredIn }, names)}. If nobody has that record, put back by hand the status the claim had before retirement ${inClaim}. Then retire it again: ${retireIt(claim.id, true)}`;
+      return `${why}: its last answer, ${answeredIn}, has no change record${howToPutBack({ changeId: answeredIn }, names)}. If nobody has that record, put back by hand the status the claim had before retirement ${inClaim}. If it was meant to be retired, retire it: ${retireIt(claim.id, true)}`;
     }
     if (!records.some(({ record }) => record.id === answeredIn)) return `${why}: mend ${file}, its last answer, which cannot be read`;
     if (discarded === undefined && lastAnswersOf(claim, its).length === 0) {
