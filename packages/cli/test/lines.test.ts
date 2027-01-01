@@ -1,4 +1,4 @@
-import { asCommand } from '@contextdoc/core';
+import { asCommand, inlineCommand } from '@contextdoc/core';
 import { describe, expect, it } from 'vitest';
 import { linesFor, linesOfCodeFor } from '../src/lines.js';
 
@@ -120,6 +120,53 @@ describe('code', () => {
 });
 
 describe('a command inside a line', () => {
+  const store = 'notas de la tienda';
+
+  it('keeps inline and terminal-only commands inside their sentences in a pipe', () => {
+    const text = `See ${inlineCommand('ctxdoc people')}, or run ${asCommand('ctxdoc check')}.`;
+    expect(linesFor(text, undefined, true, store)).toEqual([
+      "See ctxdoc --store='notas de la tienda' people, or run ctxdoc --store='notas de la tienda' check.",
+    ]);
+  });
+
+  it('fits a scoped command and attached colon in its sentence when there is room', () => {
+    const text = `Start it with ${inlineCommand('ctxdoc people start')}: then answer.`;
+    expect(linesFor(text, 80, true, store)).toEqual([
+      "Start it with ctxdoc --store='notas de la tienda' people start: then answer.",
+    ]);
+  });
+
+  it('wraps a scoped command with its comma to the next line without cutting it', () => {
+    const text = `Look for the claim with ${inlineCommand('ctxdoc show')}, then read it.`;
+    expect(linesFor(text, 60, true, store)).toEqual([
+      'Look for the claim with ',
+      "      ctxdoc --store='notas de la tienda' show, then read ",
+      '      it.',
+    ]);
+  });
+
+  it('leaves an overlong command and its period whole on a line and continues on the next', () => {
+    const text = `Run ${inlineCommand('ctxdoc show order-pricing --retired')}. Read its answer.`;
+    expect(linesFor(text, 40, true, store)).toEqual([
+      'Run ',
+      "      ctxdoc --store='notas de la tienda' show order-pricing --retired. ",
+      '      Read its answer.',
+    ]);
+  });
+
+  it('does not strand the space before an overlong command on a line by itself', () => {
+    const heading = 'x'.repeat(39);
+    const text = `${heading} ${inlineCommand('ctxdoc people start')}:`;
+    expect(linesFor(text, 40, true, store)).toEqual([
+      heading,
+      "       ctxdoc --store='notas de la tienda' people start:",
+    ]);
+  });
+
+  it('treats dollar sequences in the store name as literal shell text', () => {
+    expect(linesFor({ command: 'ctxdoc lint' }, undefined, true, '$&')).toEqual(["    ctxdoc --store='$&' lint"]);
+  });
+
   const command = String.raw`ctxdoc unlink clm-00000002 'src/a b.ts#it'\''s' --test 'x #y' --reason '<why>' -- '-a.ts'`;
   const line = `What to do: let go of it: ${asCommand(command)}. Then look at it`;
   const plain = `What to do: let go of it: ${command}. Then look at it`;
@@ -148,8 +195,10 @@ describe('a command inside a line', () => {
     "To finish: ctxdoc unlink clm-00000009 a.ts --reason '<why>'. ",
   ])('is only one that the tool built: a text that has one is shown whole: %s', (text) => {
     for (const columns of [20, 80]) {
-      const printed = linesFor(`- clm-00000002: ${text}`, columns);
-      expect(printed.map((one, index) => (index === 0 ? one : one.slice(6))).join('')).toBe(`- clm-00000002: ${text}`);
+      for (const store of [undefined, 'notas de la tienda']) {
+        const printed = linesFor(`- clm-00000002: ${text}`, columns, true, store);
+        expect(printed.map((one, index) => (index === 0 ? one : one.slice(6))).join('')).toBe(`- clm-00000002: ${text}`);
+      }
     }
   });
 });

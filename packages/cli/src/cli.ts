@@ -8,6 +8,8 @@ import {
   addCapability,
   addClaim,
   asCommand,
+  commandWithStore,
+  inlineCommand,
   askToChangePeople,
   askToConfirm,
   askToReaffirm,
@@ -34,7 +36,6 @@ import {
   notesOf,
   oneInEachLine,
   parseDocument,
-  partsAroundCommands,
   readRecorded,
   reaffirmClaim,
   renderStoreViews,
@@ -119,7 +120,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     environment.stdout(textOfLines(linesFor(line, environment.terminal?.columns('stdout'), true, storeOption())));
   };
   const outJson = (value: unknown): void => {
-    environment.stdout(`${jsonOf(value, withoutEmail)}\n`);
+    environment.stdout(`${jsonOf(value, withoutEmail, storeOption())}\n`);
   };
 
   // And what goes wrong, through this one, each line with its own indent.
@@ -176,13 +177,10 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
       const whole = folder.split(sep).join('/');
       const path = visible(whole) === whole ? whole : shown;
-      const escaped = (environment.platform ?? process.platform) === 'win32'
-        ? path.replaceAll("'", "''")
-        : path.replaceAll("'", String.raw`'\''`);
       throw new InheritedStoreError(`${problem} Nothing was saved.`, [
         ...(conflict.why === undefined ? ['Bring a commit that contains .contextdoc/ into this worktree.'] : []),
         'To save there instead, put the rest of your command after:',
-        { command: `ctxdoc --store='${escaped}'` },
+        { command: commandWithStore('ctxdoc', path, (environment.platform ?? process.platform) === 'win32') },
       ]);
     });
   }
@@ -255,7 +253,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       // A folder with no contextdoc.yaml can have all the rest.
       const { list, toMend } = await showPeople(answerContext(store));
       if (toMend.length > 0) {
-        out('Nobody can tell who can answer for the claims until this is mended. ctxdoc lint says what to do:');
+        out(`Nobody can tell who can answer for the claims until this is mended. ${inlineCommand('ctxdoc lint')} says what to do:`);
         toMend.forEach(({ file, problem }) => { out(`  ${file}: ${problem}`); });
         return;
       }
@@ -267,7 +265,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       const sayNobody = (why: string, problems: readonly string[] = []): void => {
         out(`Nobody is on the list of who can answer for the claims: ${why}`);
         problems.forEach((problem) => { out(`  ${problem}`); });
-        out('Until somebody is, no claim can be confirmed. To start the list, a person runs ctxdoc people start in a terminal that no agent opened.');
+        out(`Until somebody is, no claim can be confirmed. To start the list, a person runs ${inlineCommand('ctxdoc people start')} in a terminal that no agent opened.`);
       };
       const at = personAt(environment, 'init');
       if ('why' in at) {
@@ -284,7 +282,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         if (!(error instanceof CommandError)) throw error;
         // The store was saved, and it is there.
         sayNobody(`${error.message.replace('. Nothing was saved', '')}.`, error.problems);
-        if (error instanceof StoreToMendError) out('ctxdoc lint says what to do first.');
+        if (error instanceof StoreToMendError) out(`${inlineCommand('ctxdoc lint')} says what to do first.`);
         return;
       }
       out('');
@@ -299,7 +297,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(whatToCommit([documentPath('settings', SETTINGS_ID), changeFile].map((file) => shownPath(environment.cwd, join(folder, file)))));
       } catch (error) {
         if (!(error instanceof CommandError)) throw error;
-        throw new CommandError(error.message, [...error.problems, 'The store was created. Run ctxdoc people to see who is on the list and, while nobody is, ctxdoc people start']);
+        throw new CommandError(error.message, [...error.problems, `The store was created. Run ${inlineCommand('ctxdoc people')} to see who is on the list and, while nobody is, ${inlineCommand('ctxdoc people start')}`]);
       }
     });
 
@@ -755,7 +753,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out(retired.claims.length === 0 ? 'Retired claims: none' : 'Retired claims:');
           for (const { id, text, retiredBy, recordedAt, why, retiredText } of retired.claims) {
             out(`- ${id}: ${text}`);
-            if (retiredBy === undefined) out('  No record that counts says who retired it. To see what to repair, run ctxdoc lint.');
+            if (retiredBy === undefined) out(`  No record that counts says who retired it. To see what to repair, run ${inlineCommand('ctxdoc lint')}.`);
             else out(`  Retired by ${retiredBy} on ${recordedAt?.slice(0, 10) ?? ''}: ${why ?? ''}`);
             if (retiredText !== undefined) out(`  The text has changed since retirement. Text when retired: ${retiredText}`);
           }
@@ -789,9 +787,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         const shown = await showCapability(context, capabilityId);
         const command = asCommand(`ctxdoc show ${shown.id} --retired`, true);
         if (options.json === true) {
-          const store = storeOption();
-          const withStore = (command: string): string => store === undefined ? command : command.replace(/^ctxdoc /, () => `ctxdoc --store='${store.replaceAll("'", String.raw`'\''`)}' `);
-          outJson(shown.retiredCount === undefined ? shown : { ...shown, retiredCommand: partsAroundCommands(command, withStore).join('') });
+          outJson(shown.retiredCount === undefined ? shown : { ...shown, retiredCommand: command });
           sayNotLookedAt(shown.claims.length);
           return;
         }
@@ -906,15 +902,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         }
       }
       if (problems.size > 0) {
-        const advice = storeOption() === undefined
-          ? 'ctxdoc: to see what to fix, run:'
-          : 'ctxdoc: to see what to fix, run this with the same --store:';
-        outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), advice, { command: 'ctxdoc lint' });
+        outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), 'ctxdoc: to see what to fix, run:', { command: 'ctxdoc lint' });
         exitCode = PROBLEMS_FOUND;
       } else if (shown === 0) {
         const scope = capability === undefined ? '' : ` for ${capability}`;
         out(decisions === true ? `No decisions noted${scope} yet. To note one, run:` : `No notes${scope} yet. To add one, run:`);
-        out({ command: decisions === true ? 'ctxdoc note decision --help' : 'ctxdoc note --help' });
+        out(decisions === true ? { command: 'ctxdoc note decision --help' } : { command: 'ctxdoc note --help' });
       }
     });
 
@@ -1005,7 +998,7 @@ function knownAgent(env: CliEnvironment['env']): boolean {
 const singleNoteOptions: readonly string[] = ['--text', '--why', '--why-unknown', '--agent'];
 const decisionOptions: readonly string[] = [...singleNoteOptions, '--replaces'];
 const reasonOptions: readonly string[] = ['--why', '--agent'];
-const replacesValueNeeded = '--replaces needs an id. Nothing was saved: run ctxdoc journal --decisions and give the id of a noted decision';
+const replacesValueNeeded = `--replaces needs an id. Nothing was saved: run ${inlineCommand('ctxdoc journal --decisions')} and give the id of a noted decision`;
 
 function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Line[] {
   const help = { command: `ctxdoc note ${kind} --help` };
@@ -1013,7 +1006,7 @@ function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Lin
     return ['ctxdoc: --alternative is not accepted by note change. Nothing was saved'];
   }
   if (kind === 'change' && /^error: unknown option '--replaces['=]/.test(message)) {
-    return ['ctxdoc: --replaces is not accepted by note change. Nothing was saved: use ctxdoc note decision to replace a decision'];
+    return [`ctxdoc: --replaces is not accepted by note change. Nothing was saved: use ${inlineCommand('ctxdoc note decision')} to replace a decision`];
   }
   if (kind === 'decision' && message.startsWith("error: option '--replaces <id>' argument missing")) {
     return [`ctxdoc: ${replacesValueNeeded}`];
@@ -1026,7 +1019,7 @@ function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Lin
 
 function assertAnswerClaimId(claimId: string): void {
   if (holdsEmail(withoutNotSeen(claimId))) {
-    throw new CommandError('the claim id is not valid. Nothing was saved: give the claim id as ctxdoc show prints it, and put the reason between quotes');
+    throw new CommandError(`the claim id is not valid. Nothing was saved: give the claim id as ${inlineCommand('ctxdoc show')} prints it, and put the reason between quotes`);
   }
   assertClaimId(claimId);
 }
@@ -1081,7 +1074,7 @@ function personAt({ env, terminal }: CliEnvironment, command: string): { termina
   if (terminal === undefined || missing.length > 0) {
     // With no terminal it is most often a script or an agent that reads this, and it could put one there by itself. So it says who
     // has to run it: all but the command that starts the list are only for somebody who is on it.
-    const who = command === 'people start' ? 'a person' : 'a person who is on the list of who can answer, which ctxdoc people shows,';
+    const who = command === 'people start' ? 'a person' : `a person who is on the list of who can answer, which ${inlineCommand('ctxdoc people')} shows,`;
     return {
       why: `${command} asks a question and waits for the answer in a terminal, and ${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not one`,
       todo: `${who} has to run it in a terminal, with no pipe and no file`,
@@ -1098,7 +1091,7 @@ function whatToCommit(files: readonly string[], what = 'the list'): string {
 
 /** What was refused has been said, so when what to do cannot be found out, lint is what says why. */
 function notWhatToMend(error: unknown): Line[] {
-  if (error instanceof CommandError) return ['ctxdoc lint says what to do.'];
+  if (error instanceof CommandError) return [`${inlineCommand('ctxdoc lint')} says what to do.`];
   throw error;
 }
 

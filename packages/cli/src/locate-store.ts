@@ -47,6 +47,7 @@ export async function locateStore(
     }
   }
   throw new CommandError(
+    // eslint-disable-next-line no-restricted-syntax -- This fallback is reached only without a selected store.
     'no ContextDoc store found. Create one with "ctxdoc init", or name one with --store <dir> or CONTEXTDOC_STORE.',
   );
 }

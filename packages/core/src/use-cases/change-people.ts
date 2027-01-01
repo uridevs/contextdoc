@@ -1,3 +1,4 @@
+import { inlineCommand } from '../model/texts.js';
 import { asOneName, withoutWhatIsNotSeen, whyNotName } from '../model/person-names.js';
 import type { ChangeRecord, Claim } from '../model/schemas.js';
 import { sortIds, type Store } from '../ports/store.js';
@@ -73,7 +74,7 @@ async function prepare({ store, nameInGit }: AnswerContext, { change, names: giv
   const { list: now, inSome } = people;
   const list = change === 'add' ? sortIds(new Set([...now, ...names])) : now.filter((one) => !names.includes(one));
   if (list.length === 0) {
-    throw new CommandError('the list of who can answer cannot be left with nobody: add somebody else first, with ctxdoc people add. Nothing was saved', linesOfWhoAnswers(people));
+    throw new CommandError(`the list of who can answer cannot be left with nobody: add somebody else first, with ${inlineCommand('ctxdoc people add')}. Nothing was saved`, linesOfWhoAnswers(people));
   }
   const comeIn = change === 'add' ? names.filter((one) => !now.includes(one)) : [];
   return {
@@ -108,7 +109,7 @@ async function claimsToTell(store: Store): Promise<Claim[]> {
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
     const why = 'nobody can tell whether those who come in had already answered here, because not all the claims can be read. Nothing was saved';
-    throw new CommandError(why, [error.message, ...error.problems, 'ctxdoc check says what to do. Then run this again']);
+    throw new CommandError(why, [error.message, ...error.problems, `${inlineCommand('ctxdoc check')} says what to do. Then run this again`]);
   }
 }
 

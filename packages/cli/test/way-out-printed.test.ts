@@ -60,12 +60,12 @@ interface Run {
   stdout: string;
   stderr: string;
 }
-async function run(args: string[], { cwd = root, store = storeIn(), width }: { cwd?: string; store?: string; width?: number } = {}): Promise<Run> {
+async function run(args: string[], { cwd = root, store = storeIn(), width, typed = false }: { cwd?: string; store?: string; width?: number; typed?: boolean } = {}): Promise<Run> {
   let [stdout, stderr] = ['', ''];
-  const system = systemEnvironment(cwd, env());
+  const system = systemEnvironment(cwd, { ...env(), ...(typed ? {} : { CONTEXTDOC_STORE: store }) });
   delete system.terminal;
   const terminal: Terminal = { input: true, columns: () => width, ask: () => Promise.reject(new Error('it asked')) };
-  const code = await runCli(['--store', store, ...args], {
+  const code = await runCli(typed ? ['--store', store, ...args] : args, {
     ...system,
     stdout: (text) => { stdout += text; },
     stderr: (text) => { stderr += text; },
@@ -73,6 +73,13 @@ async function run(args: string[], { cwd = root, store = storeIn(), width }: { c
   });
   return { code, stdout, stderr };
 }
+
+it('keeps the typed store in the lint advice after the git advice', async () => {
+  await writeFile(path(), '');
+  const { stdout, code } = await run(['lint'], { typed: true, width: 40 });
+  expect(code).toBe(1);
+  expect(stdout).toContain(`\n      ctxdoc --store='${storeIn()}' lint \n      again:`);
+});
 
 /** The lines that are to be run: nothing else starts four spaces in. */
 const commandsIn = (printed: string): string[] => printed.split('\n').filter((line) => /^ {4}\S/.test(line));

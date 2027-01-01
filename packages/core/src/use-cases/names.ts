@@ -1,3 +1,4 @@
+import { inlineCommand } from '../model/texts.js';
 import { capabilityId, type Capability, type ChangeRecord } from '../model/schemas.js';
 import { parseDocument } from '../model/serialize.js';
 import { sortIds, storeLayout } from '../ports/store.js';
@@ -84,7 +85,7 @@ export function namesOf(kind: 'capability' | 'change', files: readonly NamedFile
     }
     if (notRead.length > 0) {
       const [are, its] = notRead.length === 1 ? ['is', 'its line says'] : ['are', 'their lines say'];
-      said.push(`But ${notRead.map((other) => pathOf(other.name)).join(' and ')} ${are} there and cannot be read: do first what ${its}, and then run ctxdoc lint again`);
+      said.push(`But ${notRead.map((other) => pathOf(other.name)).join(' and ')} ${are} there and cannot be read: do first what ${its}, and then run ${inlineCommand('ctxdoc lint')} again`);
     }
     return said.map((one) => `. ${one}`).join('');
   }

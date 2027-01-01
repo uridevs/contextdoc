@@ -22,7 +22,9 @@ function packageProjects(folder: string): { test: { name: string; include: strin
 // The configuration of each package comes from this file, so it is so from inside a package too.
 // So are the variables of the tool.
 for (const name of Object.keys(process.env)) {
-  if (/^(GIT|CONTEXTDOC)_/i.test(name)) Reflect.deleteProperty(process.env, name);
+  if (/^(GIT|CONTEXTDOC)_/i.test(name) || /^(CLAUDE_CODE_CHILD_SESSION|CLAUDECODE|CODEX_CI)$/.test(name)) {
+    Reflect.deleteProperty(process.env, name);
+  }
 }
 // Nor do they get the settings of git of this computer: a test that needs a name in git, and does not say so, fails here as in the CI.
 process.env['GIT_CONFIG_GLOBAL'] = join(import.meta.dirname, 'no-such-config');

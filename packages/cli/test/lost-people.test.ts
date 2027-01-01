@@ -232,5 +232,7 @@ describe('check and lint', () => {
       `${second}: comes after change chg-000000a1, which has no change record: put it back, for example from git but not over another file. If nobody has that record, leave this file as it is: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Name there too whoever would stay out and has to stay on the list. Only these can answer now, and change the list:\n  ${ada}\n  ${marta}\n  ${pedro}\n`,
     );
     expect(printed).not.toContain('does not change without it');
+    // At 80 columns, ordinary wrapping must rejoin to the pipe's original sentence.
+    expect(await run([command], '')).toEqual({ code: 1, printed, prompt: '' });
   });
 });

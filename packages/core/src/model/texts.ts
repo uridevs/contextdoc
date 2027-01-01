@@ -12,14 +12,50 @@ const notSeen = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable
 // new in each run, so no text of a store can have it. Nothing that is shown or printed has it: visible() and jsonOf() take it out.
 const mark = `\u0000${Math.random().toString(36).slice(2)}\u0000`;
 
-/** A command of the tool, to be put inside a sentence. */
-export function asCommand(command: string, inStore = false): string {
-  return `${mark}${inStore ? '\u0000' : ''}${command}${mark}`;
+/** A command of the tool, to be put inside a sentence. Some older advice has its own line even in a pipe. */
+export function asCommand(command: string, ownLineInPipe = false): string {
+  return `${mark}${ownLineInPipe ? '\u0000' : ''}${command}${mark}`;
 }
 
-/** A sentence in the parts around its commands: those at an odd index are the commands. */
-export function partsAroundCommands(sentence: string, inStore: (command: string) => string = (command) => command): string[] {
-  return sentence.split(mark).map((part, index) => index % 2 === 1 && part.startsWith('\u0000') ? inStore(part.slice(1)) : part);
+/** Advice that stays inside its sentence. */
+export function inlineCommand(command: string): string {
+  return `${mark}\u0001${command}${mark}`;
+}
+
+export function shellQuote(word: string, windows = false): string {
+  return `'${word.replaceAll("'", windows ? "''" : String.raw`'\''`)}'`;
+}
+
+/** Prefix only commands made by ContextDoc, not Git or another program. */
+export function commandWithStore(command: string, store: string | undefined, windows = false): string {
+  // eslint-disable-next-line no-restricted-syntax -- This is the renderer, not a message.
+  return store === undefined ? command : command.replace(/^ctxdoc(?= |$)/, () => `ctxdoc --store=${shellQuote(store, windows)}`);
+}
+
+/** The commands are the odd parts. A layout keeps the old placement when no store was typed. */
+export function partsAroundCommands(sentence: string, store?: string, layout?: 'terminal' | 'pipe'): string[] {
+  return commandLayout(sentence, store, layout).map((part) => part.join(''));
+}
+
+/** Odd groups are standalone commands. Within a prose group, its odd pieces are inline commands. */
+export function commandLayout(sentence: string, store?: string, layout?: 'terminal' | 'pipe'): string[][] {
+  const [first = '', ...rest] = sentence.split(mark);
+  let prose = [first];
+  const parts = [prose];
+  const split = layout !== 'pipe' || rest.some((part, index) => index % 2 === 0 && part.startsWith('\u0000'));
+  for (let index = 0; index < rest.length; index += 2) {
+    const raw = rest[index] ?? '';
+    const tail = rest[index + 1] ?? '';
+    const inline = raw.startsWith('\u0001');
+    const command = commandWithStore(inline || raw.startsWith('\u0000') ? raw.slice(1) : raw, store);
+    if (!split || (inline && layout !== undefined)) {
+      prose.push(command, tail);
+    } else {
+      prose = [tail];
+      parts.push([command], prose);
+    }
+  }
+  return parts;
 }
 
 /** A text as it is shown to a person: one line, with {U+000A} in the place of a character that is not seen. */
@@ -38,10 +74,11 @@ export function visibleCode(line: string): string {
 }
 
 /** JSON with the same data, where the characters that visible() marks are escaped. The line feeds are those between its fields. */
-export function jsonOf(value: unknown, filter?: (key: string, value: unknown) => unknown): string {
-  // As JSON writes the mark inside a string.
-  const escapedMark = JSON.stringify(mark).slice(1, -1);
-  return JSON.stringify(value, filter, 2).replaceAll(`${escapedMark}\\u0000`, '').replaceAll(escapedMark, '').replace(notSeen, (character) =>
+export function jsonOf(value: unknown, filter?: (key: string, value: unknown) => unknown, store?: string): string {
+  return JSON.stringify(value, (key: string, item: unknown): unknown => {
+    const kept = filter === undefined ? item : filter(key, item);
+    return typeof kept === 'string' ? partsAroundCommands(kept, store).join('') : kept;
+  }, 2).replace(notSeen, (character) =>
     character === '\n' ? character : character.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''),
   );
 }

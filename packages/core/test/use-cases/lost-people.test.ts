@@ -1,3 +1,4 @@
+import { asShown, unmarked } from '../as-shown.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -103,8 +104,8 @@ const confirmAs = async (who: string): Promise<void> => {
 const listNow = async (): Promise<readonly string[]> => (await readRecorded(store)).people.list;
 /** What check and lint name, which is the same. */
 async function problems(): Promise<LintProblem[]> {
-  const named = await lintStore(store);
-  expect((await checkClaims({ store, anchoring })).problems).toEqual(named);
+  const named = asShown(await lintStore(store));
+  expect(asShown(await checkClaims({ store, anchoring })).problems).toEqual(named);
   return named;
 }
 async function endsWell(): Promise<void> {
@@ -117,7 +118,7 @@ const lostIn = ({ delta: [operation] }: ChangeRecord): unknown => (operation.op 
 async function refused(asked: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asked().then(() => undefined, (why: unknown) => why);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
 const three: PeopleRecordCase[] = [

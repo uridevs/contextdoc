@@ -101,13 +101,13 @@ async function shown(id: string, from: Store = store): Promise<{ status: ShownCl
   const { claims } = await showCapability(reading, 'order-pricing');
   const claim = claims.find((one) => one.id === id);
   if (claim === undefined) throw new Error(`${id} is not shown`);
-  const { status, why } = claim;
+  const { status, why } = asShown(claim);
 
-  const review = (await checkClaims(reading)).toReview.find((one) => one.claim === id);
+  const review = asShown(await checkClaims(reading)).toReview.find((one) => one.claim === id);
   expect(review && { status: review.status, why: { records: review.records, code: review.code, tests: review.tests, ...(review.whatToDo !== undefined && { whatToDo: review.whatToDo }) } }).toEqual(why && { status, why });
   for (const path of new Set([...claim.anchors, ...(claim.tests ?? [])].map(({ target }) => target.split('#', 1)[0] ?? ''))) {
     const ofFile = (await claimsOfFile({ ...reading, files }, path)).flatMap((one) => one.claims).find((one) => one.id === id);
-    expect({ status: ofFile?.status, why: ofFile?.why, notTied: ofFile?.notTied }, path).toEqual({ status, why, notTied: claim.notTied });
+    expect(asShown({ status: ofFile?.status, why: ofFile?.why, notTied: ofFile?.notTied }), path).toEqual({ status, why, notTied: claim.notTied });
   }
   const [summary] = await listCapabilities(reading);
   expect(summary?.claims[status]).toBe(claims.filter((one) => one.status === status).length);

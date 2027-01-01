@@ -89,6 +89,42 @@ it('gives a way to start an empty journal without changing the store', async () 
   expect(await everyFile()).toEqual(before);
 });
 
+it.each([40, 80, undefined])('gives copyable commands for a store that was typed (width %s)', async (columns) => {
+  const path = "l'hort d'en Pere";
+  const options = ['--store', path];
+  const prefix = String.raw`ctxdoc --store='l'\''hort d'\''en Pere'`;
+  const terminal = { input: false, columns: () => columns, ask: () => Promise.reject(new Error('unexpected question')) };
+  const together = (text: string): string => text.replace(/\n {6}/g, '');
+  expect(together((await run([...options, 'init'], { replace: { terminal } })).stdout)).toContain(`a person runs ${prefix} people start in a terminal that no agent opened.`);
+  expect(together((await run([...options, 'people'], { replace: { terminal } })).stdout)).toContain(`start it with ${prefix} people start\n`);
+  expect(await run([...options, 'journal'], { replace: { terminal } })).toEqual({
+    code: 0,
+    stdout: `No notes yet. To add one, run:\n    ${prefix} note --help\n`,
+    stderr: '',
+  });
+  expect(await run(['journal'], { env: { CONTEXTDOC_STORE: path } })).toEqual({
+    code: 0,
+    stdout: 'No notes yet. To add one, run:\n    ctxdoc note --help\n',
+    stderr: '',
+  });
+});
+
+it('keeps the typed store in file-store advice for competing filenames', async () => {
+  const path = 'notas de la tienda';
+  const options = ['--store', path];
+  expect((await run([...options, 'init'])).code).toBe(0);
+  expect((await run([...options, 'capability', 'add', 'prices', '--title', 'Prices', '--summary', 'What it costs.'])).code).toBe(0);
+  const file = join(workspace, path, 'capabilities', 'prices.yaml');
+  const original = await readFile(file, 'utf8');
+  const copy = join(workspace, path, 'capabilities', 'prices.yml');
+  await writeFile(copy, original);
+  const result = await run([...options, 'show']);
+  expect(result).toMatchObject({ code: 2, stdout: '' });
+  expect(result.stderr).toContain("if they do not, ctxdoc --store='notas de la tienda' lint says what to call each one");
+  expect(await readFile(file, 'utf8')).toBe(original);
+  expect(await readFile(copy, 'utf8')).toBe(original);
+});
+
 describe('ctxdoc journal', () => {
   type NoteOp = Omit<ShownNote, 'id' | 'actor'>;
   const person = { type: 'human', name: 'Pedro Example' } as const;
@@ -276,7 +312,7 @@ describe('ctxdoc journal', () => {
       code: 1,
       stdout: '',
       stderr: 'ctxdoc: changes/empty.yaml cannot be read as a change record\n'
-        + 'ctxdoc: to see what to fix, run this with the same --store:\n    ctxdoc lint\n',
+        + "ctxdoc: to see what to fix, run:\n    ctxdoc --store='other store' lint\n",
     });
   });
 

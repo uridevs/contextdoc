@@ -1,3 +1,4 @@
+import { inlineCommand } from '@contextdoc/core';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
@@ -285,7 +286,7 @@ function whyLeftOut(kind: 'capability' | 'change', entry: Dirent, goodName: stri
     others.length === 0 || goodName === undefined
       ? undefined
       : `${others.join(' and ')} ${others.length === 1 ? 'is' : 'are'} there too; if they hold the same, compare them and keep one, ` +
-        `called ${goodName}, with ${everythingOfThem}; if they do not, ctxdoc lint says what to call each one`;
+        `called ${goodName}, with ${everythingOfThem}; if they do not, ${inlineCommand('ctxdoc lint')} says what to call each one`;
   const wellEnded = name.endsWith(extension);
   try {
     assertStoreId(kind, wellEnded ? name.slice(0, -extension.length) : meantId(name));

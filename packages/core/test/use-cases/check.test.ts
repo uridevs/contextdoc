@@ -1,3 +1,4 @@
+import { asShown } from '../as-shown.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -154,12 +155,12 @@ const bulkToReview = (target: string, problem: string, inDoubt = true): object =
 
 describe('checkClaims', () => {
   it('finds nothing to review while the code is as it was linked, and counts only the claims tied to code', async () => {
-    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 3, toReview: [], problems: [], notRead: [] });
+    expect(asShown(await checkClaims({ store, anchoring }))).toEqual({ checked: 3, toReview: [], problems: [], notRead: [] });
   });
 
   it('names the claim whose code changed and only the piece that did', async () => {
     code.set(quantity, '6');
-    expect(await checkClaims({ store, anchoring })).toEqual({
+    expect(asShown(await checkClaims({ store, anchoring }))).toEqual({
       checked: 3,
       toReview: [bulkToReview(quantity, pieceChanged)],
       problems: [],
@@ -191,14 +192,14 @@ describe('checkClaims', () => {
     code.set(retry, 'three times');
     const { toReview } = await checkClaims({ store, anchoring });
     expect(toReview.map(({ claim }) => claim)).toEqual([ids.retry, ids.bulk]);
-    expect(toReview[1]).toEqual(bulkToReview(quantity, codeGone));
+    expect(asShown(toReview[1])).toEqual(bulkToReview(quantity, codeGone));
   });
 
   it('names the claim whose code cannot be read, and checks the others all the same', async () => {
     unreadable.set(retry, new CommandError('EACCES: permission denied'));
     code.set(quantity, '6');
     const { toReview } = await checkClaims({ store, anchoring });
-    expect(toReview).toEqual([
+    expect(asShown(toReview)).toEqual([
       {
         capability: 'customer-notice',
         claim: ids.retry,
@@ -215,19 +216,19 @@ describe('checkClaims', () => {
   it('says what happens to code that is there and gives no value, and neither that it is gone nor that it changed', async () => {
     code.delete(quantity);
     refused.set(quantity, 'BULK_QUANTITY is a constant that is not exported');
-    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'BULK_QUANTITY is a constant that is not exported', false)]);
+    expect(asShown(await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'BULK_QUANTITY is a constant that is not exported', false)]);
   });
 
   it('chooses its words by the reason, and never by what the sentence says', async () => {
     code.delete(quantity);
     refused.set(quantity, 'there is no file, and nothing is there');
-    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'there is no file, and nothing is there', false)]);
+    expect(asShown(await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, 'there is no file, and nothing is there', false)]);
   });
 
   it('says that the name is there for something else, with none of the words for who ties, and not that the code is gone', async () => {
     code.delete(quantity);
     anotherThing.add(quantity);
-    expect((await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, nameLeft)]);
+    expect(asShown(await checkClaims({ store, anchoring })).toReview).toEqual([bulkToReview(quantity, nameLeft)]);
   });
 
   it('does not take a bug for code that cannot be read', async () => {
@@ -240,7 +241,7 @@ describe('checkClaims', () => {
     expect(text).toContain(retry);
     await store.write('capability', 'customer-notice', text.replace(retry, 'src/notice.ts'));
     const file = 'capabilities/customer-notice.yaml';
-    expect(await checkClaims({ store, anchoring })).toEqual({
+    expect(asShown(await checkClaims({ store, anchoring }))).toEqual({
       checked: 2,
       toReview: [],
       problems: [
@@ -268,7 +269,7 @@ describe('checkClaims', () => {
     await store.write('capability', 'customer-notice', 'contextdoc: 1\n');
     code.set(quantity, '6');
     const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring });
-    expect({ checked, toReview, notRead }).toEqual({
+    expect(asShown({ checked, toReview, notRead })).toEqual({
       checked: 2,
       toReview: [bulkToReview(quantity, pieceChanged)],
       notRead: ['capabilities/customer-notice.yaml'],
@@ -304,7 +305,7 @@ describe('checkClaims with tests', () => {
     (await checkClaims({ store, anchoring })).toReview.map(({ claim, code: pieces, tests }) => ({ claim, code: pieces, tests }));
 
   it('counts a claim that has tests and no code', async () => {
-    expect(await checkClaims({ store, anchoring })).toEqual({ checked: 4, toReview: [], problems: [], notRead: [] });
+    expect(asShown(await checkClaims({ store, anchoring }))).toEqual({ checked: 4, toReview: [], problems: [], notRead: [] });
   });
 
   it('says that it is the test that changed, and not the code', async () => {
@@ -458,7 +459,7 @@ describe('checkClaims with values made with other rules', () => {
 
   it('compares each one under its own rules, also when there are newer ones', async () => {
     rulesKnown = ['v2', 'v1'];
-    expect((await checkClaims({ store, anchoring })).toReview).toEqual([]);
+    expect(asShown(await checkClaims({ store, anchoring })).toReview).toEqual([]);
     code.set(price, 'another sum');
     expect(await reviewOfTax()).toEqual({ code: [{ target: price, problem: pieceChanged, inDoubt: true }], tests: [] });
   });

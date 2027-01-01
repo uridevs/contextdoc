@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { changeId, claimId, isAnswerOp, type Capability, type ChangeRecord, type Claim } from '../model/schemas.js';
 import { parseDocument, parseYaml } from '../model/serialize.js';
-import { asCommand } from '../model/texts.js';
+import { inlineCommand, asCommand } from '../model/texts.js';
 import { newerFormat } from '../model/validate.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
@@ -143,7 +143,7 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
     if (operation.op !== 'note') continue;
     const { capability } = operation;
     if (!capabilityNames.has(`${capability}${storeLayout.capability.extension}`)) {
-      report(file, `notes something in capability ${capability}, which is not there: put back the capability or create it with ctxdoc capability add`);
+      report(file, `notes something in capability ${capability}, which is not there: put back the capability or create it with ${inlineCommand('ctxdoc capability add')}`);
     }
   }
 
@@ -179,12 +179,12 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
         continue;
       }
       const say = whole === undefined ? undefined : await waysToSay(whole, recorded, asked);
-      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
+      const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: `${inlineCommand('ctxdoc check')} says what to do once this file can be read` }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
       const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
       const correction = sendsToCheck && whole !== undefined ? correctionsLeftBehind(whole, its).at(-1) : undefined;
       why.forEach((reason) => {
         const next = correction === undefined || reason !== correctionWasLeftBehind(correction.file) || whole === undefined ? undefined : whatToDoAbout(whole, recorded, []);
-        const advice = next !== undefined ? `. To see whether its code needs mending first, run: ${asCommand('ctxdoc check', true)}. ${next}` : checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : '';
+        const advice = next !== undefined ? `. To see whether its code needs mending first, run: ${asCommand('ctxdoc check', true)}. ${next}` : checkSays && reason.endsWith(untilAnswered) ? `, and ${inlineCommand('ctxdoc check')} says what to do` : '';
         report(file, `claim ${id} ${reason}${advice}`);
       });
     }
@@ -252,9 +252,9 @@ function whenItIsLost(recorded: Recorded): { what: string; names?: readonly stri
   if (first.length > 0) return { what: `${leaveIt}, and mend first ${first.join(' and ')}: until then nobody can answer nor change the list` };
   const { list, inSome } = recorded.people;
   if (list.length === 0) {
-    return { what: `${leaveIt}: starting the list again stores that it is lost. Nobody can answer now, and any of these can start it again with ctxdoc people start:`, names: inSome };
+    return { what: `${leaveIt}: starting the list again stores that it is lost. Nobody can answer now, and any of these can start it again with ${inlineCommand('ctxdoc people start')}:`, names: inSome };
   }
-  return { what: `${leaveIt}: any change of the list stores that it is lost, also ctxdoc people add with a name that is already on it. Name there too whoever would stay out and has to stay on the list. Only these can answer now, and change the list:`, names: list };
+  return { what: `${leaveIt}: any change of the list stores that it is lost, also ${inlineCommand('ctxdoc people add')} with a name that is already on it. Name there too whoever would stay out and has to stay on the list. Only these can answer now, and change the list:`, names: list };
 }
 
 /** What stops every command that stores a name, an owner or an answer: any of these can be what says who is on the list (ADR-0024). */
@@ -749,7 +749,7 @@ function isListed(name: string): boolean {
 }
 
 // What is left to do about a claim when nobody has a record of it any more.
-const addAgain = 'take the claim out and add it again, and delete the records that ctxdoc lint then names for it';
+const addAgain = `take the claim out and add it again, and delete the records that ${inlineCommand('ctxdoc lint')} then names for it`;
 
 /** To be read after the id of a change that has no record, with what to do when it cannot be put back. */
 function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recordedAt?: string | undefined }, names: Names, ifNobodyHasIt?: string): string {

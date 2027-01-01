@@ -1,3 +1,4 @@
+import { inlineCommand } from '../model/texts.js';
 import { asOneName } from '../model/person-names.js';
 import { sortIds } from '../ports/store.js';
 import type { KeptRecord } from './as-recorded.js';
@@ -114,12 +115,12 @@ export function wasEverAdded({ everAdded }: People, name: string): boolean {
   return everAdded.has(asOneName(name));
 }
 
-const howToStart = 'is on the list: if the project had one, put its change records back from git, and if not, start it with ctxdoc people start';
+const howToStart = `is on the list: if the project had one, put its change records back from git, and if not, start it with ${inlineCommand('ctxdoc people start')}`;
 
 /** Who can answer, for a reason that takes one line: it says where to see the names, because one with a comma would be read as two people. */
 export function whereToSeeWhoAnswers({ list, inSome }: People): string {
-  if (list.length > 0) return 'ctxdoc people shows who can answer now';
-  if (inSome.length > 0) return 'Nobody is in all the last records of the list, so nobody can answer: ctxdoc people shows who can start it again';
+  if (list.length > 0) return `${inlineCommand('ctxdoc people')} shows who can answer now`;
+  if (inSome.length > 0) return `Nobody is in all the last records of the list, so nobody can answer: ${inlineCommand('ctxdoc people')} shows who can start it again`;
   return `Nobody ${howToStart}`;
 }
 
@@ -127,7 +128,7 @@ export function whereToSeeWhoAnswers({ list, inSome }: People): string {
 export function linesOfWhoAnswers(people: People): string[] {
   const { list, inSome } = people;
   if (list.length > 0) return ['who can answer:', ...oneInEachLine(list)];
-  if (inSome.length > 0) return ['nobody is in all its last records, so nobody can answer. Any of these can start it again with ctxdoc people start:', ...oneInEachLine(inSome)];
+  if (inSome.length > 0) return [`nobody is in all its last records, so nobody can answer. Any of these can start it again with ${inlineCommand('ctxdoc people start')}:`, ...oneInEachLine(inSome)];
   return [`nobody ${howToStart}`];
 }
 
@@ -157,8 +158,8 @@ function whyTheyDiffer(last: readonly OfPeople[], list: readonly string[], inSom
   if (first === undefined || notInAll.length === 0) return undefined;
   const who =
     list.length === 0
-      ? 'Nobody is in all of them, so nobody can answer until one of these starts the list again with ctxdoc people start'
-      : 'Only whoever is in all of them can answer, until one of those changes the list with ctxdoc people add or ctxdoc people remove. These are not in all of them';
+      ? `Nobody is in all of them, so nobody can answer until one of these starts the list again with ${inlineCommand('ctxdoc people start')}`
+      : `Only whoever is in all of them can answer, until one of those changes the list with ${inlineCommand('ctxdoc people add')} or ${inlineCommand('ctxdoc people remove')}. These are not in all of them`;
   return {
     file: first.file,
     problem: `and ${together(others.map(({ file }) => file))} are the last records ${ofTheList}, and they do not say the same. ${who}:`,

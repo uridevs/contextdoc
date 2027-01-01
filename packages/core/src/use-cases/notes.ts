@@ -1,7 +1,7 @@
 import { holdsEmail } from '../model/person-names.js';
 import type { Actor, NoteOp, NoteRecord, ReasonOp, ReasonRecord } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
-import { problemsOfNewTexts, withoutNotSeen, whyNotOneLine } from '../model/texts.js';
+import { inlineCommand, problemsOfNewTexts, withoutNotSeen, whyNotOneLine } from '../model/texts.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
 import type { KeptRecord } from './as-recorded.js';
@@ -78,7 +78,7 @@ export async function writeNote(context: ClaimContext, input: NoteInput, given: 
     if (input.replaces !== undefined && (input.kind !== 'decision' || !recorded.records.some(({ record }) =>
       record.id === input.replaces && !('status' in record) && record.delta[0].op === 'note' && record.delta[0].kind === 'decision'
     ))) {
-      throw new CommandError('only a noted decision can replace another noted decision. Nothing was saved: run ctxdoc journal --decisions and use the id on the first line of the decision');
+      throw new CommandError(`only a noted decision can replace another noted decision. Nothing was saved: run ${inlineCommand('ctxdoc journal --decisions')} and use the id on the first line of the decision`);
     }
     const operation: NoteOp = { op: 'note', ...input, recordedAt: timestampOf(clock) };
     const id = await saveNoteOperation(context, actor, operation);
@@ -94,10 +94,10 @@ export async function writeReason(context: ClaimContext, note: string, why: stri
     assertNamesCanBeStored(recorded);
     const original = notesOf(recorded.records).find(({ id }) => id === note);
     if (original === undefined) {
-      throw new CommandError('no note has that id. Nothing was saved: run ctxdoc journal and use the id on the first line of the note');
+      throw new CommandError(`no note has that id. Nothing was saved: run ${inlineCommand('ctxdoc journal')} and use the id on the first line of the note`);
     }
     if (original.why !== undefined || original.reasons !== undefined) {
-      throw new CommandError('that note already has a reason. Nothing was saved: run ctxdoc journal to read it');
+      throw new CommandError(`that note already has a reason. Nothing was saved: run ${inlineCommand('ctxdoc journal')} to read it`);
     }
     const recordedAt = timestampOf(clock);
     const id = await saveNoteOperation(context, actor, { op: 'reason', note, recordedAt, why });

@@ -1,3 +1,4 @@
+import { asShown } from '../as-shown.js';
 import { describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -321,7 +322,7 @@ describe('lintStore', () => {
     const store = await storeWithClaims();
     await store.write('settings', 'contextdoc', 'contextdoc: 1\nproject: sample-app\nowner: ada\n');
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       { file: 'contextdoc.yaml', problem: 'owner: unknown key' },
       { file: 'contextdoc.yaml', problem: notSettings },
     ]);
@@ -332,7 +333,7 @@ describe('lintStore', () => {
     await store.write('settings', 'contextdoc', 'contextdoc: 1\nproject: [sample-app\n');
     await store.write('capability', 'billing', 'contextdoc: 1\nid: billing\ntitle: *missing\n');
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       {
         file: 'contextdoc.yaml',
         problem: 'line 3: Flow sequence in block collection must be sufficiently indented and end with a ]',
@@ -355,7 +356,7 @@ describe('lintStore', () => {
       text.replace('id: order-pricing', 'id: billing').replace(/^title: .*\n/m, '').replace('chg-00000001', 'chg-00000009'),
     );
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       { file: 'capabilities/billing.yaml', problem: 'title: Invalid input: expected string, received undefined' },
       { file: 'capabilities/billing.yaml', problem: notACapability },
       {
@@ -388,7 +389,7 @@ describe('lintStore', () => {
     const text = (await store.read('capability', 'order-pricing')) ?? '';
     await store.write('capability', 'billing', text.replace('contextdoc: 1', 'contextdoc: 2'));
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       { file: 'capabilities/billing.yaml', problem: 'contextdoc: written by a newer ContextDoc (format 2): update ContextDoc to read it' },
     ]);
   });
@@ -403,7 +404,7 @@ describe('lintStore', () => {
       serializeDocument('capability', { ...capability, claims: claim ? [{ ...claim, sources: [] }] : [] }),
     );
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       { file: 'capabilities/order-pricing.yaml', problem: 'claim clm-00000002 has no source: put back the one of its change record' },
       {
         file: 'capabilities/order-pricing.yaml',
@@ -422,7 +423,7 @@ describe('lintStore', () => {
       serializeDocument('capability', { ...capability, id: 'billing', title: 'Billing' }),
     );
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       {
         file: 'capabilities/order-pricing.yaml',
         problem: 'claim id clm-00000002 is also used in capabilities/billing.yaml: leave it only once, as its change record says, with every tie that any of them has',
@@ -435,7 +436,7 @@ describe('lintStore', () => {
     const text = (await store.read('change', '2026-12-17-chg-00000001')) ?? '';
     await store.write('change', '2026-12-18-chg-00000001', text);
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       {
         file: 'changes/2026-12-18-chg-00000001.yaml',
         problem:
@@ -450,7 +451,7 @@ describe('lintStore', () => {
     const text = (await store.read('capability', 'billing')) ?? '';
     await store.write('capability', 'invoices', text);
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       { file: 'capabilities/invoices.yaml', problem: 'id billing is not the file name invoices, and capabilities/billing.yaml is there too: give this one the id invoices, or compare them and keep one, called billing.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests' },
     ]);
   });
@@ -461,7 +462,7 @@ describe('lintStore', () => {
     const source = await storeWithClaims();
     await store.write('capability', 'order-pricing', (await source.read('capability', 'order-pricing')) ?? '');
 
-    expect(await lintStore(store)).toEqual([
+    expect(asShown(await lintStore(store))).toEqual([
       {
         file: 'capabilities/order-pricing.yaml',
         problem:
@@ -473,6 +474,6 @@ describe('lintStore', () => {
   it('reports a missing contextdoc.yaml', async () => {
     const store = createMemoryStore();
 
-    expect(await lintStore(store)).toEqual([{ file: 'contextdoc.yaml', problem: 'missing: put it back from git' }]);
+    expect(asShown(await lintStore(store))).toEqual([{ file: 'contextdoc.yaml', problem: 'missing: put it back from git' }]);
   });
 });

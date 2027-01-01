@@ -1,12 +1,18 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandError, serializeDocument } from '@contextdoc/core';
+import { CommandError, serializeDocument, visible } from '@contextdoc/core';
 import { storeContract } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryStore } from '../src/index.js';
 
 let root: string;
+
+async function reportedProblems(listing: Promise<unknown>): Promise<string[]> {
+  const error: unknown = await listing.then(() => undefined, (problem: unknown) => problem);
+  if (!(error instanceof CommandError)) throw new Error('the list was not refused', { cause: error });
+  return error.problems.map(visible);
+}
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'contextdoc-store-fs-'));
@@ -207,9 +213,9 @@ describe('directory store', () => {
     await store.write(kind, id, 'good\n');
     await writeFile(join(root, folder, `${id}.yml`), 'old\n');
 
-    await expect(store.list(kind)).rejects.toMatchObject({
-      problems: [`${folder}/${id}.yml: ${id}.yaml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`],
-    });
+    expect(await reportedProblems(store.list(kind))).toEqual([
+      `${folder}/${id}.yml: ${id}.yaml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
+    ]);
   });
 
   it.each(folders)('never says to give one name to two files: %s', async (kind, folder, id) => {
@@ -217,12 +223,10 @@ describe('directory store', () => {
     await writeFile(join(root, folder, `${id}.yml`), 'one\n');
     await writeFile(join(root, folder, `${id}.yaml.yml`), 'other\n');
 
-    await expect(createDirectoryStore(root).list(kind)).rejects.toMatchObject({
-      problems: [
-        `${folder}/${id}.yaml.yml: ${id}.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
-        `${folder}/${id}.yml: ${id}.yaml.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
-      ],
-    });
+    expect(await reportedProblems(createDirectoryStore(root).list(kind))).toEqual([
+      `${folder}/${id}.yaml.yml: ${id}.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
+      `${folder}/${id}.yml: ${id}.yaml.yml is there too; if they hold the same, compare them and keep one, called ${id}.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one`,
+    ]);
   });
 
   it('says that the file with the good name is there when a copy has a name that is not an id', async () => {
@@ -238,18 +242,16 @@ describe('directory store', () => {
     const keepOne =
       'if they hold the same, compare them and keep one, called order-pricing.yaml, with everything that any of them has: the claims, and of each one its ties to code and to tests; if they do not, ctxdoc lint says what to call each one';
     await writeFile(join(root, 'capabilities', 'order-pricing (2).yaml'), text);
-    await expect(store.list('capability')).rejects.toMatchObject({
-      problems: [
-        `${invalid('order-pricing (2)')}order-pricing (copy).yaml is there too; ${keepOne}${outside}`,
-        `${invalid('order-pricing (copy)')}order-pricing (2).yaml is there too; ${keepOne}${outside}`,
-      ],
-    });
+    expect(await reportedProblems(store.list('capability'))).toEqual([
+      `${invalid('order-pricing (2)')}order-pricing (copy).yaml is there too; ${keepOne}${outside}`,
+      `${invalid('order-pricing (copy)')}order-pricing (2).yaml is there too; ${keepOne}${outside}`,
+    ]);
 
     await store.write('capability', 'order-pricing', text);
     await rm(join(root, 'capabilities', 'order-pricing (2).yaml'));
-    await expect(store.list('capability')).rejects.toMatchObject({
-      problems: [`${invalid('order-pricing (copy)')}order-pricing.yaml is there too; ${keepOne}${outside}`],
-    });
+    expect(await reportedProblems(store.list('capability'))).toEqual([
+      `${invalid('order-pricing (copy)')}order-pricing.yaml is there too; ${keepOne}${outside}`,
+    ]);
   });
 
   it.each(folders)('says the good name of a file with two endings: %s', async (kind, folder, id) => {

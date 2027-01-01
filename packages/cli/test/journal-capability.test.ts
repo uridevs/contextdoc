@@ -15,9 +15,9 @@ async function run(...args: string[]) {
   let stdout = '';
   let stderr = '';
   let combined = '';
-  const code = await runCli(['--store', store, 'journal', ...args], {
+  const code = await runCli(['journal', ...args], {
     cwd: store,
-    env: {},
+    env: { CONTEXTDOC_STORE: store },
     git,
     clock: { now: unexpected },
     ids: { next: unexpected },
