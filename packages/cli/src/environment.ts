@@ -1,4 +1,5 @@
 import type { Clock, History, IdSource, PastFiles } from '@contextdoc/core';
+import type { Colours } from './colours.js';
 
 /**
  * What a git repository can tell the command line: the author, the current commit, its root folder and what it has of a store.
@@ -25,6 +26,8 @@ export interface Terminal {
   readonly input: boolean;
   /** How wide it is: 0 when it does not say, and undefined when that output is a file or a pipe. */
   columns(output: 'stdout' | 'stderr'): number | undefined;
+  /** The palette available on that output, or undefined when colour is off. */
+  colours?(output: 'stdout' | 'stderr'): Colours | undefined;
   /**
    * Asks at the end of what is printed, and gives the answer. What was typed before it was asked does not count, as far as the
    * terminal can tell (ADR-0024, "How a person answers", 3).

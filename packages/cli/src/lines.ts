@@ -59,6 +59,16 @@ export function sourceLines(passages: readonly Passage[]): { number: string; tex
 
 /** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */
 export function linesOfCodeFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): string[] {
+  return codeRowsFor(passages, columns, marked, showSpaces).map(({ text }) => text);
+}
+
+export interface CodeRow {
+  text: string;
+  changed: boolean;
+}
+
+/** The same wrapped rows, keeping the mark separately for the final painting step. */
+export function codeRowsFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): CodeRow[] {
   const numbered = sourceLines(passages);
   const width = numberWidth(numbered);
   const room = columns === undefined ? Infinity : roomIn(columns, width + 5);
@@ -66,7 +76,10 @@ export function linesOfCodeFor(passages: readonly Passage[], columns: number | u
     const changed = marked?.has(index) === true;
     const written = changed ? visibleEscapeText(text) : text;
     const code = visibleCode(changed && showSpaces?.has(index) === true ? spacesAsCodes(written) : written);
-    return partsOf(code, room, room).map((part, index) => `${changed ? '*' : ' '} ${(index === 0 ? number : '').padStart(width)} | ${part}`);
+    return partsOf(code, room, room).map((part, index) => ({
+      changed,
+      text: `${changed ? '*' : ' '} ${(index === 0 ? number : '').padStart(width)} | ${part}`,
+    }));
   });
 }
 

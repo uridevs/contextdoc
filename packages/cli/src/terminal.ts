@@ -25,6 +25,15 @@ export const ownTerminal: Terminal = {
     return isatty(0);
   },
   columns: (output) => (process[output].isTTY ? process[output].columns : undefined),
+  colours: (output) => {
+    const env = process.env;
+    // Node honours FORCE_COLOR ahead of NO_COLOR and can warn about the conflict.
+    if (env['NO_COLOR'] || env['NODE_DISABLE_COLORS'] || !env['TERM'] || env['TERM'] === 'dumb' || env['CI'] !== undefined) return undefined;
+    const stream = process[output];
+    if (!stream.isTTY) return undefined;
+    const depth = stream.getColorDepth(env);
+    return depth >= 8 ? 256 : depth === 4 ? 16 : undefined;
+  },
   ask,
 };
 
