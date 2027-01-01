@@ -686,7 +686,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
+    .description('compare active claims with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore('read');
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
@@ -724,7 +724,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, print one with its claims and notes, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
+    .description('list the capabilities with their claim counts, print one with its active claims and notes, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
     .argument('[capability]', 'the capability id')
     .option(
       '--file <path>',
@@ -929,7 +929,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('lint')
-    .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 when there is something. Changes no file')
+    .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 on an error, not on notes about retired claims. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
       const store = openFolder(await findStore('read'));
