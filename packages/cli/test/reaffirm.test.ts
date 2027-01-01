@@ -140,15 +140,19 @@ const changePrice = (to = 'copies * 10 - (copies >= LIMIT ? copies : 0)'): Promi
 
 describe.each(['reaffirm', 'unlink'])('%s reason privacy', (command) => {
   const address = 'ana@ejemplo.com';
+  const hiddenAddress = 'ana\uFEFF@ejemplo.com';
+  const oneClaim = 'give one claim id';
+  const usageHelp = 'check the command and its options';
   const answer = (...args: string[]): string[] => [command, id, ...(command === 'unlink' ? [price] : []), ...args];
   // An unwrapped diagnostic makes it possible to assert both streams independently.
-  const refused = async (args: string[], message: string): Promise<void> => {
+  const refused = async (args: string[], message: string): Promise<string> => {
     const before = await stored();
     const result = await run(args, { terminal: { columns: () => 200 } });
     expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
     expect(result.stderr).toContain(message);
     expect(result.stderr).not.toMatch(/ana|ejemplo\.com|react@19/);
     expect(await stored()).toEqual(before);
+    return result.stderr;
   };
   beforeEach(async () => {
     await link(price);
@@ -169,11 +173,17 @@ describe.each(['reaffirm', 'unlink'])('%s reason privacy', (command) => {
     [`--by=${address}`],
     [`--${address}`],
     [`--text=${address}`],
+    [`--by=${hiddenAddress}`],
   ])('does not repeat an option with an e-mail', async (option) => {
-    await refused(answer('--reason', 'lo confirmó', option), 'put the reason between quotes');
+    await refused(answer('--reason', 'lo confirmó', option), usageHelp);
   }, 20_000);
-  it('does not repeat an option with an e-mail before the command name', async () => {
-    await refused([`--by=${address}`, ...answer('--reason', 'lo confirmó')], 'put the reason between quotes');
+  it.each([
+    ['option', [`--by=${address}`, command], ['--reason', 'lo dijo una clienta']],
+    ['option then reason', [`--by=${address}`, '--reason', 'lo dijo una clienta', command], []],
+    ['operand before the command', [address, command], ['--reason', 'lo dijo una clienta']],
+    ['part of the command name', [`${command}${address}`], ['--reason', 'lo dijo una clienta']],
+  ])('does not repeat an e-mail before dispatch: %s', async (_label, leading, trailing) => {
+    await refused([...leading, id, ...trailing], usageHelp);
   }, 20_000);
   it.each([
     ['first', [address, 'said', 'so']],
@@ -183,8 +193,8 @@ describe.each(['reaffirm', 'unlink'])('%s reason privacy', (command) => {
   ])('does not repeat an unquoted e-mail: %s', async (_where, words) => {
     await refused(answer('--reason', ...words), command === 'unlink' && words[0] === address ? 'e-mail or something that looks like one in the reason' : 'put the reason between quotes');
   }, 20_000);
-  it('does not repeat an e-mail supplied in place of the claim id', async () => {
-    await refused([command, address, '--reason', 'It was checked.'], 'give the claim id');
+  it.each([address, hiddenAddress])('does not repeat an e-mail supplied in place of the claim id: %s', async (claim) => {
+    await refused([command, claim, '--reason', 'It was checked.'], 'give the claim id');
   }, 20_000);
   it('still saves a reason without an e-mail', async () => {
     const before = await stored();
@@ -210,6 +220,25 @@ describe.each(['reaffirm', 'unlink'])('%s reason privacy', (command) => {
     expect(await stored()).toEqual(before);
   }, 20_000);
   if (command === 'unlink') {
+    it.each([
+      ['a path', ['src/x@2/a.ts#b']],
+      ['a test', ['--test', 'a.test.ts#installs react@19']],
+      ['an invisible character next to @', [hiddenAddress]],
+    ])('points to the ties without repeating an unknown target: %s', async (_label, targets) => {
+      const stderr = await refused(['unlink', id, ...targets, '--reason', 'It belongs elsewhere.'], 'To see what it is tied to:');
+      expect(stderr).toContain('ctxdoc show prices');
+      expect(stderr).not.toContain(targets.at(-1));
+    }, 20_000);
+    it('can let go of a known tie with react@19 in its title', async () => {
+      const title = 'installs react@19';
+      const target = `${tests}#${title}`;
+      await edit(tests, testCode, `${testCode}\nit('${title}', () => { expect(true).toBe(true); });\n`);
+      await linkTest(target);
+      const result = await done(['unlink', id, '--test', target, '--reason', 'It belongs elsewhere.']);
+      expect(result.asked).toHaveLength(1);
+      expect(result.stdout).toContain(target);
+      expect((await done(['show', 'prices'])).stdout).not.toContain(target);
+    }, 20_000);
     it('still names a missing target that looks like a path', async () => {
       const target = 'src/@types/a.ts#b';
       await refused(['unlink', id, target, '--reason', 'It belongs elsewhere.'], `${target}: the claim is not tied to it`);
@@ -220,6 +249,10 @@ describe.each(['reaffirm', 'unlink'])('%s reason privacy', (command) => {
       expect(result.stdout).toContain(target);
     }, 20_000);
   } else {
+    it('asks for one claim id when given two with a quoted reason', async () => {
+      const other = await add('rule');
+      await refused(['reaffirm', id, other, '--reason', 'lo dijo una clienta'], oneClaim);
+    }, 20_000);
     it('can reaffirm a claim with an e-mail in its text and read a legacy reason', async () => {
       const inDoubt = id;
       id = await add('rule', '--text', 'Send the sample receipt to ana@ejemplo.com.');

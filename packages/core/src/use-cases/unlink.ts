@@ -189,9 +189,10 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
   const isIn = (ties: readonly { target: string }[], target: string): boolean => ties.some((tie) => tie.target === target);
   const given = [...targets, ...tests];
   const known = [...anchors, ...testRefs, ...lacks];
+  const seeTies = `To see what it is tied to: ${asCommand(`ctxdoc show ${capability.id}`)}`;
   // An unquoted reason can leave words among the targets. An @ at the start of a path part is fine.
   if (given.some((target) => !isIn(known, target) && target.split('/').some((part) => holdsEmail(withoutNotSeen(part))))) {
-    throw new CommandError('a target looks like an e-mail. Nothing was saved: put the reason between quotes and leave out the e-mail');
+    throw new CommandError('a target looks like an e-mail. Nothing was saved: put the reason between quotes and leave out the e-mail', [seeTies]);
   }
   const whyNot = (its: readonly { target: string }[], kind: KindOfTie, others: readonly { target: string }[], asTheOther: string) => (target: string, index: number, given: readonly string[]): string[] => {
     if (given.indexOf(target) !== index) return [`${target}: is given twice`];
@@ -206,7 +207,7 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
     ...tests.flatMap(whyNot(testRefs, 'tests', anchors, 'as code, and not as a test')),
   ];
   // Of one that it has and was given in another way, the problem itself says what to do.
-  const whereToLook = given.every((target) => isIn(known, target)) ? [] : [`To see what it is tied to: ${asCommand(`ctxdoc show ${capability.id}`)}`];
+  const whereToLook = given.every((target) => isIn(known, target)) ? [] : [seeTies];
   if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved`, [...problems, ...whereToLook]);
 }
 
