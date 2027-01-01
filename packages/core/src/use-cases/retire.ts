@@ -6,7 +6,7 @@ import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim } from './link.js';
 import { assertRetirementAllows, readWithRecords, type Recorded } from './lint.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
-import { linesOfReasons, shownClaims, shownWithItsTies, statusInWords, type TieNow } from './shown.js';
+import { shownClaims, shownWithItsTies, statusInWords, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
 import { assertReason } from './unlink.js';
 
@@ -76,12 +76,14 @@ async function prepare(context: RetireContext, { claim: id, reason }: RetireInpu
   assertReason(reason);
 
   const anchoring = typeof context.anchoring === 'function' ? await context.anchoring() : context.anchoring;
-  const ties = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring);
-  const shown = ties?.shown ?? (await shownClaims([claim], recorded))[0] ?? claim;
+  const asking = { retiring: true } as const;
+  const ties = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, asking);
+  const shown = ties?.shown ?? (await shownClaims([claim], recorded, undefined, asking))[0];
+  if (shown === undefined) throw new Error('the claim was not shown');
   const state = (tie: Claim['anchors'][number] | NonNullable<Claim['tests']>[number]): RetireTie['is'] => ties?.nowOf(tie).is ?? 'not-looked-at';
   const { confirmedBy, confirmedAt } = shown.provenance;
-  const provenance = { ...shown.provenance };
-  delete provenance.confirmedBy;
+  const why = (shown.why?.records ?? []).map((cause) => `In doubt: it ${cause}`);
+  if (shown.why?.letGo !== undefined) why.push(`In doubt: ${shown.why.letGo}`);
   const before = textBefore(claim, recorded);
   const records = recorded.records.filter(({ record }) => record.delta.some((op) =>
     op.op === 'people' || (op.op === 'add' ? op.claim.id === id : 'claim' in op && op.claim === id),
@@ -90,7 +92,7 @@ async function prepare(context: RetireContext, { claim: id, reason }: RetireInpu
     capability,
     question: {
       capability: capability.id, claim, status: shown.status, statusWords: statusInWords(shown), reason,
-      why: linesOfReasons({ ...shown, provenance }),
+      why,
       code: claim.anchors.map((tie) => ({ target: tie.target, mode: tie.mode, is: state(tie) })),
       tests: (claim.tests ?? []).map((tie) => ({ target: tie.target, is: state(tie) })),
       ...(confirmedBy !== undefined && { confirmed: { name: confirmedBy.name, ...(confirmedAt !== undefined && { date: confirmedAt.slice(0, 10) }) } }),

@@ -1092,7 +1092,7 @@ describe('what is refused, with nothing saved', () => {
 
   it('a retired claim, saying so', async () => {
     for (const [kind, id] of [['capability', pricing], ['change', added]] as const) await edit(kind, id, 'status: inferred', 'status: retired');
-    expect(await refused(() => ask({ targets: [notice] }))).toContain(`${rule} is retired, but no retirement record counts`);
+    expect(await refused(() => ask({ targets: [notice] }))).toContain(`${rule} is retired, but no record that counts says who retired it`);
   });
 
   it('any claim while a change record cannot be read', async () => {

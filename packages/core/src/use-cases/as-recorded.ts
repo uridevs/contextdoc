@@ -411,7 +411,13 @@ interface Difference {
  * ties that link added. What no answer changes is always the one of the record that brought it.
  * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives. `wayBack`: what to say of having one back.
  */
-export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can', correcting = false): string[] {
+export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can', correcting = false, causesOnly = false): string[] {
+  const reasons = differences(claim, its, letGo);
+  if (causesOnly) return [
+    ...reasons.map(({ is }) => is),
+    ...notThere.map((tie) => isNotThere(tie, wayBack).is),
+    ...doubtsLeftOut(claim, its).map(({ target, file }) => `is tied to ${target}, and ${file} left the claim in doubt and names that tie`),
+  ];
   const leftOut = doubtsLeftOut(claim, its).map(({ target, kind, file }) => {
     const why = `is tied to ${target}, and ${file} left the claim in doubt and names that tie`;
     if (wayBack === 'check-says' || letGo === 'check-says') return `${why}. To see what to do, run: ${asCommand('ctxdoc check', true)}`;
@@ -419,7 +425,7 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
     const unlink = unlinkIt(claim.id, kind === 'anchors' ? { code: [target] } : { tests: [target] }, true);
     return `${why}. If the claim should not have that tie, let it go: ${unlink}`;
   });
-  return [...inWords(claim, its, differences(claim, its, letGo), correcting), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut];
+  return [...inWords(claim, its, reasons, correcting), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut];
 }
 
 /**

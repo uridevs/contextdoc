@@ -18,9 +18,9 @@ export async function claimsOfFile({ files, ...context }: ShowContext & { files:
 
   // With all the ties of each claim, and only then without those to other files.
   let isInFile: (tie: { target: string }) => boolean = () => false;
-  const shown = await shownIn(context, async () => {
-    const capabilities = (await everyCapability(store)).map((capability) => ({
-      ...capability, claims: capability.claims.filter((claim) => !isShownRetired(claim)),
+  const shown = await shownIn(context, () => everyCapability(store), false, async (found, recorded) => {
+    const capabilities = found.map((capability) => ({
+      ...capability, claims: capability.claims.filter((claim) => !isShownRetired(claim, recorded)),
     }));
     isInFile = await isInFileOf(files, path, capabilities);
     const depends = ({ anchors, tests = [] }: Claim): boolean => [...anchors, ...tests].some(isInFile);

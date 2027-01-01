@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CommandError } from '@contextdoc/core';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
@@ -62,15 +63,18 @@ interface Options {
   answer?: Answer | (() => Promise<Answer>);
   terminal?: Partial<Terminal>;
   extra?: Record<string, string>;
+  withoutRepository?: boolean;
 }
 
 const [yes, no]: [Answer, Answer] = [{ is: 'typed', text: 'y' }, { is: 'typed', text: 'n' }];
 
-async function run(args: string[], { answer = yes, terminal, extra = {} }: Options = {}): Promise<Run> {
+async function run(args: string[], { answer = yes, terminal, extra = {}, withoutRepository = false }: Options = {}): Promise<Run> {
   let [stdout, stderr] = ['', ''];
   const asked: string[] = [];
+  const system = systemEnvironment(workspace, { ...env(), ...extra });
   const code = await runCli(args, {
-    ...systemEnvironment(workspace, { ...env(), ...extra }),
+    ...system,
+    ...(withoutRepository && { git: { ...system.git, root: () => Promise.reject(new CommandError('No repository')) } }),
     stdout: (text) => { stdout += text; },
     stderr: (text) => { stderr += text; },
     terminal: {
@@ -125,10 +129,64 @@ describe('retirement through the answer terminal', () => {
     expect(question).toContain(`has not changed): ${order}`);
     expect(question).toContain('Its code is there and has not changed.');
     expect(question).toContain(`Reason: ${reason}`);
-    expect(question.indexOf('It cannot be undone')).toBeLessThan(question.indexOf(`Retire ${bulk}?`));
-    expect(question.indexOf('It cannot be undone')).toBeGreaterThan(question.indexOf(order));
+    expect(question).toContain('A yes takes this claim out of show and the views, and check no longer looks at its code. It stays in the list of retired claims.');
+    expect(question.indexOf('Retiring cannot be undone')).toBeLessThan(question.indexOf(`Retire ${bulk}?`));
+    expect(question.indexOf('Retiring cannot be undone')).toBeGreaterThan(question.indexOf(`Reason: ${reason}`));
+    expect((await run(['retire', '--help'])).stdout.replace(/\s+/g, ' ')).toContain('Retiring cannot be undone. If it was a mistake, write a new claim.');
     expect(await stored()).toEqual(before);
   });
+
+  it('names the missing reason and does not ask', async () => {
+    const result = await run(['retire', bulk]);
+    expect(result).toMatchObject({ code: 2, asked: [] });
+    expect(joined(result.stderr)).toContain('give --reason');
+  });
+
+  it('retires outside a repository without saying its code has not changed', async () => {
+    const result = await run(args, { withoutRepository: true });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const screen = whole(result);
+    expect(screen).toContain(`not checked: no repository): ${order}`);
+    expect(screen).not.toContain('has not changed');
+  });
+
+  it('shows who confirmed the text when it matches, and the old text only when it was edited', async () => {
+    expect((await run(['confirm', bulk])).code).toBe(0);
+    await otherQuantity();
+    const first = whole(await run(args, { answer: no }));
+    expect(first).toContain('Last confirmed by Pedro Example');
+    expect(first).toContain('Status now: in-doubt');
+    expect(first).toContain('One tie changed or is not there: see above');
+    expect(first).not.toContain('Its code is there and has not changed.');
+    const original = 'Five or more copies of the same title get 10% off that title.';
+    await edit(capability, original, 'The discount wording was edited.');
+    const changed = whole(await run(args, { answer: no }));
+    expect(changed).toContain('The text in the claim is not the text that was confirmed');
+    expect(changed).toContain(`Confirmed text: ${original}`);
+    expect(changed).not.toMatch(/Last confirmed by|put back|A yes stores|what comes first/);
+  });
+
+  it('states the cause of the last missing answer without giving reaffirm or hand-edit advice', async () => {
+    const confirmed = await run(['confirm', bulk]);
+    const record = /changes\/[^\s]+\.yaml/.exec(joined(confirmed.stdout))?.[0] ?? '';
+    expect(record).toMatch(/^changes\//);
+    await rm(at(`.contextdoc/${record}`));
+    const question = whole(await run(args, { answer: no }));
+    expect(question).toContain('which has no change record');
+    expect(question).not.toMatch(/put back|A yes stores|ctxdoc reaffirm|what comes first/);
+  });
+
+  it.each([40, 80])('keeps the retirement footer on the last 24 rows at %i columns with 30 changed and 30 missing ties', async (columns) => {
+    const path = `${app}/src/many.ts`;
+    const addresses = Array.from({ length: 60 }, (_, i) => `export const tie${String(i)} = 0;`);
+    await writeFile(at(path), addresses.join('\n'));
+    expect((await run(['link', bulk, ...addresses.map((_, i) => `${path}#tie${String(i)}`)])).code).toBe(0);
+    await writeFile(at(path), addresses.slice(0, 30).map((line) => line.replace(' = 0', ' = 1')).join('\n'));
+    const result = await run(args, { answer: no, terminal: { columns: () => columns } });
+    expect(result).toMatchObject({ code: 1, stderr: '' });
+    const screen = joined((result.asked[0] ?? '').split('\n').slice(-24).join('\n'));
+    for (const line of ['Claim text:', 'Status now: in-doubt', '60 of its ties changed or are not there: see above', `Reason: ${reason}`, 'Retiring cannot be undone.']) expect(screen).toContain(line);
+  }, 20_000);
 
   it('refuses an agent, an off-list name, an empty reason and e-mail arguments without a question or write', async () => {
     const before = await stored();
@@ -154,7 +212,8 @@ describe('retirement through the answer terminal', () => {
     expect(await run(args)).toMatchObject({ code: 0, stderr: '' });
     const active = await run(['show', 'order-pricing']);
     expect(active.stdout).not.toContain(bulk);
-    expect(active.stdout).toContain('Retired claims: 1');
+    expect(active.stdout).toContain('Retired claims: 1. To list it:');
+    expect(active.stdout.indexOf('Retired claims: 1')).toBeGreaterThan(active.stdout.indexOf('Claims:\n'));
     expect(active.stdout).toContain('ctxdoc show order-pricing --retired');
     const activeJson = await run(['show', 'order-pricing', '--json']);
     expect(activeJson.stdout).not.toContain(bulk);
@@ -176,7 +235,66 @@ describe('retirement through the answer terminal', () => {
     expect(listing).toMatchObject({ claims: [{ id: bulk, retiredBy: 'Pedro Example', why: reason }] });
     expect(listing.claims[0]?.text).toContain('10% off');
     expect(listing.claims[0]?.recordedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect((await run(['show', 'order-pricing', '--retired'])).stdout).toContain('Retired by Pedro Example on');
+    const refused = await run(args);
+    expect(refused).toMatchObject({ code: 2, asked: [] });
+    expect(joined(refused.stderr)).toContain(`${bulk} is retired. To bring back what it said, write a new claim`);
   });
+
+  it('lists none, refuses --retired with --file and reports the count and historical text for several retirements', async () => {
+    expect((await run(['show', 'order-pricing', '--retired'])).stdout).toContain('Retired claims: none');
+    expect((await run(['show', '--file', pricing, '--retired'])).code).toBe(2);
+    expect((await run(args)).code).toBe(0);
+    expect((await run(['retire', tax, '--reason', reason])).code).toBe(0);
+    const original = 'Five or more copies of the same title get 10% off that title.';
+    await edit(capability, original, 'A different wording.');
+    const listing = await run(['show', 'order-pricing', '--retired']);
+    expect(joined(listing.stdout)).toContain(`The text has changed since retirement. Text when retired: ${original}`);
+    expect(joined(listing.stdout)).toMatch(/Retired by Pedro Example on \d{4}-\d\d-\d\d: The discount is no longer offered\./);
+    expect(joined((await run(['show', 'order-pricing'])).stdout)).toContain('Retired claims: 2. To list them:');
+    const selected = await run(['--store', '.contextdoc', 'show', 'order-pricing', '--json']);
+    expect(JSON.parse(selected.stdout)).toMatchObject({ retiredCount: 2, retiredCommand: "ctxdoc --store='.contextdoc' show order-pricing --retired" });
+  });
+
+  it('uses the selected store in ordinary retirement advice and omits the advice if a record must be mended', async () => {
+    await otherQuantity();
+    const args = ['--store', '.contextdoc', 'check'];
+    expect(joined((await run(args)).stdout)).toContain(`ctxdoc --store='.contextdoc' retire ${bulk} --reason '<why>'`);
+    await writeFile(at('.contextdoc/changes/2026-12-17-chg-000000zz.yaml'), '[');
+    const blocked = await run(args);
+    expect(joined(blocked.stdout)).toContain('mend first');
+    expect(blocked.stdout).not.toContain('ctxdoc retire');
+  });
+
+  it('warns against a copied retirement in every reader and refusal, with the selected store', async () => {
+    const retired = await run(args);
+    const record = /changes\/[^\s]+\.yaml/.exec(joined(retired.stdout))?.[0] ?? '';
+    expect(record).toMatch(/^changes\//);
+    await edit(`.contextdoc/${record}`, `claim: ${bulk}`, `claim: ${tax}`);
+    const inStore = ['--store', '.contextdoc'];
+    const warning = 'If nobody retired it, do not run it: put that record back from git as it was, or take it out if it never was one.';
+    for (const command of [['show', 'order-pricing'], ['lint'], ['check']]) {
+      const { stdout } = await run([...inStore, ...command]);
+      expect(joined(stdout)).toContain(warning);
+      expect(joined(stdout)).toContain(`ctxdoc --store='.contextdoc' retire ${tax} --reason '<why>'`);
+      if (command[0] === 'show') expect(joined(stdout)).toContain(`- ${tax} [in-doubt]`);
+    }
+    const before = await stored();
+    const repair = whole(await run([...inStore, 'retire', tax, '--reason', reason], { answer: no }));
+    expect(repair).toContain(`but ${record} retired it`);
+    expect(repair).not.toContain('To repair the claim');
+    for (const command of [
+      ['link', tax, quantity], ['unlink', tax, order, '--reason', reason], ['confirm', tax],
+      ['reaffirm', tax, '--reason', reason], ['correct', tax, '--text', 'New text.', '--reason', reason],
+    ]) {
+      const result = await run([...inStore, ...command]);
+      expect(result).toMatchObject({ code: 2, asked: [] });
+      expect(joined(result.stderr)).toContain(warning);
+      expect(joined(result.stderr)).toContain('Nothing was saved. To repair');
+      expect(joined(result.stderr)).toContain(`ctxdoc --store='.contextdoc' retire ${tax} --reason '<why>'`);
+    }
+    expect(await stored()).toEqual(before);
+  }, 20_000);
 
   it.each(['confirm', 'reaffirm', 'correct', 'unlink', 'retire'] as const)('reports and repairs a retirement left out of a Git merge with %s', async (other) => {
     if (other === 'reaffirm' || other === 'correct' || other === 'unlink') expect((await run(['confirm', bulk])).code).toBe(0);

@@ -7,11 +7,11 @@
     "Tell a claim in doubt from one that only has to be reviewed, because a test of it changed or cannot be read."
   ],
   "rules": [
-    "A claim is in doubt when some of its code changed, is no longer there or has its name on something that a claim cannot be tied to.",
+    "An active claim is in doubt when some of its code changed, is no longer there or has its name on something that a claim cannot be tied to.",
     "It is also in doubt when it is not what its change records say, or when one that it needs is missing.",
     "With several pieces of code, one that changed is enough, also when it is in another file than the one that was asked for.",
     "A change of layout or comments puts no claim in doubt. A test that changed is told, and by that alone puts none.",
-    "The doubt is worked out each time: when the code is again as it was, the claim is no longer in doubt. It is stored only when a person lets go of a tie of a claim in doubt, or of code that could not be read or compared, and then it stays until a person reaffirms or corrects the claim.",
+    "The doubt is worked out each time: when the code is again as it was, the claim is no longer in doubt. A doubt stored after letting go of a tie stays until a person reaffirms, corrects or retires the claim.",
     "The documents say what was so when they were written, until they are written again."
   ],
   "try": [

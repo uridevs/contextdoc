@@ -78,7 +78,7 @@ import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath }
 import { linesOfNote } from './note-lines.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
-import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printRetireQuestion, printStartQuestion, printUnlinkQuestion, retirePrompt, startPrompt, unlinkPrompt } from './question.js';
+import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printRetireQuestion, printStartQuestion, printUnlinkQuestion, retirementIsFinal, retirePrompt, startPrompt, unlinkPrompt } from './question.js';
 import { lookingInGit, printReaffirmQuestion, reaffirmPrompt, tiesToLookFor } from './reaffirm-question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { inheritedStoreConflict } from './system.js';
@@ -665,10 +665,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('retire')
-    .description('retire a claim for good, after asking a person on the list of who can answer. Keeps the claim and records who retired it, when and why. Does not confirm anything or require the code. A yes saves the answer; any other answer saves nothing')
+    .description(`retire a claim after asking a person on the list of who can answer. ${retirementIsFinal} Keeps the claim and records who retired it, when and why. Does not confirm anything or require the code. A yes saves the answer; any other answer saves nothing`)
     .argument('<claim>', 'the claim id, as show prints it')
     .requiredOption('--reason <text>', 'why it is retired, in one line and without an e-mail or anything that looks like one. It is needed')
-    .configureOutput({ outputError: () => { outError('ctxdoc: give one claim id and a reason between quotes. Nothing was saved. For help, run:', { command: 'ctxdoc retire --help' }); } })
+    .configureOutput({ outputError: (message) => {
+      const advice = message.startsWith("error: required option '--reason") || message.startsWith("error: option '--reason")
+        ? 'give --reason with the reason between quotes'
+        : 'give one claim id and a reason between quotes';
+      outError(`ctxdoc: ${advice}. Nothing was saved. For help, run:`, { command: 'ctxdoc retire --help' });
+    } })
     .action(async (claimId: string, { reason }: { reason: string }) => {
       const terminal = whereAPersonIs(environment, 'retire');
       const store = await openStore('write');
@@ -686,7 +691,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('check')
-    .description('compare active claims with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
+    .description('compare active claims with the code and the tests they are tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore('read');
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
@@ -749,7 +754,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           out(retired.claims.length === 0 ? 'Retired claims: none' : 'Retired claims:');
           for (const { id, text, retiredBy, recordedAt, why, retiredText } of retired.claims) {
             out(`- ${id}: ${text}`);
-            if (retiredBy === undefined) out('  No retirement record counts. To see what to repair, run ctxdoc lint.');
+            if (retiredBy === undefined) out('  No record that counts says who retired it. To see what to repair, run ctxdoc lint.');
             else out(`  Retired by ${retiredBy} on ${recordedAt?.slice(0, 10) ?? ''}: ${why ?? ''}`);
             if (retiredText !== undefined) out(`  The text has changed since retirement. Text when retired: ${retiredText}`);
           }
@@ -789,17 +794,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           sayNotLookedAt(shown.claims.length);
           return;
         }
-        if (shown.retiredCount !== undefined) out(`Retired claims: ${String(shown.retiredCount)}. To list them: ${command}`);
         out(`${shown.id}: ${shown.title}`);
         out(`Summary: ${shown.summary}`);
         out(`Owners: ${listOrNone(shown.owners)}`);
         out(`Paths: ${listOrNone(shown.paths)}`);
-        if (shown.claims.length === 0) {
-          out('Claims: none');
-        } else {
-          out('Claims:');
-          shown.claims.flatMap(claimLines).forEach(out);
-        }
+        out(shown.claims.length === 0 ? 'Claims: none' : 'Claims:');
+        if (shown.retiredCount !== undefined) out(`Retired claims: ${String(shown.retiredCount)}. To list ${shown.retiredCount === 1 ? 'it' : 'them'}: ${command}`);
+        shown.claims.flatMap(claimLines).forEach(out);
         sayNotLookedAt(shown.claims.length);
         if (shown.notes !== undefined) {
           out('Notes:');

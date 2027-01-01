@@ -7,13 +7,13 @@
     "Know which piece of code could not be read or compared, and why."
   ],
   "rules": [
-    "A claim is not checked when some of its code is in a file with an error or that cannot be opened, is a constant that is not exported any more, or was tied by a newer version. For the last one, the message says to update the tool.",
+    "An active claim is not checked when some of its code is in a file with an error or that cannot be opened, is a constant that is not exported any more, or was tied by a newer version. For the last one, the message says to update the tool.",
     "A claim with a piece of code that changed and another that cannot be read is in doubt, and both are named.",
     "The claims whose code could be read are shown as always.",
     "When only a test of a claim cannot be read, it is told, and the claim is shown as it was.",
     "The check does not end well while a claim is not checked.",
     "Without a git repository, the active claims are shown and the documents written. An active claim tied to code is not checked; one with no code is shown as it was unless its records put it in doubt.",
-    "Nothing is stored: when the code can be read again, the claim is shown as it was before, or in doubt if that code is another. The exception is when somebody lets go of that code while it cannot be read: that stores a doubt, and the claim stays in doubt until a person reaffirms or corrects it.",
+    "Nothing is stored: when the code can be read again, the claim is shown as it was before, or in doubt if that code is another. Letting go of code that cannot be read stores a doubt. That doubt stays until a person reaffirms, corrects or retires the claim.",
     "When it is stored who confirmed the claim last, it is said, and that it says nothing of the code as it is now."
   ],
   "try": [

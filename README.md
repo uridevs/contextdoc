@@ -51,11 +51,11 @@ node packages/cli/dist/bin.js render
 node packages/cli/dist/bin.js lint
 ```
 
-`init` asks whether to start the list of who can answer, with you alone on it. With no list, `confirm`, `reaffirm`, `correct` and `unlink` are refused: to start it later, run `node packages/cli/dist/bin.js people start` in a terminal that no agent opened. To add somebody to the list, run `node packages/cli/dist/bin.js people add "Marta Example"`, with their name as they have it in git. Both ask a question too.
+`init` asks whether to start the list of who can answer, with you alone on it. With no list, `confirm`, `reaffirm`, `correct`, `unlink` and `retire` are refused: to start it later, run `node packages/cli/dist/bin.js people start` in a terminal that no agent opened. To add somebody to the list, run `node packages/cli/dist/bin.js people add "Marta Example"`, with their name as they have it in git. Both ask a question too.
 
 To see a complete example first, run `node packages/cli/dist/bin.js show order-pricing --store fixtures/sample-store`: it prints the rules of the [sample app](fixtures/sample-app/README.md), each with its code and its tests. The other two capabilities are `order-placement` and `customer-notice`. That store has no list of who can answer, so to try `confirm`, `reaffirm`, `correct`, `unlink` or `retire` make a copy of it and start the list there.
 
-An **answer about a claim** is a yes that a person gave in the terminal to `confirm`, `reaffirm`, `correct` or `unlink`. Each one is kept in a change record, which is a file in the `changes/` folder of the store.
+An **answer about a claim** is a yes that a person gave in the terminal to `confirm`, `reaffirm`, `correct`, `unlink` or `retire`. Each one is kept in a change record, which is a file in the `changes/` folder of the store.
 
 Notes on the same existing capability can be merged from two Git branches without a conflict. Each note has its own file and leaves the capability file unchanged.
 
@@ -163,7 +163,7 @@ A claim is in doubt when at least one of these is so:
 4. **It was answered by somebody that no change record ever added** to the list of [who can answer](#who-can-answer). Only its last answer and those before it, back to the one that confirmed the claim, count for this.
 5. **A tie was let go of while the claim was in doubt,** or while the code of that tie could not be read or compared.
 
-The first four are worked out each time and never written: when none of them is so any more, the claim is shown as it was before. The fifth is written in the claim, so [it stays](#let-go-of-a-tie) until a person [says that the claim is still true](#say-that-a-claim-is-still-true) or [corrects its text](#correct-what-a-claim-says).
+The first four are worked out each time and never written: when none of them is so any more, the claim is shown as it was before. The fifth is written in the claim, so [it stays](#let-go-of-a-tie) until a person [says that the claim is still true](#say-that-a-claim-is-still-true), [corrects its text](#correct-what-a-claim-says), or [retires the claim](#retire-a-claim).
 
 When none of the five is so and some of its code cannot be read or compared, the claim is **not checked**: nobody knows whether that code is still the same. A test that changed, or that cannot be read or compared, is named, and by that alone it does not change the status of the claim. The reasons for all of this are in [ADR-0025](docs/adr/0025-a-doubt-is-worked-out.md).
 
@@ -201,7 +201,7 @@ The new text must have visible content on one line, with no control characters. 
 
 ### A tie that is not there
 
-A claim can lose a tie with nobody letting go of it. It happens when somebody takes its lines out of the file by hand, when two branches are joined and only one side is kept, or when a `link` is cut short. The claim is then in doubt. `check` names the claim, the tie and the change record that has it, and says how to go on. Unless it asks to put the claim back from git, there are three ways:
+An active claim can lose a tie with nobody letting go of it. It happens when somebody takes its lines out of the file by hand, when two branches are joined and only one side is kept, or when a `link` is cut short. The claim is then in doubt. `check` names the claim, the tie and the change record that has it, and says how to go on. Unless it asks to put the claim back from git, there are three ways: For a retired claim, a missing tie is only a note in `lint`.
 
 - **Say that the claim is still true,** with [`reaffirm`](#say-that-a-claim-is-still-true), which puts the tie back with the code of now. If it needs new text, [correct it](#correct-what-a-claim-says) instead; that puts the tie back too.
 - **Put it back as that record has it,** with `link`. If the code or the test has changed since then, `link` refuses, because a new tie would hide that change: copy the lines of the tie by hand, from the record to the claim. For the code as it is now, use `reaffirm`, or let go of the tie, `link` it again and, if the claim is in doubt and still true, `reaffirm`. `link` also refuses, and says why, when you ask for another part of the code to count or give the test another strength. If, with the tie back, `check` asks for the status of the claim too, put it back by hand. If `link` finds nothing there, the code or the test was removed, renamed or moved: let go of the old tie and, unless it was removed, `link` the claim to the new one.
@@ -231,7 +231,7 @@ ctxdoc unlink <claim id> src/notification.ts#notifyCustomer --reason "The discou
 
 ### Who can answer
 
-Each project has one list of who can answer for its claims. It is kept in the change records of the store. Only with a name that is on it is a claim confirmed, reaffirmed or corrected, or a tie let go of. `ctxdoc people` shows it.
+Each project has one list of who can answer for its claims. It is kept in the change records of the store. Only with a name that is on it is a claim confirmed, reaffirmed, corrected or retired, or a tie let go of. `ctxdoc people` shows it.
 
 **The list avoids slips and shortcuts. It does not prove who answered:**
 
@@ -265,7 +265,7 @@ ctxdoc people remove "Marta Example"
 
 **A store from before the list** is read as always, and none of its files changes. But nobody is on its list, so:
 
-1. Every claim that somebody confirmed is shown as in doubt, `check` and `lint` fail and name who answered, and `confirm`, `reaffirm`, `correct` and `unlink` are refused.
+1. Every claim that somebody confirmed is shown as in doubt, `check` and `lint` fail and name who answered, and `confirm`, `reaffirm`, `correct`, `unlink` and `retire` are refused.
 2. One person runs `ctxdoc people start` in a terminal that no agent opened, answers `y`, and adds the file that it names to a commit. The best one is whoever confirmed the most claims, with the same name in git as then: those claims are shown as confirmed again, with their date, and nobody has to answer twice.
 3. What other people confirmed stays in doubt, and `check` goes on failing for it, until they are added to the list. Whoever started it adds them with `ctxdoc people add`, each one with the name that they had in git then. Their claims are shown as confirmed again too. Somebody who should not answer any more can be taken out after that, and what they confirmed stays confirmed.
 
@@ -280,7 +280,7 @@ If the file comes back after that, there is nothing to do, unless another record
 
 ### A record about a claim that is not there
 
-When a change record that says something of a claim is not there, `check` and `lint` fail and name it, and the claim is in doubt if nobody can tell without it how it was.
+When a change record that says something about an active claim is not there, `check` and `lint` fail and name it, and the claim is in doubt if nobody can tell without it how it was. A missing record that concerns only a retired claim is a note in `lint`, unless it is needed to tell who retired it.
 
 1. **Look for it first,** and put it back, for example from git but not over another file. The question of `reaffirm` or of `confirm`, whichever of the two the claim takes, names the record too, and says how. Press Enter, which saves nothing, and do it.
 2. **If nobody has it** and the claim is still true, answer `y` to that question. It says that a yes stores that the record is lost, and then `check` and `lint` do not name it any more. Which of the two commands it is depends on the claim:
@@ -317,7 +317,7 @@ A text is one line, and it is shown as what it is.
 |---|---|
 | Accents, quotes, and the letters of any alphabet | Stored and shown as they are. |
 | Invisible characters, those that change the direction of reading, and those with no meaning of their own, also those inside some emoji and some words, such as in Persian | Stored as they are, because some languages need them, and shown marked with their code: `{U+200B}`. |
-| Line breaks and control characters, a tab included | Accepted in no new text: a claim, its sources and its alternatives, a title, a summary, an owner, a path, the name of an author, the target of a tie, or the reason to let go of one or to reaffirm or correct a claim. The command exits 2, says the field and the character where the first one is, and writes nothing. |
+| Line breaks and control characters, a tab included | Accepted in no new text: a claim, its sources and its alternatives, a title, a summary, an owner, a path, the name of an author, the target of a tie, or the reason to let go of one or to reaffirm, correct or retire a claim. The command exits 2, says the field and the character where the first one is, and writes nothing. |
 
 A store that already has any of them is read, and stays as it is. Every command, every message and every view shows each text on one line with those characters marked, and `--json` gives the same data with them written as `\uXXXX`. In the views, which are read as Markdown, the marks of Markdown in a text are written so that they are read as text.
 
@@ -332,7 +332,7 @@ Several people or agents can write in one store at the same time, in the same fo
 | Another command is writing | Waits for it, up to 10 seconds. |
 | The other one does not end in that time | Exits 2, and says that nothing was saved, that you can run it again, and which folder is in the way: `.lock` in the store, with the process that made it and when. |
 | Others write one after another during all that time | Exits 2, and says that the store was in use, that nothing was saved and that you can run it again. |
-| A command was cut short while it wrote, and left `.lock` there | The next one that writes says the same. Make sure that no other `ctxdoc` is running and delete that folder. Then run `check`. It names a claim that was saved by half, and says what to do. `check` may name nothing when that command was a `link`, a `confirm`, a `reaffirm`, a `correct` or an `unlink`: if `show` does not have the change, run that command again. If a `link` is refused, the way on is in [A tie that is not there](#a-tie-that-is-not-there). ContextDoc never deletes a lock that it did not make. |
+| A command was cut short while it wrote, and left `.lock` there | The next one that writes says the same. Make sure that no other `ctxdoc` is running and delete that folder. Then run `check`. It names a claim that was saved by half, and says what to do. `check` may name nothing when that command was a `link`, a `confirm`, a `reaffirm`, a `correct` or an `unlink`: if `show` does not have the change, run that command again. If a `retire` was saved by half, `check` names its record. Follow the repair advice only if a person meant to retire the claim. If a `link` is refused, the way on is in [A tie that is not there](#a-tie-that-is-not-there). ContextDoc never deletes a lock that it did not make. |
 | Something else is in the place of `.lock`, such as a file or a symbolic link | Exits 2, says what it is, and touches neither it nor what a link leads to. |
 | You press Ctrl-C, another program stops it or its terminal is closed | While it writes, it ends its change and lets go of the store. While it waits for another one, it stops with nothing saved. It exits 130, 143 or 129. |
 

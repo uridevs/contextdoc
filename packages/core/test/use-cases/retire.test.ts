@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import {
   addCapability, addClaim, askToConfirm, askToReaffirm, askToRetire, askToUnlink, checkClaims, confirmClaim, createMemoryStore,
   encodeId, initStore, linkClaim, lintStore, parseDocument, readCapability, reaffirmClaim, retireClaim, serializeDocument, showCapability, showRetired, textBefore,
-  readRecorded, type Anchoring, type Claim, type ConfirmContext, type Unresolved,
+  readRecorded, renderStoreViews, type Anchoring, type Claim, type ConfirmContext, type Unresolved,
 } from '../../src/index.js';
 import { peopleRecord } from '../../src/testing/index.js';
 
@@ -137,7 +137,7 @@ it('reports a retired status with no retirement record and directs the reader to
   const lint = await lintStore(context.store);
   const checked = await checkClaims(context);
   expect(lint).toHaveLength(1);
-  expect(lint[0]?.problem).toContain(`claim ${claim} is retired, but no retirement record counts`);
+  expect(lint[0]?.problem).toContain(`claim ${claim} is retired, but no record that counts says who retired it`);
   expect(lint[0]?.problem).toContain(confirmed.changeFile);
   expect(lint[0]?.problem).toContain('put back "confirmed"');
   expect(checked).toMatchObject({ checked: 0, toReview: [], problems: lint });
@@ -168,6 +168,7 @@ it('treats a changed text or tie on a properly retired claim as a lint note, not
   await retireClaim(context, await askToRetire(context, { claim, reason }));
   await editClaim({ text: 'Edited after retirement.', anchors: [] });
   const lint = await lintStore(context.store);
+  expect(lint).toHaveLength(2);
   const notes = lint.filter(({ note }) => note === true).map(({ problem }) => problem).join('\n');
   expect(notes).toContain('has different text');
   expect(notes).toContain(target);
@@ -205,17 +206,75 @@ it.each(['missing', 'discarded', 'off-list'] as const)('reports a %s retirement 
       : { ...saved.changeRecord, actor: { type: 'human' as const, name: 'Marta Example' } };
     await store.write('change', file.slice(0, -'.yaml'.length), serializeDocument('changeRecord', changed));
   }
-  const problems = (await lintStore(store)).filter(({ note }) => note !== true);
+  const problems = await lintStore(store);
   expect(problems).toHaveLength(1);
   const [problem] = problems;
-  expect(problem?.problem).toContain('no retirement record counts');
+  expect(problem?.note).toBeUndefined();
+  expect(problem?.problem).toContain('no record that counts says who retired it');
   expect(problem?.problem).toContain(kind === 'missing' ? saved.changeRecord.id : kind === 'discarded' ? 'put back "confirmed"' : 'Marta Example');
   expect((await checkClaims({ ...context, store })).problems).toEqual(problems);
   if (kind === 'off-list') {
+    expect(problem?.problem).toContain('ctxdoc people add');
     const change = peopleRecord({ id: 'a2', list: [name, 'Marta Example'], add: ['Marta Example'], after: ['a1'], by: name });
     await store.write('change', change.name, change.text);
     expect(await lintStore(store)).toEqual([]);
   }
+});
+
+it('treats a retired claim with no source as a single note and does not look at its code', async () => {
+  await retireClaim(context, await askToRetire(context, { claim, reason }));
+  await editClaim({ sources: [] });
+  const problems = await lintStore(context.store);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatchObject({ note: true, problem: `claim ${claim} has no source` });
+  const never = (): never => { throw new Error('looked at code of retired claim'); };
+  const anchoring = { resolve: never, resolveFile: never, resolveTest: never, resolveSignature: never };
+  expect(await checkClaims({ ...context, anchoring })).toMatchObject({ checked: 0, problems: [], toReview: [] });
+  expect((await showCapability({ ...context, anchoring }, capability)).claims).toEqual([]);
+  expect(await renderStoreViews({ ...context, anchoring }, capability)).toMatchObject({ claims: 0 });
+});
+
+it('still counts the retirement of a person who has since left the list', async () => {
+  await retireClaim(context, await askToRetire(context, { claim, reason }));
+  const change = peopleRecord({ id: 'a2', list: ['Marta Example'], add: ['Marta Example'], remove: [name], after: ['a1'], by: name });
+  await context.store.write('change', change.name, change.text);
+  expect(await lintStore(context.store)).toEqual([]);
+  expect((await showRetired(context, capability)).claims[0]?.retiredBy).toBe(name);
+});
+
+it('names an unreadable last retirement answer without adding a contradictory note', async () => {
+  const saved = await retireClaim(context, await askToRetire(context, { claim, reason }));
+  await context.store.write('change', saved.changeFile.slice('changes/'.length, -'.yaml'.length), '[');
+  const problems = (await lintStore(context.store)).filter(({ file }) => file === `capabilities/${capability}.yaml`);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]?.problem).toContain(`mend ${saved.changeFile}, its last answer, which cannot be read`);
+});
+
+it('tells the reader to restore the claim when its last answer is about something else', async () => {
+  await editClaim({ status: 'retired', answeredIn: 'chg-000000a1' });
+  const problems = await lintStore(context.store);
+  expect(problems[0]?.problem).toContain('is not an answer about it: put the claim back from git as it was');
+  expect(problems[0]?.problem).not.toContain('put back "inferred"');
+});
+
+it('tells the reader to restore the add record when it wrongly brought a retired claim', async () => {
+  const [original] = (await readCapability(context.store, capability)).claims;
+  const files = await context.store.files('change');
+  const add = files.find(({ name }) => name.endsWith(`-${original?.provenance.changeId ?? ''}.yaml`));
+  if (add?.ok !== true) throw new Error('missing add record');
+  await context.store.write('change', add.name.slice(0, -'.yaml'.length), add.text.replace('status: inferred', 'status: retired'));
+  await editClaim({ status: 'retired' });
+  const problems = await lintStore(context.store);
+  expect(problems[0]?.problem).toContain('put that record back from git as it was');
+  expect(problems[0]?.problem).not.toContain('put back "retired"');
+});
+
+it('does not offer retirement as code advice before an unreadable record is mended', async () => {
+  current = 'v1:changed';
+  await context.store.write('change', '2026-12-17-chg-000000zz', '[');
+  const [shown] = (await showCapability(context, capability)).claims;
+  expect(shown?.why?.whatToDo).toContain('mend first');
+  expect(shown?.why?.whatToDo).not.toContain('ctxdoc retire');
 });
 
 it.each(['changed', 'not-there'] as const)('offers retirement last for code that is %s, but not after losing a record', async (state) => {

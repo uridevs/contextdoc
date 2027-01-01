@@ -142,8 +142,12 @@ export function retirePrompt({ claim: { id } }: RetireQuestion): string {
   return `Retire ${id}? Only y or yes retires it: `;
 }
 
+export const retirementIsFinal = 'Retiring cannot be undone. If it was a mistake, write a new claim.';
+
 export function printRetireQuestion(question: RetireQuestion, line: (line: string) => void): void {
   const { capability, claim, statusWords, why, code, tests, confirmed, textBefore, reason, name } = question;
+  const aboutTies = (cause: string): boolean => /^In doubt: it is (?:not )?tied /.test(cause);
+  const recordTies = why.filter(aboutTies);
   const state = (is: RetireQuestion['code'][number]['is']): string =>
     is === 'not-looked-at' ? 'not checked: no repository' : nowInWords[is];
   line(forAgents);
@@ -154,6 +158,7 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
   line(`What it is tied to:${code.length + tests.length === 0 ? ' nothing' : ''}`);
   code.forEach(({ target, mode, is }) => { line(`  Code (${modeNames[mode]}, ${state(is)}): ${target}`); });
   tests.forEach(({ target, is }) => { line(`  Test (${state(is)}): ${target}`); });
+  recordTies.forEach((cause) => { line(`  ${cause}`); });
   if (code.length > 0 && code.every(({ is }) => is === 'same')) {
     line(code.some(({ mode }) => mode === 'signature') ? 'The tied code is there and what the ties cover has not changed.' : 'Its code is there and has not changed.');
   }
@@ -164,9 +169,17 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
   }
   line(`Claim text: ${claim.text}`);
   line(`Status now: ${statusWords}`);
-  why.forEach((one) => { line(`  ${one}`); });
+  const ties = [...code, ...tests];
+  const changed = ties.filter(({ is }) => is === 'changed' || is === 'not-there').length;
+  const unreadable = ties.filter(({ is }) => is === 'cannot-be-read').length;
+  if (changed > 0) line(changed === 1 ? '  One tie changed or is not there: see above.' : `  ${String(changed)} of its ties changed or are not there: see above.`);
+  if (unreadable > 0) line(`  ${String(unreadable)} of its ties cannot be read or compared: see above.`);
+  if (ties.some(({ is }) => is === 'not-looked-at')) line('  Its ties were not checked because there is no repository.');
+  if (recordTies.length > 0) line('  Its records also disagree about its ties: see above.');
+  why.filter((cause) => !aboutTies(cause)).forEach((one) => { line(`  ${one}`); });
   line(`Reason: ${reason}`);
-  line('It cannot be undone. If retiring this claim is a mistake, write a new claim.');
+  line('A yes takes this claim out of show and the views, and check no longer looks at its code. It stays in the list of retired claims.');
+  line(retirementIsFinal);
   line(answersAs(name));
 }
 

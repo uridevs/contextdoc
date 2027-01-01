@@ -3,7 +3,7 @@ import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readCapability, readListedCapability } from './capabilities.js';
 import { retiredBy } from './as-recorded.js';
-import { readWithRecords } from './lint.js';
+import { readWithRecords, type Recorded } from './lint.js';
 import { notesOf, type ShownNote } from './notes.js';
 import { isShownRetired, shownClaims, type ShownClaim, type ShownStatus } from './shown.js';
 
@@ -30,14 +30,14 @@ export interface CapabilitySummary {
 export async function showCapability(context: ShowContext, id: string): Promise<ShownCapability> {
   const [shown] = await shownIn(context, async () => [await readCapability(context.store, id)], true);
   if (shown === undefined) throw new Error('what was read is not shown');
-  const claims = shown.claims.filter((claim) => !isShownRetired(claim));
+  const claims = shown.claims.filter(({ status }) => status !== 'retired');
   const retiredCount = shown.claims.length - claims.length;
   return { ...shown, claims, ...(retiredCount > 0 && { retiredCount }) };
 }
 
 export async function showRetired({ store }: ShowContext, id: string): Promise<{ id: string; title: string; claims: RetiredClaim[] }> {
   const { found, recorded } = await readWithRecords(store, () => readCapability(store, id), (capability) => [capability]);
-  const claims = found.claims.filter(isShownRetired).map((claim): RetiredClaim => {
+  const claims = found.claims.filter((claim) => isShownRetired(claim, recorded)).map((claim): RetiredClaim => {
     const retired = retiredBy(claim, recorded.byClaim.get(claim.id), recorded.people);
     if (retired === undefined) return { id: claim.id, text: claim.text };
     const { actor, answer } = retired;
@@ -74,8 +74,9 @@ export async function everyCapability(store: Store): Promise<Capability[]> {
 }
 
 /** What is shown of the capabilities that `read` gives. It may be called twice: see readWithRecords. */
-export async function shownIn({ store, anchoring }: ShowContext, read: () => Promise<Capability[]>, includeNotes = false): Promise<ShownCapability[]> {
-  const { found: capabilities, recorded } = await readWithRecords(store, read, (found) => found);
+export async function shownIn({ store, anchoring }: ShowContext, read: () => Promise<Capability[]>, includeNotes = false, select?: (capabilities: Capability[], recorded: Recorded) => Promise<Capability[]>): Promise<ShownCapability[]> {
+  const { found, recorded } = await readWithRecords(store, read, (capabilities) => capabilities);
+  const capabilities = select === undefined ? found : await select(found, recorded);
   const shown = await shownClaims(capabilities.flatMap(({ claims }) => claims), recorded, anchoring);
   let next = 0;
   const notes = includeNotes ? notesOf(recorded.records) : [];
