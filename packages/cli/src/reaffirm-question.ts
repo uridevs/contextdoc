@@ -20,7 +20,8 @@ import {
   type WhyNoValue,
   unlinkIt,
 } from '@contextdoc/core';
-import { linesOfCodeFor } from './lines.js';
+import { changedLines } from './changed-lines.js';
+import { hiddenSpaces, linesOfCodeFor } from './lines.js';
 import { andStoresLost, linesOfLostRecords } from './lost-lines.js';
 import { answersAs, forAgents, modeNames, printClaim, promptOf, testsAccepted, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
 
@@ -42,6 +43,10 @@ interface Place {
   before: TieBefore;
   /** Only of one whose code of before was looked for. */
   found?: CodeOfBefore;
+}
+
+interface ReaffirmPrinter extends QuestionPrinter {
+  differences: (showSpaces: boolean) => void;
 }
 
 const inWords: Readonly<Record<Place['is'], string>> = {
@@ -191,24 +196,45 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   why.forEach((one) => { line(`  ${one}`); });
   linesOfText(question).forEach(line);
   line('');
-  if (places.some((place) => place.found?.found === true || isAsItWas(place))) {
+  // Choose the notes from what the question actually shows.
+  const sections: (string | readonly string[])[] = [];
+  const foundLines = { differences: false, showSpaces: false };
+  const body: ReaffirmPrinter = {
+    columns: printer.columns,
+    line: (text) => { sections.push(text); },
+    code: (lines) => { sections.push(lines); },
+    differences: (showSpaces) => {
+      foundLines.differences = true;
+      foundLines.showSpaces ||= showSpaces;
+    },
+  };
+  if (code.length === 0) body.line('Code: none');
+  code.forEach((its) => {
+    printCode(its, isIn(its), question, body);
+    body.line('');
+  });
+  if (tests.length === 0) ['Tests: none', ''].forEach(body.line);
+  tests.forEach((its) => {
+    printTest(its, isIn(its), question, body);
+    body.line('');
+  });
+  letGo.forEach((its) => {
+    printLetGo(its, isIn(its), body);
+    body.line('');
+  });
+  if (foundLines.differences) {
+    line('Comments and layout were not compared with what was confirmed: they may have changed in any of the code below, also under "Before".');
+    line('Where a piece is shown before and now, a * marks each line that differs between the two, also in comments and layout.');
+    if (foundLines.showSpaces) line('Character codes such as {U+0009} for a tab and {U+0020} for a space show differences in whitespace that would look the same.');
+    line('');
+  } else if (places.some((place) => place.found?.found === true || isAsItWas(place))) {
     line('Comments and layout are never compared: they may have changed, also in code that has not.');
     line('');
   }
-  if (code.length === 0) line('Code: none');
-  code.forEach((its) => {
-    printCode(its, isIn(its), question, printer);
-    line('');
-  });
-  if (tests.length === 0) ['Tests: none', ''].forEach(line);
-  tests.forEach((its) => {
-    printTest(its, isIn(its), question, printer);
-    line('');
-  });
-  letGo.forEach((its) => {
-    printLetGo(its, isIn(its), printer);
-    line('');
-  });
+  for (const section of sections) {
+    if (typeof section === 'string') line(section);
+    else printer.code(section);
+  }
   linesPutBack(putBack).forEach(line);
   linesOfLostRecords(question.lost).forEach(line);
   line(`Why it is still true, as it will be kept: ${reason}`);
@@ -230,7 +256,7 @@ function linesOfText({ text }: ReaffirmQuestion): string[] {
   return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${who}, it was:`, `    ${text.text}`];
 }
 
-function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: QuestionPrinter): void {
+function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: ReaffirmPrinter): void {
   const { target, mode, passages, before } = its;
   const { line } = printer;
   line(`Code (${modeNames[mode]}, ${inWords[place.is]}): ${target}`);
@@ -257,7 +283,7 @@ function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestio
   printBeforeAndNow(place, passages, printer);
 }
 
-function printTest(its: TestToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: QuestionPrinter): void {
+function printTest(its: TestToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: ReaffirmPrinter): void {
   const { target, strength, passages, before, whyNotAccepted, staysToReview } = its;
   const { line } = printer;
   line(`Test (${whatItProves(strength)}, ${inWords[place.is]}): ${target}`);
@@ -281,7 +307,7 @@ function linesOfSource(after: TestToReaffirm['sourceAfterAYes']): string[] {
   return [`  A yes puts its strengthSource back to "${after.becomes}", as the records of this test have it.`];
 }
 
-function printLetGo({ before, now }: LetGoSince, place: Place, printer: QuestionPrinter): void {
+function printLetGo({ before, now }: LetGoSince, place: Place, printer: ReaffirmPrinter): void {
   const { line } = printer;
   const tie = tieOf(before);
   const what = tie === undefined ? '' : `${'mode' in tie ? modeNames[tie.mode] : whatItProves(tie.strength)}, `;
@@ -312,14 +338,14 @@ function linesOfLetGo({ letGo }: TieBefore): string[] {
 }
 
 /** The whole code of before, when it is another, and then the whole code of now. With no code of now, what is said in its place. */
-function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[] | undefined, printer: QuestionPrinter, notNow = 'Now there is nothing of it to show.'): void {
-  const { line, code, columns } = printer;
+function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[] | undefined, printer: ReaffirmPrinter, notNow = 'Now there is nothing of it to show.'): void {
+  const { line } = printer;
   const { tie } = before;
   // Only what is seen from outside has a value, so the rest can be of another version.
   const notes = modeOf(before) === 'signature' ? ['  Only its signature is known to be the one of before. The rest may be another, that nobody confirmed.'] : [];
-  const nowTitled = (title: string, its: readonly string[] = []): void => {
+  const nowTitled = (title: string, its: readonly string[] = [], marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): void => {
     if (now === undefined) line(`  ${notNow}`);
-    else printPassages(title, now, printer, its);
+    else printPassages(title, now, printer, its, marked, showSpaces);
   };
   if (is === 'same' || is === 'again') {
     const isNew = before.confirmed === undefined && before.notAccepted === undefined;
@@ -327,12 +353,19 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
     nowTitled(`${title} ${is !== 'again' && isNew ? 'as it was first tied' : asBefore(before)}:`, notes);
     return;
   }
+  if (!('because' in tie) && found?.found === true && now !== undefined) {
+    const marks = changedLines(found.passages, now);
+    const spaces = hiddenSpaces(found.passages, now, marks);
+    if (marks.before.size > 0 || marks.now.size > 0) printer.differences(spaces.before.size > 0 || spaces.now.size > 0);
+    printPassages(`  Before, ${asBefore(before)}:`, found.passages, printer, notes, marks.before, spaces.before);
+    line('');
+    nowTitled('  Now:', [], marks.now, spaces.now);
+    return;
+  }
   if ('because' in tie) {
     line(`  Nobody knows how it was before, because ${whyNoCode[tie.because]}.`);
   } else if (found?.found === true) {
-    line(`  Before, ${asBefore(before)}:`);
-    notes.forEach(line);
-    code(linesOfCodeFor(found.passages, columns));
+    printPassages(`  Before, ${asBefore(before)}:`, found.passages, printer, notes);
   } else {
     line(`  Before, ${asBefore(before)}: it cannot be shown: ${[...new Set((found?.because ?? []).map(whyItIsNotFound))].join('; ')}.`);
   }
@@ -340,10 +373,10 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
   nowTitled('  Now:');
 }
 
-function printPassages(title: string, passages: readonly Passage[], { line, code, columns }: QuestionPrinter, notes: readonly string[] = []): void {
+function printPassages(title: string, passages: readonly Passage[], { line, code, columns }: QuestionPrinter, notes: readonly string[] = [], marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): void {
   line(title);
   notes.forEach(line);
-  code(linesOfCodeFor(passages, columns));
+  code(linesOfCodeFor(passages, columns, marked, showSpaces));
 }
 
 const dayOf = (recordedAt: string): string => recordedAt.slice(0, 10);

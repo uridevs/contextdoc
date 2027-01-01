@@ -47,6 +47,7 @@ const env = (): Record<string, string | undefined> => ({
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CEILING_DIRECTORIES: tmpdir(),
   CLAUDE_CODE_CHILD_SESSION: undefined,
+  CLAUDECODE: undefined,
   CODEX_CI: undefined,
 });
 
@@ -150,6 +151,11 @@ const question = ({ asked, stderr }: Run): string => {
 };
 const prompt = (result: Run): string => question(result).split('\n').at(-1) ?? '';
 const lines = (...its: string[]): string => `\n${its.join('\n')}\n`;
+const comparedNotes = [
+  'Comments and layout were not compared with what was confirmed: they may have changed in any of the code below, also under "Before".',
+  'Where a piece is shown before and now, a * marks each line that differs between the two, also in comments and layout.',
+] as const;
+const spacesNote = 'Character codes such as {U+0009} for a tab and {U+0020} for a space show differences in whitespace that would look the same.';
 /** After a yes it is confirmed, and check ends with that code. */
 async function endsWell(expected = 0): Promise<string> {
   const saved = await reaffirm();
@@ -180,16 +186,16 @@ describe('the question', () => {
       `  In doubt: ${price}: has changed since it was linked (the whole piece counts)`,
       '  Last confirmed by Pedro Example on that day, which says nothing of its code as it is now',
       '',
-      'Comments and layout are never compared: they may have changed, also in code that has not.',
+      ...comparedNotes,
       '',
       `Code (whole piece, has changed): ${price}`,
       '  Before, as Pedro Example confirmed it on that day:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+      '*    4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
       '     5 | }',
       '', '  Now:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
+      '*    4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
       '     5 | }',
       '',
       `Code (whole piece, has not changed): ${limit}`,
@@ -216,7 +222,7 @@ describe('the question', () => {
       'You answer as Pedro Example, the name in git config user.name.',
       `Say that ${id} is still true with the code of now, which changed in 1 place, and accept its test? Only y or yes does both: `,
     ]);
-  });
+  }, 20_000);
 
   it('of a claim with nothing changed says so, looks for nothing in git, and says nothing of a change in the last line', async () => {
     await link(price);
@@ -251,7 +257,7 @@ describe('the question', () => {
     await edit(shop, 'price(copies: number)', 'price(copies: number, title: string)');
     const result = await ask();
     const rest = '  Only its signature is known to be the one of before. The rest may be another, that nobody confirmed.';
-    expect(question(result)).toContain(lines(`Code (signature, has changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, as Pedro Example confirmed it on that day:', rest, '     3 | export function price(copies: number): number {'));
+    expect(question(result)).toContain(lines(`Code (signature, has changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, as Pedro Example confirmed it on that day:', rest, '*    3 | export function price(copies: number): number {'));
     expect(question(result)).toContain(lines(`Code (signature, has not changed): ${rounded}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Now, as Pedro Example confirmed it on that day:', rest, '     7 | export function rounded(cents: number): number {'));
   });
 });
@@ -269,11 +275,11 @@ describe('what a yes does is in the question and in the last line', () => {
       '  A yes does not tie the claim to it again.',
       '  Before, as Pedro Example confirmed it on that day:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+      '*    4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
       '     5 | }',
       '', '  Now:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
+      '*    4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
       '     5 | }',
     ));
     expect(question(result)).toContain(lines('Nothing that it is tied to has changed.', 'What was let go, of which a yes says nothing:', `  Code let go (has changed): ${price}`));
@@ -503,6 +509,135 @@ describe('what a yes does is in the question and in the last line', () => {
 });
 
 describe('the code that is shown', () => {
+  it('warns about the new comment on a piece shown once even when another piece has marks', async () => {
+    await edit(shop, 'return Math.round(cents);', 'return Math.round(cents); // old comment');
+    commit();
+    await link(price, rounded);
+    await confirm();
+    await changePrice();
+    await edit(shop, 'old comment', 'new comment');
+    const printed = question(await ask());
+    expect(printed).toContain(lines(
+      ...comparedNotes,
+      '', `Code (whole piece, has changed): ${price}`,
+    ));
+    expect(printed).toContain(lines(
+      `Code (whole piece, has not changed): ${rounded}`,
+      '  Now, as Pedro Example confirmed it on that day:',
+      '     7 | export function rounded(cents: number): number {',
+      '     8 |   return Math.round(cents); // new comment',
+      '     9 | }',
+    ));
+    expect(printed.split('\n').filter((line) => line.startsWith('*'))).toHaveLength(2);
+  }, 20_000);
+
+  it('warns that a comment committed after confirm can appear under Before', async () => {
+    await link(price);
+    await confirm();
+    await edit(shop, '  return copies', '  // Committed after confirmation\n  return copies');
+    commit();
+    await changePrice();
+    const printed = question(await ask());
+    expect(printed).toContain(lines(...comparedNotes, '', `Code (whole piece, has changed): ${price}`));
+    expect(printed).toContain(lines(
+      '  Before, as Pedro Example confirmed it on that day:',
+      '     3 | export function price(copies: number): number {',
+      '     4 |   // Committed after confirmation',
+      '*    5 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+    ));
+  }, 20_000);
+
+  it('keeps the warning with a new comment on a piece again as before and a mark elsewhere', async () => {
+    await link(price, rounded);
+    await confirm();
+    await edit(shop, 'Math.round', 'Math.floor');
+    await unlink(rounded);
+    await link(rounded);
+    await edit(shop, 'Math.floor(cents);', 'Math.round(cents); // new comment');
+    await changePrice();
+    const printed = question(await ask());
+    expect(printed).toContain(lines(...comparedNotes, '', `Code (whole piece, has changed): ${price}`));
+    expect(printed).toContain(lines(
+      `Code (whole piece, changed and is again as before): ${rounded}`,
+      '  Pedro Example let go of it on that day: It is not about this.',
+      '  It changed after it was linked, and now it is again as Pedro Example confirmed it on that day:',
+      '     7 | export function rounded(cents: number): number {',
+      '     8 |   return Math.round(cents); // new comment',
+      '     9 | }',
+    ));
+    expect(printed.split('\n').filter((line) => line.startsWith('*'))).toHaveLength(2);
+  }, 20_000);
+
+  it('explains character codes only for whitespace that hides a difference between marked lines', async () => {
+    await edit(shop, '  return copies', '\tconst subtotal = copies;  \n       // indentation only\n\treturn copies');
+    commit();
+    await link(price);
+    await confirm();
+    await edit(shop, 'const subtotal = copies;', 'const subtotal = copies + 1;');
+    const distinct = question(await ask());
+    expect(distinct).toContain(lines('*    4 | \tconst subtotal = copies;  '));
+    expect(distinct).toContain(lines('*    4 | \tconst subtotal = copies + 1;  '));
+    expect(distinct).not.toContain('{U+');
+
+    await edit(shop, '       // indentation only', '\t// indentation only');
+    const ambiguous = question(await ask());
+    expect(ambiguous).toContain(lines(...comparedNotes, spacesNote));
+    expect(ambiguous).toContain(lines('*    5 |        // indentation only'));
+    expect(ambiguous).toContain(lines('*    5 | {U+0009}// indentation only'));
+    expect(ambiguous).toContain(lines('*    4 | \tconst subtotal = copies;  '));
+    expect(ambiguous).toContain(lines('*    4 | \tconst subtotal = copies + 1;  '));
+  }, 20_000);
+
+  it('explains a mark when only now has an added line', async () => {
+    await link(price);
+    await confirm();
+    await edit(shop, '  return copies', '  void copies;\n  return copies');
+    const printed = question(await ask());
+    expect(printed).toContain(lines(...comparedNotes));
+    expect(printed.split('\n').filter((line) => line.startsWith('*'))).toEqual(['*    4 |   void copies;']);
+  }, 20_000);
+
+  it('explains a mark when only Before has a removed line', async () => {
+    await edit(shop, '  return copies', '  void copies;\n  return copies');
+    commit();
+    await link(price);
+    await confirm();
+    await edit(shop, '  void copies;\n', '');
+    const printed = question(await ask());
+    expect(printed).toContain(lines(...comparedNotes));
+    expect(printed.split('\n').filter((line) => line.startsWith('*'))).toEqual(['*    4 |   void copies;']);
+  }, 20_000);
+
+  it('makes trailing spaces visible on both sides and keeps the explanation after a later marked piece', async () => {
+    await edit(shop, '  return copies', '  // trailing space \n  return copies');
+    commit();
+    await link(price, rounded);
+    await confirm();
+    await changePrice();
+    await edit(shop, '// trailing space \n', '// trailing space  \n');
+    await edit(shop, 'Math.round', 'Math.floor');
+    const printed = question(await ask());
+    expect(printed).toContain(lines(...comparedNotes, spacesNote));
+    expect(printed).toContain(lines('*    4 |   // trailing space{U+0020}'));
+    expect(printed).toContain(lines('*    4 |   // trailing space{U+0020}{U+0020}'));
+    expect(printed).toContain('*    9 |   return Math.floor(cents);');
+  }, 20_000);
+
+  it('marks differences in both versions of a test without marking the surrounding code', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await edit(tests, 'toBe(45)', 'toBe(46)');
+    const before = await stored();
+    const result = await ask();
+    expect(result.code).toBe(1);
+    expect(question(result).split('\n').filter((line) => line.startsWith('*'))).toEqual([
+      '*    4 |   expect(price(5)).toBe(45);',
+      '*    4 |   expect(price(5)).toBe(46);',
+    ]);
+    expect(await stored()).toEqual(before);
+  }, 20_000);
+
   it('has what is not seen marked, in the one of before too, and is cut at the width of the terminal and not before', async () => {
     const long = Array.from({ length: 30 }, (_, index) => `word${String(index)}`).join(' ');
     await edit(shop, 'copies >= LIMIT', `/* \u202e\u0007 ${long} */ copies >= LIMIT`);
@@ -515,7 +650,14 @@ describe('the code that is shown', () => {
     expect(screen).not.toMatch(/[\u202e\u0007]/);
     const shown = screen.split('\n').slice(0, -1);
     expect(shown.every((line) => line.length < 40)).toBe(true);
-    expect(shown.map((line) => line.replace(/^ *\d* \| /, '')).join('')).toContain(long);
+    expect(shown.map((line) => line.replace(/^[* ] *\d* \| /, '')).join('')).toContain(long);
+    const changed = shown.filter((line) => line.startsWith('*'));
+    expect(changed.filter((line) => line.startsWith('*    4 | '))).toHaveLength(2);
+    expect(changed.filter((line) => line.startsWith('*      | ')).length).toBeGreaterThan(2);
+    expect(shown.filter((line) => line.startsWith('       | '))).toEqual([
+      '       | number): number {',
+      '       | number): number {',
+    ]);
   });
 });
 
@@ -727,7 +869,9 @@ describe('what is said of the code', () => {
     await link(price);
     await confirm();
     await edit(shop, 'members only', 'everybody');
-    expect(question(await ask())).toContain('\nComments and layout are never compared: they may have changed, also in code that has not.\n');
+    const printed = question(await ask());
+    expect(printed).toContain('\nComments and layout are never compared: they may have changed, also in code that has not.\n');
+    expect(printed).not.toMatch(/a \* marks|\* in the margin|^\* +\d+ \|/m);
   });
 
   it('does not say that the code changed when only the stored value was changed by hand', async () => {
@@ -790,11 +934,11 @@ describe('a tie that the claim lacks', () => {
       `  The claim is not tied to it: ${answer} has it. A yes puts it back.`,
       '  Before, as Pedro Example confirmed it on that day:',
       '     7 | export function rounded(cents: number): number {',
-      '     8 |   return Math.round(cents);',
+      '*    8 |   return Math.round(cents);',
       '     9 | }',
       '', '  Now:',
       '     7 | export function rounded(cents: number): number {',
-      '     8 |   return Math.floor(cents);',
+      '*    8 |   return Math.floor(cents);',
       '     9 | }',
     ));
     expect(question(result)).toMatch(new RegExp(`\nTest \\(said to prove: asserts-real, [^)]+\\): ${cheaper}\n {2}The claim is not tied to it: ${answer} has it\\. A yes puts it back\\.\n`));

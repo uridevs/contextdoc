@@ -85,6 +85,16 @@ describe('a line that is longer than the terminal', () => {
 });
 
 describe('code', () => {
+  it('distinguishes hidden whitespace and typed character codes on marked lines', () => {
+    const text = '\ta  \na{U+200B}\na\u200b\na\u00a0';
+    expect(linesOfCodeFor([{ line: 9, text }], undefined, new Set([0, 1, 2, 3]), new Set([0, 3]))).toEqual([
+      '*    9 | {U+0009}a{U+0020}{U+0020}',
+      '*   10 | a{U+007B}U+200B}',
+      '*   11 | a{U+200B}',
+      '*   12 | a{U+00A0}',
+    ]);
+  });
+
   it('has each line behind a margin with its number, its tabs as they are, and what is not seen marked', () => {
     const text = 'function a() {\n\treturn "\u202e\u001b[2K\r";\n\n}';
     expect(linesOfCodeFor([{ line: 9, text }], undefined)).toEqual([
