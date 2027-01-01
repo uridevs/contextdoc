@@ -125,7 +125,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
-  assertRetirementAllows(claim, recorded);
+  assertRetirementAllows(claim, recorded, capability.id);
   // Also each one that link takes no new value for: letting go of it is the way to one.
   const lacks = joined(tiesLacking(claim, recorded), tiesNotTold(claim, recorded.byClaim.get(id)));
   assertCanLetGo(capability, claim, lacks, { targets, tests: testTargets, reason });

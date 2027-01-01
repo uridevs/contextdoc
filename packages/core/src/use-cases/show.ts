@@ -77,7 +77,7 @@ export async function everyCapability(store: Store): Promise<Capability[]> {
 export async function shownIn({ store, anchoring }: ShowContext, read: () => Promise<Capability[]>, includeNotes = false, select?: (capabilities: Capability[], recorded: Recorded) => Promise<Capability[]>): Promise<ShownCapability[]> {
   const { found, recorded } = await readWithRecords(store, read, (capabilities) => capabilities);
   const capabilities = select === undefined ? found : await select(found, recorded);
-  const shown = await shownClaims(capabilities.flatMap(({ claims }) => claims), recorded, anchoring);
+  const shown = await shownClaims(capabilities.flatMap(({ id, claims }) => claims.map((claim) => ({ claim, capability: id }))), recorded, anchoring);
   let next = 0;
   const notes = includeNotes ? notesOf(recorded.records) : [];
   return capabilities.map((capability) => {

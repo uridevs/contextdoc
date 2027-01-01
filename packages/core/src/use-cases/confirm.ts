@@ -95,8 +95,8 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
-  assertRetirementAllows(claim, recorded);
-  const [shown] = await shownClaims([claim], recorded, anchoring);
+  assertRetirementAllows(claim, recorded, capability.id);
+  const [shown] = await shownClaims([{ claim, capability: capability.id }], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');
   assertInferred(shown);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));

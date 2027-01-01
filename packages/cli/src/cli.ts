@@ -665,7 +665,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('retire')
-    .description(`retire a claim after asking a person on the list of who can answer. ${retirementIsFinal} Keeps the claim and records who retired it, when and why. Does not confirm anything or require the code. A yes saves the answer; any other answer saves nothing`)
+    .description(`retire a claim after asking a person on the list of who can answer. Keeps the claim and records who retired it, when and why. ${retirementIsFinal} Does not confirm anything or require the code. A yes saves the answer; any other answer saves nothing`)
     .argument('<claim>', 'the claim id, as show prints it')
     .requiredOption('--reason <text>', 'why it is retired, in one line and without an e-mail or anything that looks like one. It is needed')
     .configureOutput({ outputError: (message) => {
@@ -799,8 +799,8 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(`Owners: ${listOrNone(shown.owners)}`);
         out(`Paths: ${listOrNone(shown.paths)}`);
         out(shown.claims.length === 0 ? 'Claims: none' : 'Claims:');
-        if (shown.retiredCount !== undefined) out(`Retired claims: ${String(shown.retiredCount)}. To list ${shown.retiredCount === 1 ? 'it' : 'them'}: ${command}`);
         shown.claims.flatMap(claimLines).forEach(out);
+        if (shown.retiredCount !== undefined) out(`Retired claims: ${String(shown.retiredCount)}. To list ${shown.retiredCount === 1 ? 'it' : 'them'}: ${command}`);
         sayNotLookedAt(shown.claims.length);
         if (shown.notes !== undefined) {
           out('Notes:');

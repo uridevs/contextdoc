@@ -151,7 +151,7 @@ async function reaffirm(name = pedro, claim = rule): Promise<string> {
 }
 /** What every command says of a claim in doubt that can be reaffirmed as it is. */
 const orCorrect = (claim: string): string => `If the text needs to change: ctxdoc correct ${claim} --text '<new text>' --reason '<why>'`;
-const orRetire = (claim: string): string => `Only if the application no longer does this, a person on the list can retire it. It cannot be undone: ctxdoc retire ${claim} --reason '<why>'`;
+const orRetire = (claim: string): string => `Only if the application no longer does this, a person on the list can retire it. Retiring cannot be undone: ctxdoc retire ${claim} --reason '<why>'`;
 const saysReaffirm = (claim = rule): RegExp => new RegExp(`^if (what is missing cannot be put back and )?it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${claim} --reason '<why>'(?:\\. ${orCorrect(claim)})?(?:\\. ${orRetire(claim)})?$`);
 const idOf = (file: string): string => file.slice('changes/'.length).replace(/\.yaml$/, '');
 const changeOf = (file: string): string => idOf(file).slice('2026-12-26-'.length);
@@ -1007,7 +1007,10 @@ describe('what is refused, with nothing saved', () => {
 
   it.each(['retired', 'proposed'] as const)('a claim that is %s', async (status) => {
     await editClaim((claim) => ({ ...claim, status }));
-    expect(await refused()).toContain(`${rule} is ${status}`);
+    const why = status === 'retired'
+      ? 'says retired, but no record that counts says who retired it'
+      : 'is proposed';
+    expect(await refused()).toContain(`${rule} ${why}`);
   });
 
   it('while a change record cannot be read', async () => {

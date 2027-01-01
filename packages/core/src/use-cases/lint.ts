@@ -5,7 +5,7 @@ import { newerFormat } from '../model/validate.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
 import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, retiredBy, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
-import { retireIt } from './answer-commands.js';
+import { addToList, retireIt } from './answer-commands.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { ifNobodyHasTheRecord, letGoNow, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
@@ -162,7 +162,7 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
         report(file, `claim id ${id} is also used in ${first.file}: ${mend}leave it only once, ${which}, with every tie that any of them has`);
       }
       if (whole?.status === 'retired') {
-        const retirement = retirementProblem(whole, recorded);
+        const retirement = retirementProblem(whole, recorded, 'display', file);
         if (retirement !== undefined) report(file, `claim ${id} ${retirement}`);
         if (sendsToCheck) {
           for (const note of retiredNotes(whole, recorded, retirement !== undefined)) problems.push({ file, problem: `claim ${id} ${note}`, note: true });
@@ -269,7 +269,7 @@ export function assertNamesCanBeStored(recorded: Recorded): void {
 }
 
 /** A disagreement about whether the claim was retired, as read by lint, check and the commands that change it. */
-export function retirementProblem(claim: Claim, recorded: Recorded, mode: 'display' | 'refusal' | 'cause' = 'display'): string | undefined {
+export function retirementProblem(claim: Claim, recorded: Recorded, mode: 'display' | 'refusal' | 'cause' = 'display', claimFile?: string): string | undefined {
   const { byClaim, people, changeFiles, records, names } = recorded;
   const its = byClaim.get(claim.id);
   const retired = retiredBy(claim, its, people);
@@ -280,25 +280,33 @@ export function retirementProblem(claim: Claim, recorded: Recorded, mode: 'displ
     return `${cause}.${mode === 'refusal' ? ' Nothing was saved.' : ''} To repair the claim, run: ${retireIt(claim.id, true)}. If nobody retired it, do not run it: put that record back from git as it was, or take it out if it never was one.`;
   }
   if (retired !== undefined) return undefined;
-  const why = 'is retired, but no record that counts says who retired it';
+  const why = 'says retired, but no record that counts says who retired it';
+  const inClaim = `in ${claimFile ?? 'its capability file'}`;
   const { answeredIn } = claim;
   const discarded = records.find(({ record }) => record.id === answeredIn && 'status' in record && record.status === 'discarded' &&
     record.delta.some((op) => op.op === 'retire' && op.claim === claim.id));
   if (answeredIn !== undefined) {
     const file = changeFiles.get(answeredIn);
-    if (file === undefined) return `${why}: its last answer, ${answeredIn}, has no change record${howToPutBack({ changeId: answeredIn }, names)}`;
+    if (file === undefined) {
+      return `${why}: its last answer, ${answeredIn}, has no change record${howToPutBack({ changeId: answeredIn }, names)}. If nobody has that record, put back by hand the status the claim had before retirement ${inClaim}. Then retire it again: ${retireIt(claim.id, true)}`;
+    }
     if (!records.some(({ record }) => record.id === answeredIn)) return `${why}: mend ${file}, its last answer, which cannot be read`;
-    if (discarded === undefined && lastAnswersOf(claim, its).length === 0) return `${why}: ${whyNoAnswer(claim, recorded).join(' ')}`;
+    if (discarded === undefined && lastAnswersOf(claim, its).length === 0) {
+      return `${why}: its last answer, ${answeredIn}, is in ${file}, which is not an answer about this claim: put that record back from git as it was; if it was never about this claim, put the claim back`;
+    }
   }
   const retirement = lastByOrder((its?.answers ?? []).filter(({ answer }) => answer.op === 'retire'));
-  if (retirement !== undefined) return `${why}: in ${retirement.file} it ${answerNotFromList(retirement.actor.name, recorded)} If that person should be on the list, add them with ctxdoc people add`;
+  if (retirement !== undefined) {
+    const how = people.list.length > 0 && toMendFirst(recorded).length === 0 ? addToList(retirement.actor.name) : undefined;
+    return `${why}: in ${retirement.file} it ${answerNotFromList(retirement.actor.name, recorded)}.${how === undefined ? '' : ` If that person should be on the list, add them with: ${how}`}`;
+  }
   const previous = discarded?.record.delta.find((op) => op.op === 'retire');
   const before = previous?.op === 'retire' ? previous.after : answeredIn;
   const last = lastByOrder((its?.answers ?? []).filter(({ change }) => change === before));
   const discardedAdvice = discarded === undefined ? '' : `. ${discarded.file} was discarded. If that was a mistake, restore that record instead`;
   if (last !== undefined) {
     const pointer = discarded === undefined ? '' : ` and set answeredIn to ${last.change}`;
-    return `${why}: put back "${last.answer.status}", the status left by ${last.file}${pointer}${discardedAdvice}`;
+    return `${why}: put back "${last.answer.status}" ${inClaim}, the status left by ${last.file}${pointer}${discardedAdvice}`;
   }
   if (discarded !== undefined && before !== undefined) {
     return `${why}: put back or mend ${before}, the answer before the one that was discarded${discardedAdvice}`;
@@ -307,14 +315,14 @@ export function retirementProblem(claim: Claim, recorded: Recorded, mode: 'displ
   if (added?.claim.status === 'retired') return `${why}: ${added.file} says claim add wrote it as retired; put that record back from git as it was`;
   const pointer = discarded === undefined ? '' : ' and remove answeredIn';
   return added === undefined
-    ? `${why}: put back the status that claim add originally wrote${pointer}, or restore its change record to see the status${discardedAdvice}`
-    : `${why}: put back "${added.claim.status}", the status written by claim add in ${added.file}${pointer}${discardedAdvice}`;
+    ? `${why}: put back the status that claim add originally wrote ${inClaim}${pointer}, or restore its change record to see the status${discardedAdvice}`
+    : `${why}: put back "${added.claim.status}" ${inClaim}, the status written by claim add in ${added.file}${pointer}${discardedAdvice}`;
 }
 
-export function assertRetirementAllows(claim: Claim, recorded: Recorded, retiring = false): void {
-  const problem = retirementProblem(claim, recorded, 'refusal');
+export function assertRetirementAllows(claim: Claim, recorded: Recorded, capability: string, retiring = false): void {
+  const problem = retirementProblem(claim, recorded, 'refusal', documentPath('capability', capability));
   if (claim.status === 'retired') {
-    if (problem !== undefined) throw new CommandError(`${claim.id} ${problem}. Nothing was saved`);
+    if (problem !== undefined) throw new CommandError(`${claim.id} ${problem}${problem.endsWith('.') ? '' : '.'} Nothing was saved`);
     throw new CommandError(`${claim.id} is retired. To bring back what it said, write a new claim. Nothing was saved`);
   }
   if (!retiring && problem !== undefined) throw new CommandError(`${claim.id} ${problem}`);

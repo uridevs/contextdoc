@@ -65,7 +65,7 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
 export function withRetirementAdvice(next: string | undefined, claim: Claim, recorded: Recorded, codeChangedOrGone: boolean): string | undefined {
   if (next === undefined || !codeChangedOrGone || recorded.people.list.length === 0 || toMendFirst(recorded).length > 0) return next;
   if (whyNotWhatIsRecorded(claim, recorded).length > 0 || whatIsMissingOf(claim, recorded).length > 0) return next;
-  return `${next}. Only if the application no longer does this, a person on the list can retire it. It cannot be undone: ${retireIt(claim.id, true)}`;
+  return `${next}. Only if the application no longer does this, a person on the list can retire it. Retiring cannot be undone: ${retireIt(claim.id, true)}`;
 }
 
 /** Whether the claim is still being reviewed for an answer left out, even after letting a tie go. */

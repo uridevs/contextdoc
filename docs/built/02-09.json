@@ -9,7 +9,7 @@
   "rules": [
     "A person on the list of who can answer has to give a reason and answer in a terminal.",
     "Retirement does not confirm anything and cannot be undone. If retiring a claim was a mistake, write a new one.",
-    "A claim with a recorded retirement that counts is left out of the active claims, the views and the code checks.",
+    "A claim with a recorded retirement that counts is left out of the active claims and the code checks. The views leave it out the next time ctxdoc render runs.",
     "If the claim says it is retired but no record that counts says who retired it, it is shown in doubt and must be repaired by hand."
   ],
   "try": [

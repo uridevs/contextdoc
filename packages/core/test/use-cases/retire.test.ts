@@ -137,7 +137,7 @@ it('reports a retired status with no retirement record and directs the reader to
   const lint = await lintStore(context.store);
   const checked = await checkClaims(context);
   expect(lint).toHaveLength(1);
-  expect(lint[0]?.problem).toContain(`claim ${claim} is retired, but no record that counts says who retired it`);
+  expect(lint[0]?.problem).toContain(`claim ${claim} says retired, but no record that counts says who retired it`);
   expect(lint[0]?.problem).toContain(confirmed.changeFile);
   expect(lint[0]?.problem).toContain('put back "confirmed"');
   expect(checked).toMatchObject({ checked: 1, toReview: [{ claim, status: 'in-doubt' }], problems: lint });
@@ -250,10 +250,10 @@ it('names an unreadable last retirement answer without adding a contradictory no
   expect(problems[0]?.problem).toContain(`mend ${saved.changeFile}, its last answer, which cannot be read`);
 });
 
-it('tells the reader to restore the claim when its last answer is about something else', async () => {
+it('tells the reader to restore the retirement record when its last answer is about something else', async () => {
   await editClaim({ status: 'retired', answeredIn: 'chg-000000a1' });
   const problems = await lintStore(context.store);
-  expect(problems[0]?.problem).toContain('is not an answer about it: put the claim back from git as it was');
+  expect(problems[0]?.problem).toContain('is not an answer about this claim: put that record back from git as it was; if it was never about this claim, put the claim back');
   expect(problems[0]?.problem).not.toContain('put back "inferred"');
 });
 
@@ -282,7 +282,7 @@ it.each(['changed', 'not-there'] as const)('offers retirement last for code that
   current = state === 'changed' ? 'v1:changed' : { ok: false, reason: 'not-there', problem: 'File is gone' };
   const command = `ctxdoc retire ${claim} --reason '<why>'`;
   const [shown] = (await showCapability(context, capability)).claims;
-  expect(shown?.why?.whatToDo).toContain('Only if the application no longer does this, a person on the list can retire it. It cannot be undone:');
+  expect(shown?.why?.whatToDo).toContain('Only if the application no longer does this, a person on the list can retire it. Retiring cannot be undone:');
   expect(shown?.why?.whatToDo?.includes(command)).toBe(true);
   expect(shown?.why?.whatToDo?.indexOf(command)).toBeGreaterThan(shown?.why?.whatToDo?.indexOf(state === 'changed' ? 'ctxdoc correct' : 'ctxdoc unlink') ?? Infinity);
   const add = (await readCapability(context.store, capability)).claims[0]?.provenance.changeId;

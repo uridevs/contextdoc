@@ -1,5 +1,6 @@
 import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
+import { documentPath } from '../ports/store.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed, retiredBy, type WayBack } from './as-recorded.js';
@@ -107,12 +108,12 @@ function withoutWhoConfirmed(claim: Claim): Claim {
  * With no anchoring the code is not looked at: a claim that is tied to code is not checked, and only the records can
  * put one in doubt.
  */
-export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring, asking: Asking = {}): Promise<ShownClaim[]> {
+export async function shownClaims(claims: readonly { claim: Claim; capability: string }[], recorded: Recorded, anchoring?: Anchoring, asking: Asking = {}): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
-  const looked = claims.filter((claim) => !isShownRetired(claim, recorded) && retirementProblem(claim, recorded) === undefined);
+  const looked = claims.map(({ claim }) => claim).filter((claim) => !isShownRetired(claim, recorded) && retirementProblem(claim, recorded) === undefined);
   // Also at the code of the ties that they lack: what to do depends on it.
   const found = anchoring === undefined ? undefined : await lookAt([...looked, ...looked.map((claim) => tiesPutBack(claim, recorded))], anchoring);
-  return claims.map((claim) => shownAs(claim, recorded, found, asking));
+  return claims.map(({ claim, capability }) => shownAs(claim, recorded, found, asking, documentPath('capability', capability)));
 }
 
 /** How a tie is now, in the few words that a question needs. Code that a claim cannot be tied to counts as not there, and what cannot be compared, as what cannot be read. */
@@ -173,9 +174,9 @@ function wayBackAsAsked(claim: Claim, recorded: Recorded, toMend: readonly CodeT
   return isAllLetGo ? 'after-this-yes' : 'not-after-this-yes';
 }
 
-function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, asking: Asking = {}): ShownClaim {
+function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, asking: Asking = {}, claimFile?: string): ShownClaim {
   if (isShownRetired(claim, recorded)) return claim;
-  const retirement = retirementProblem(claim, recorded, asking.retiring === true ? 'cause' : 'display');
+  const retirement = retirementProblem(claim, recorded, asking.retiring === true ? 'cause' : 'display', claimFile);
   if (retirement !== undefined) {
     return { ...withoutWhoConfirmed(claim), status: 'in-doubt', why: { records: [retirement], code: [], tests: [] } };
   }

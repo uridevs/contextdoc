@@ -71,14 +71,14 @@ async function prepare(context: RetireContext, { claim: id, reason }: RetireInpu
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
-  assertRetirementAllows(claim, recorded, true);
+  assertRetirementAllows(claim, recorded, capability.id, true);
   if (claim.status === 'proposed') throw new CommandError(`${id} is proposed and cannot be retired. Nothing was saved`);
   assertReason(reason);
 
   const anchoring = typeof context.anchoring === 'function' ? await context.anchoring() : context.anchoring;
   const asking = { retiring: true } as const;
   const ties = anchoring === undefined ? undefined : await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, asking);
-  const shown = ties?.shown ?? (await shownClaims([claim], recorded, undefined, asking))[0];
+  const shown = ties?.shown ?? (await shownClaims([{ claim, capability: capability.id }], recorded, undefined, asking))[0];
   if (shown === undefined) throw new Error('the claim was not shown');
   const state = (tie: Claim['anchors'][number] | NonNullable<Claim['tests']>[number]): RetireTie['is'] => ties?.nowOf(tie).is ?? 'not-looked-at';
   const { confirmedBy, confirmedAt } = shown.provenance;

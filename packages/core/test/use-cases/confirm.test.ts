@@ -525,7 +525,7 @@ describe('a claim that is not shown as inferred', () => {
       await edit('capability', pricing, 'status: inferred', `status: ${status}`);
       await edit('change', '2026-12-17-chg-00000003', 'status: inferred', `status: ${status}`);
       expect(await refused(() => askToConfirm(context, choice))).toContain(status === 'retired'
-        ? `${choice} is retired, but no record that counts says who retired it`
+        ? `${choice} says retired, but no record that counts says who retired it`
         : `${choice} is proposed, and only a claim that is inferred can be confirmed`);
       await edit('capability', pricing, `status: ${status}`, 'status: inferred');
       await edit('change', '2026-12-17-chg-00000003', `status: ${status}`, 'status: inferred');

@@ -174,11 +174,16 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
   const unreadable = ties.filter(({ is }) => is === 'cannot-be-read').length;
   if (changed > 0) line(changed === 1 ? '  One tie changed or is not there: see above.' : `  ${String(changed)} of its ties changed or are not there: see above.`);
   if (unreadable > 0) line(`  ${String(unreadable)} of its ties cannot be read or compared: see above.`);
-  if (ties.some(({ is }) => is === 'not-looked-at')) line('  Its ties were not checked because there is no repository.');
-  if (recordTies.length > 0) line('  Its records also disagree about its ties: see above.');
-  why.filter((cause) => !aboutTies(cause)).forEach((one) => { line(`  ${one}`); });
+  const notChecked = ties.some(({ is }) => is === 'not-looked-at');
+  if (notChecked) line('  Its ties were not checked because there is no repository.');
+  const otherReasons = why.filter((cause) => !aboutTies(cause));
+  if (recordTies.length > 0) {
+    const also = changed > 0 || unreadable > 0 || notChecked || otherReasons.length > 0 ? ' also' : '';
+    line(`  Its records${also} disagree about its ties: see above.`);
+  }
+  otherReasons.forEach((one) => { line(`  ${one}`); });
   line(`Reason: ${reason}`);
-  line('A yes takes this claim out of show and the views, and check no longer looks at its code. It stays in the list of retired claims.');
+  line('A yes takes this claim out of show, and out of the views the next time ctxdoc render runs. check no longer looks at its code. It stays in the list of retired claims.');
   line(retirementIsFinal);
   line(answersAs(name));
 }

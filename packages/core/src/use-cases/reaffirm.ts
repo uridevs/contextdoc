@@ -122,7 +122,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason, newText }: 
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
-  assertRetirementAllows(claim, recorded);
+  assertRetirementAllows(claim, recorded, capability.id);
   assertReason(reason);
   const correcting = newText !== undefined;
   const { shown, nowOf, toMend } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, { reviewing: correcting ? 'correct' : 'reaffirm' });

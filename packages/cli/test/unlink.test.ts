@@ -129,10 +129,11 @@ describe('retirement through the answer terminal', () => {
     expect(question).toContain(`has not changed): ${order}`);
     expect(question).toContain('Its code is there and has not changed.');
     expect(question).toContain(`Reason: ${reason}`);
-    expect(question).toContain('A yes takes this claim out of show and the views, and check no longer looks at its code. It stays in the list of retired claims.');
+    expect(question).toContain('A yes takes this claim out of show, and out of the views the next time ctxdoc render runs. check no longer looks at its code. It stays in the list of retired claims.');
     expect(question.indexOf('Retiring cannot be undone')).toBeLessThan(question.indexOf(`Retire ${bulk}?`));
     expect(question.indexOf('Retiring cannot be undone')).toBeGreaterThan(question.indexOf(`Reason: ${reason}`));
-    expect((await run(['retire', '--help'])).stdout.replace(/\s+/g, ' ')).toContain('Retiring cannot be undone. If it was a mistake, write a new claim.');
+    const help = (await run(['retire', '--help'])).stdout.replace(/\s+/g, ' ');
+    expect(help).toMatch(/Keeps the claim and records who retired it, when and why\..*Retiring cannot be undone\. If it was a mistake, write a new claim\./);
     expect(await stored()).toEqual(before);
   });
 
@@ -147,7 +148,20 @@ describe('retirement through the answer terminal', () => {
     expect(result).toMatchObject({ code: 0, stderr: '' });
     const screen = whole(result);
     expect(screen).toContain(`not checked: no repository): ${order}`);
+    expect(screen).toContain('Status now: not-checked\n  Its ties were not checked because there is no repository.');
     expect(screen).not.toContain('has not changed');
+  });
+
+  it('does not say also when the records of its ties are the only cause', async () => {
+    const text = await readFile(at(capability), 'utf8');
+    const [tie = ''] = new RegExp(` +- target: ${order}\n +mode: body\n.*\n(?= +tests:\n +- target: ${taxTest})`).exec(text) ?? [];
+    expect(tie).not.toBe('');
+    await edit(capability, `${tie}    tests:\n      - target: ${taxTest}`, `    tests:\n      - target: ${taxTest}`);
+    await edit(capability, 'anchors:\n    tests:', 'anchors: []\n    tests:');
+    const result = await run(['retire', tax, '--reason', reason], { answer: no });
+    expect(result).toMatchObject({ code: 1, stderr: '' });
+    expect(whole(result)).toContain('Status now: in-doubt, not tied\n  Its records disagree about its ties: see above.\nReason:');
+    expect(whole(result)).not.toContain('Its records also disagree');
   });
 
   it('shows who confirmed the text when it matches, and the old text only when it was edited', async () => {
@@ -209,11 +223,17 @@ describe('retirement through the answer terminal', () => {
   });
 
   it('keeps retired claims out of active show output and views, and lists the recorded retirement', async () => {
+    expect((await run(['render', 'order-pricing'])).code).toBe(0);
+    const product = at('.contextdoc/views/order-pricing.product.md');
+    const beforeRender = await readFile(product, 'utf8');
+    expect(beforeRender).toContain(bulk);
     expect(await run(args)).toMatchObject({ code: 0, stderr: '' });
+    expect(await readFile(product, 'utf8')).toBe(beforeRender);
     const active = await run(['show', 'order-pricing']);
     expect(active.stdout).not.toContain(bulk);
     expect(active.stdout).toContain('Retired claims: 1. To list it:');
     expect(active.stdout.indexOf('Retired claims: 1')).toBeGreaterThan(active.stdout.indexOf('Claims:\n'));
+    expect(active.stdout.indexOf('Retired claims: 1')).toBeGreaterThan(active.stdout.lastIndexOf('\n- clm-'));
     expect(active.stdout).toContain('ctxdoc show order-pricing --retired');
     const activeJson = await run(['show', 'order-pricing', '--json']);
     expect(activeJson.stdout).not.toContain(bulk);
@@ -284,12 +304,18 @@ describe('retirement through the answer terminal', () => {
         expect.soft(disputed?.why?.records.join(), command.join(' ')).toContain(cause);
         expect.soft(disputed?.why?.records.join(), command.join(' ')).toContain(repair);
         expect.soft(shown).not.toHaveProperty('retiredCount');
+        if (kind === 'confirmed by hand') {
+          expect.soft(human.stdout).not.toMatch(/confirmed by Pedro Example/i);
+          expect.soft(disputed).not.toHaveProperty('provenance.confirmedBy');
+          expect.soft(disputed).not.toHaveProperty('provenance.confirmedAt');
+        }
       }
       expect((await run(['render', 'order-pricing'])).code).toBe(0);
       for (const audience of ['product', 'technical']) {
         const view = await readFile(at(`.contextdoc/views/order-pricing.${audience}.md`), 'utf8');
         expect.soft(view).toContain(`_(in-doubt, ${bulk})_`);
         expect.soft(view).toContain(cause);
+        if (kind === 'confirmed by hand') expect.soft(view).not.toMatch(/confirmed by Pedro Example/i);
       }
       const checked = await run(['check']);
       expect.soft(checked.code).toBe(1);
@@ -311,7 +337,8 @@ describe('retirement through the answer terminal', () => {
       ]) {
         const refusal = await run(command);
         expect(refusal).toMatchObject({ code: 2, asked: [] });
-        expect(joined(refusal.stderr)).toContain(`${bulk} is retired, but ${cause}`);
+        expect(joined(refusal.stderr)).toContain(`${bulk} says retired, but ${cause}`);
+        if (kind.endsWith('by hand')) expect(joined(refusal.stderr)).toContain('in capabilities/order-pricing.yaml');
       }
       expect(await stored()).toEqual(before);
       if (kind === 'off-list author') {
@@ -340,6 +367,64 @@ describe('retirement through the answer terminal', () => {
     }, 20_000,
   );
 
+  it('explains how to retire again when the last retirement record is lost for ever', async () => {
+    expect((await run(['confirm', bulk])).code).toBe(0);
+    const retired = await run(args);
+    expect(retired.code).toBe(0);
+    const record = /changes\/[^\s]+\.yaml/.exec(joined(retired.stdout))?.[0] ?? '';
+    expect(record).toMatch(/^changes\//);
+    await rm(at(`.contextdoc/${record}`));
+    const lint = await run(['--store', '.contextdoc', 'lint']);
+    expect(lint.code).toBe(1);
+    const say = joined(lint.stdout);
+    expect(say).toContain('If nobody has that record');
+    expect(say).toContain('the status the claim had before retirement in capabilities/order-pricing.yaml');
+    expect(say).toContain(`ctxdoc --store='.contextdoc' retire ${bulk} --reason '<why>'`);
+    await edit(capability, 'status: retired', 'status: confirmed');
+    expect((await run(['--store', '.contextdoc', ...args])).code).toBe(0);
+    expect((await run(['check'])).code).toBe(0);
+    expect((await run(['lint'])).code).toBe(0);
+  });
+
+  it('points to the changed retirement record and restoring it clears the error', async () => {
+    const retired = await run(args);
+    const record = /changes\/[^\s]+\.yaml/.exec(joined(retired.stdout))?.[0] ?? '';
+    expect(record).toMatch(/^changes\//);
+    const path = `.contextdoc/${record}`;
+    const original = await readFile(at(path), 'utf8');
+    await edit(path, `claim: ${bulk}`, `claim: ${tax}`);
+    const lint = await run(['lint']);
+    expect(lint.code).toBe(1);
+    expect(joined(lint.stdout)).toContain('put that record back from git as it was; if it was never about this claim, put the claim back');
+    await writeFile(at(path), original);
+    expect((await run(['check'])).code).toBe(0);
+    expect((await run(['lint'])).code).toBe(0);
+  });
+
+  it.each(['ready', 'no list', 'unreadable record'] as const)('gives usable advice for an off-list retirement: %s', async (state) => {
+    const retired = await run(args);
+    const record = /changes\/[^\s]+\.yaml/.exec(joined(retired.stdout))?.[0] ?? '';
+    expect(record).toMatch(/^changes\//);
+    const author = "Marta O'Example";
+    await edit(`.contextdoc/${record}`, 'name: Pedro Example', `name: ${author}`);
+    if (state === 'no list') await rm(at('.contextdoc/changes/2026-12-17-chg-000000a1.yaml'));
+    if (state === 'unreadable record') await writeFile(at('.contextdoc/changes/2026-12-17-chg-000000zz.yaml'), '[');
+    const lint = await run(['--store', '.contextdoc', 'lint']);
+    expect(lint.code).toBe(1);
+    const say = joined(lint.stdout);
+    if (state === 'ready') {
+      expect(say).toContain('ctxdoc people shows who can answer now. If that person should be on the list');
+      expect(say).toContain(String.raw`ctxdoc --store='.contextdoc' people add 'Marta O'\''Example'`);
+      expect((await run(['--store', '.contextdoc', 'people', 'add', author])).code).toBe(0);
+      expect((await run(['check'])).code).toBe(0);
+      expect((await run(['lint'])).code).toBe(0);
+    } else {
+      expect(say).not.toContain('ctxdoc people add');
+      expect(say).not.toContain('If that person should be on the list');
+      expect(say).toContain(state === 'no list' ? 'ctxdoc people start.' : 'chg-000000zz.yaml.');
+    }
+  });
+
   it('lists none, refuses --retired with --file and reports the count and historical text for several retirements', async () => {
     expect((await run(['show', 'order-pricing', '--retired'])).stdout).toContain('Retired claims: none');
     expect((await run(['show', '--file', pricing, '--retired'])).code).toBe(2);
@@ -358,7 +443,9 @@ describe('retirement through the answer terminal', () => {
   it('uses the selected store in ordinary retirement advice and omits the advice if a record must be mended', async () => {
     await otherQuantity();
     const args = ['--store', '.contextdoc', 'check'];
-    expect(joined((await run(args)).stdout)).toContain(`ctxdoc --store='.contextdoc' retire ${bulk} --reason '<why>'`);
+    const said = joined((await run(args)).stdout);
+    expect(said).toContain('Retiring cannot be undone:');
+    expect(said).toContain(`ctxdoc --store='.contextdoc' retire ${bulk} --reason '<why>'`);
     await writeFile(at('.contextdoc/changes/2026-12-17-chg-000000zz.yaml'), '[');
     const blocked = await run(args);
     expect(joined(blocked.stdout)).toContain('mend first');
@@ -504,7 +591,7 @@ describe('the question', () => {
       `    ctxdoc reaffirm ${bulk} --reason '<why>'`,
       'If the text needs to change: ',
       `    ctxdoc correct ${bulk} --text '<new text>' --reason '<why>'`,
-      'Only if the application no longer does this, a person on the list can retire it. It cannot be undone: ',
+      'Only if the application no longer does this, a person on the list can retire it. Retiring cannot be undone: ',
       `    ctxdoc retire ${bulk} --reason '<why>'`,
       String.raw`  In what you write between the quotes of a command, write each ' in it as '\''`,
       '',

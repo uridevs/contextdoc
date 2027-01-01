@@ -219,7 +219,7 @@ async function findClaimToLink(
   const { claim } = found;
   const recorded = await readRecorded(context.store);
   assertNamesCanBeStored(recorded);
-  assertRetirementAllows(claim, recorded);
+  assertRetirementAllows(claim, recorded, found.capability.id);
   const { kind } = found.claim;
   // A test cannot say why (ADR-0012).
   if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
