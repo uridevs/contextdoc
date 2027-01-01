@@ -8,7 +8,7 @@ import { CommandError } from './command-error.js';
 import { correctionsBefore } from './correction-before.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
-import { filesOfTie, type ClaimRecords } from './as-recorded.js';
+import { filesOfTie, lostCorrectionTextAdvice, type ClaimRecords } from './as-recorded.js';
 import { assertRetirementAllows, lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
 import { asReviewed, leftOnce, testsOnce, tiesLacking, whatComesFirst, whatGoesBack, withItsTies, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
@@ -161,8 +161,13 @@ async function prepare(context: ConfirmContext, { claim: id, reason, newText }: 
     await fileByFile(tests.stay.map((test) => ({ target: test.target, ask: async () => ({ test, its: await testToReaffirm(anchoring, test, beforeOf(test)) }) }))),
   ];
   const replacement = newText === undefined ? undefined : correctionText(newText, claim, shown.status);
+  const why = linesOfReasons(shown).map((line) =>
+    !correcting && line.startsWith('In doubt: it has another text than ') && line.endsWith(lostCorrectionTextAdvice)
+      ? line.slice(0, -lostCorrectionTextAdvice.length)
+      : line,
+  );
   const question: ReaffirmQuestion = {
-    ...{ capability: capability.id, claim, status: shown.status, why: linesOfReasons(shown) },
+    ...{ capability: capability.id, claim, status: shown.status, why },
     code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, whole.anchors), ...notInClaim(its.target, 'anchors') })),
     tests: testsNow.map(({ test, its }) => ({
       ...sources[tests.stay.indexOf(test)],

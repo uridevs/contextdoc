@@ -38,14 +38,25 @@ export function andStoresLost(lost: readonly unknown[]): string[] {
   return lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`];
 }
 
-export function lostCorrectionCount(count: number): string {
-  return `${String(count)} lost correction${count === 1 ? '' : 's'}`;
+export function lostCorrectionCount(count: number, others = false): string {
+  return `${String(count)}${others ? ' other' : ''} lost correction${count === 1 ? '' : 's'}`;
 }
 
 export const lookalikeTexts = 'The texts differ in characters that look alike.';
 
+// Only these letters have the same form as their Latin counterparts. Keep accents in the comparison.
+const sameForm = new Map(Array.from('аеорсхіјѕАВЕКМНОРСТХІЈЅοΑΒΕΖΗΙΚΜΝΟΡΤΥΧ', (letter, index) =>
+  [letter, 'aeopcxijsABEKMHOPCTXIJSoABEZHIKMNOPTYX'.charAt(index)] as const,
+));
+
+export interface ClaimTextComparison {
+  show: (text: string) => string;
+  lookalikes: boolean;
+  looksAlike: (first: string, second: string) => boolean;
+}
+
 /** Give each text one spelling on screen, even if it is printed under more than one label. */
-export function compareClaimTexts(values: readonly (string | undefined)[], hasLostCorrection: boolean): { show: (text: string) => string; lookalikes: boolean } {
+export function compareClaimTexts(values: readonly (string | undefined)[], hasLostCorrection: boolean): ClaimTextComparison {
   const texts = [...new Set(values.filter((value) => value !== undefined))];
   const withoutSpacing = (text: string): string => text.normalize().trim().replace(/\s+/gu, ' ');
   const spaces = (text: string): string[] | null => text.normalize().match(/\s+/gu);
@@ -58,16 +69,33 @@ export function compareClaimTexts(values: readonly (string | undefined)[], hasLo
       .replace(/^ +| {2,}| +$/g, (run) => '{U+0020}'.repeat(run.length));
     return [text, marked];
   }));
-  const onScreen = [...shown.values()].map((text) => visible(text).normalize());
-  return { show: (text) => shown.get(text) ?? text, lookalikes: new Set(onScreen).size < texts.length };
+  const onScreen = new Map([...shown].map(([text, marked]) => {
+    const printed = visible(marked);
+    const key = hasLostCorrection
+      ? printed.normalize('NFD').replace(/[\p{Script=Cyrillic}\p{Script=Greek}]/gu, (letter) => sameForm.get(letter) ?? letter)
+      : printed.normalize();
+    return [text, key];
+  }));
+  return {
+    show: (text) => shown.get(text) ?? text,
+    lookalikes: new Set(onScreen.values()).size < texts.length,
+    looksAlike: (first, second) => first !== second && onScreen.has(first) && onScreen.get(first) === onScreen.get(second),
+  };
 }
 
-export function linesOfLostCorrections(corrections: NonNullable<ReaffirmQuestion['corrections']>, show: (text: string) => string): string[] {
+export function linesOfLostCorrections(
+  corrections: NonNullable<ReaffirmQuestion['corrections']>,
+  { show, looksAlike }: ClaimTextComparison,
+  others: readonly { label: string; text: string }[],
+): string[] {
   return [
     corrections.length === 1 ? 'Lost correction, which the claim does not have:' : 'Lost corrections, which the claim does not have:',
-    ...corrections.flatMap(({ file, name, recordedAt, text, everAdded }) => [
+    ...corrections.flatMap(({ file, name, recordedAt, text, everAdded }, index) => [
       `  ${file} says that ${name}${everAdded ? '' : ' (no record ever added them to the list of who can answer)'} corrected it on ${recordedAt.slice(0, 10)} to:`,
       `    ${show(text)}`,
+      ...[...others, ...corrections.slice(index + 1).map((other) => ({ label: 'another lost correction', text: other.text }))]
+        .filter((other) => looksAlike(text, other.text))
+        .map(({ label }) => `    This lost correction and ${label} look the same, but some of their characters are different.`),
     ]),
   ];
 }

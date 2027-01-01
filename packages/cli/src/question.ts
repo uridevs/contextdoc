@@ -146,7 +146,8 @@ export const retirementIsFinal = 'Retiring cannot be undone. If it was a mistake
 
 export function printRetireQuestion(question: RetireQuestion, line: (line: string) => void): void {
   const { capability, claim, statusWords, why, code, tests, confirmed, textBefore, reason, name, corrections } = question;
-  const { show, lookalikes } = compareClaimTexts([claim.text, textBefore?.text, ...(corrections ?? []).map(({ text }) => text)], corrections !== undefined);
+  const comparison = compareClaimTexts([claim.text, textBefore?.text, ...(corrections ?? []).map(({ text }) => text)], corrections !== undefined);
+  const { show, lookalikes } = comparison;
   const aboutTies = (cause: string): boolean => /^In doubt: it is (?:not )?tied /.test(cause);
   const recordTies = why.filter(aboutTies);
   const state = (is: RetireQuestion['code'][number]['is']): string =>
@@ -183,8 +184,11 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
     line(`  Its records${also} disagree about its ties: see above.`);
   }
   otherReasons.forEach((one) => { line(`  ${one}`); });
-  if (corrections !== undefined) linesOfLostCorrections(corrections, show).forEach(line);
-  if (lookalikes) line(lookalikeTexts);
+  if (corrections !== undefined) linesOfLostCorrections(corrections, comparison, [
+    { label: 'the text in the claim now', text: claim.text },
+    ...(textBefore === undefined || textBefore.text === claim.text ? [] : [{ label: 'the confirmed text', text: textBefore.text }]),
+  ]).forEach(line);
+  else if (lookalikes) line(lookalikeTexts);
   line(`Reason: ${reason}`);
   line('A yes takes this claim out of show, and out of the views the next time ctxdoc render runs. check no longer looks at its code. It stays in the list of retired claims.');
   line(retirementIsFinal);
