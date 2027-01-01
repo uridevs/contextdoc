@@ -102,7 +102,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   };
   // Everything printed goes through one of these two, which mark or escape what is not seen in a text.
   const out = (line: Line): void => {
-    environment.stdout(textOfLines(linesFor(line, environment.terminal?.columns('stdout'))));
+    environment.stdout(textOfLines(linesFor(line, environment.terminal?.columns('stdout'), true, storeOption())));
   };
   const outJson = (value: unknown): void => {
     environment.stdout(`${jsonOf(value, withoutEmail)}\n`);
@@ -112,7 +112,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   const outError = (...lines: Line[]): void => {
     // How to fill in what is between quotes is said once, after the last command that has it.
     const last = lines.findLastIndex(hasToFillIn);
-    environment.stderr(textOfLines(lines.flatMap((line, index) => linesFor(line, environment.terminal?.columns('stderr'), index === last))));
+    environment.stderr(textOfLines(lines.flatMap((line, index) => linesFor(line, environment.terminal?.columns('stderr'), index === last, storeOption()))));
   };
 
   const printProblem = (problem: LintProblem): void => {

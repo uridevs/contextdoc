@@ -20,15 +20,22 @@ export type Line = string | { command: string };
  * A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. A command is
  * never cut: with a line break inside, a shell would run it by halves.
  */
-export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true): string[] {
+export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true, store?: string): string[] {
   if (typeof line !== 'string') return [`    ${visible(line.command)}`];
-  if (columns === undefined) return [visible(line)];
+  const inStore = { found: false };
+  const parts = partsAroundCommands(line, (command) => {
+    inStore.found = true;
+    if (store === undefined) return command;
+    const quoted = `'${store.replaceAll("'", String.raw`'\''`)}'`;
+    return command.replace(/^ctxdoc /, () => `ctxdoc --store=${quoted} `);
+  }).map(visible);
+  if (columns === undefined && !inStore.found) return [visible(line)];
   const cut = (part: string, indent: string): string[] => {
+    if (columns === undefined) return [indent + part];
     const [first = '', ...others] = partsOf(part, roomIn(columns, indent.length), roomIn(columns, goesOn.length));
     return [indent + first, ...others.map((one) => goesOn + one)];
   };
   // The parts at an odd index are the commands that the tool built, each in a line of its own.
-  const parts = partsAroundCommands(line).map(visible);
   const [whole = ''] = parts;
   if (parts.length === 1) return cut(whole, '');
   const printed = parts.flatMap((part, index) => {

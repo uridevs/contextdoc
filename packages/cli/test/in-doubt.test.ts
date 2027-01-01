@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, sym
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAnchoring } from '@contextdoc/anchors';
-import { askToConfirm, askToUnlink, confirmClaim, unlinkClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
+import { CommandError, askToConfirm, askToUnlink, confirmClaim, unlinkClaim, type ConfirmContext, type ShownCapability, type ShownClaim } from '@contextdoc/core';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { createDirectoryStore } from '@contextdoc/store-fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -272,6 +272,117 @@ describe('a claim that a person confirmed', () => {
 });
 
 describe('a claim of which a tie was let go while it was in doubt', () => {
+  it.each(['reaffirm', 'unlink', 'missing code', 'moved code'])('prints a command for the store being checked: %s', async (action) => {
+    const path = "another store's files";
+    await rename(at('.contextdoc'), at(path));
+    const name = 'Pedro Example';
+    execFileSync('git', ['config', 'user.name', name], { cwd: workspace });
+    const store = createDirectoryStore(at(path));
+    const env = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir(), CONTEXTDOC_STORE: undefined, CLAUDE_CODE_CHILD_SESSION: undefined, CODEX_CI: undefined, CLAUDECODE: undefined };
+    const system = systemEnvironment(workspace, env);
+    const context: ConfirmContext = { store, anchoring: createAnchoring(workspace), clock: system.clock, ids: system.ids, nameInGit: () => Promise.resolve(name) };
+    const target = `${pricing}#BULK_QUANTITY`;
+    await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+    const question = await askToUnlink(context, { claim: bulk, targets: [target], tests: [], reason: 'Reviewed the rule.' });
+    const notSaved: typeof store = { ...store, write: (kind, ...args) => kind === 'capability' ? Promise.reject(new CommandError('no room')) : store.write(kind, ...args) };
+    await expect(unlinkClaim({ ...context, store: notSaved }, question)).rejects.toMatchObject({
+      message: expect.stringContaining('only the record of the answer was saved') as string,
+      problems: [expect.stringContaining('to check the claim') as string],
+    });
+    await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
+    if (action === 'missing code') await edit(pricing, 'export const BULK_QUANTITY = 5;', 'export const BULK_QUANTITY_MOVED = 5;');
+
+    async function cli(args: string[], answer = false): Promise<{ code: number; stdout: string; stderr: string }> {
+      let [stdout, stderr] = ['', ''];
+      const code = await runCli(args, {
+        ...system,
+        terminal: { input: true, columns: () => 80, ask: () => answer ? Promise.resolve({ is: 'typed', text: 'y' }) : Promise.reject(new Error('It asked')) },
+        stdout: (text) => { stdout += text; },
+        stderr: (text) => { stderr += text; },
+      });
+      return { code, stdout, stderr };
+    }
+
+    const oldTarget = 'dispatch.ts#dispatch';
+    const movedTarget = 'shipping.ts#dispatch';
+    if (action === 'moved code') {
+      await writeFile(at('dispatch.ts'), 'export function dispatch() { return 1; }\n');
+      expect((await cli(['--store', path, 'link', bulk, oldTarget])).code).toBe(0);
+      await rename(at('dispatch.ts'), at('shipping.ts'));
+    }
+
+    const check = () => cli(['--store', path, 'check']);
+    const lint = await cli(['--store', path, 'lint']);
+    expect(lint.code).toBe(1);
+    expect(lint.stdout).toMatch(/^ {4}ctxdoc --store=.+ check$/m);
+    expect(lint.stdout).not.toMatch(/^ {4}ctxdoc .* (reaffirm|unlink) /m);
+    const printed = await check();
+    expect(printed).toMatchObject({ code: 1, stderr: '' });
+    function commandFrom(stdout: string, operation: string, arg = operation === 'unlink' ? target : '--reason'): string {
+      const line = stdout.split('\n').find((one) => one.startsWith('    ctxdoc --store=') && one.includes(` ${operation} ${bulk}${arg === '' ? '' : ` ${arg}`}`));
+      expect(line).toBeDefined();
+      return (line ?? '').trim().replace(/^ctxdoc /, '').replace("'<why>'", "'Reviewed the rule.'");
+    }
+    async function followCommand(command: string): Promise<void> {
+      const argv = execFileSync('bash', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { env, encoding: 'utf8' }).split('\0').slice(0, -1);
+      expect(await cli(argv, true)).toMatchObject({ code: 0, stderr: '' });
+    }
+    const follow = (stdout: string, operation: string): Promise<void> => followCommand(commandFrom(stdout, operation));
+    if (action === 'moved code') {
+      const inQuestion = await cli(['--store', path, 'reaffirm', bulk, '--reason', 'Reviewed the rule.']);
+      expect(inQuestion.code).toBe(2);
+      const finish = commandFrom(inQuestion.stderr, 'reaffirm');
+      await followCommand(`${commandFrom(printed.stdout, 'link', '')} ${movedTarget}`);
+      await followCommand(commandFrom(printed.stdout, 'unlink', oldTarget));
+      await followCommand(finish);
+      expect((await check()).code).toBe(0);
+      await edit('shipping.ts', 'return 1', 'return 2');
+      const changed = await check();
+      expect(changed.code).toBe(1);
+      expect(changed.stdout.replace(/\n {6}/g, '')).toContain(`Code: ${movedTarget}: has changed`);
+      return;
+    }
+    await follow(printed.stdout, action === 'reaffirm' ? action : 'unlink');
+    const after = await check();
+    expect(after.stdout).not.toContain('left the claim in doubt and names that tie');
+    if (action === 'reaffirm') expect(after).toMatchObject({ code: 0, stdout: 'Nothing to review: 9 claims checked.\n' });
+    else {
+      expect(after.code).toBe(1);
+      expect(after.stdout).toContain('Status: in doubt');
+      if (action === 'missing code') await edit(pricing, 'export const BULK_QUANTITY_MOVED = 5;', 'export const BULK_QUANTITY = 5;');
+      await follow((await check()).stdout, 'reaffirm');
+      expect((await check()).code).toBe(0);
+      if (action === 'unlink') {
+        expect((await cli(['--store', path, 'link', bulk, target])).code).toBe(0);
+        const again = await check();
+        expect(again.code).toBe(1);
+        await follow(again.stdout, 'reaffirm');
+        expect((await check()).code).toBe(0);
+        expect((await cli(['--store', path, 'unlink', bulk, target, '--reason', 'Reviewed the rule.'], true)).code).toBe(0);
+        expect((await cli(['--store', path, 'link', bulk, target])).code).toBe(0);
+        expect((await check()).code).toBe(0);
+      }
+    }
+  }, 20_000);
+
+  it('gives applicable advice when only an answer was saved', async () => {
+    const store = createDirectoryStore(at('.contextdoc'));
+    const system = systemEnvironment(workspace);
+    const context: ConfirmContext = { store, anchoring: createAnchoring(workspace), clock: system.clock, ids: system.ids, nameInGit: () => Promise.resolve('Pedro Example') };
+    await confirmClaim(context, await askToConfirm(context, bulk));
+    const target = `${pricing}#BULK_QUANTITY`;
+    await edit(pricing, 'BULK_QUANTITY = 5', 'BULK_QUANTITY = 6');
+    const question = await askToUnlink(context, { claim: bulk, targets: [target], tests: [], reason: 'Reviewed the rule.' });
+    const notSaved: typeof store = { ...store, write: (kind, ...args) => kind === 'capability' ? Promise.reject(new CommandError('no room')) : store.write(kind, ...args) };
+    const caught: unknown = await unlinkClaim({ ...context, store: notSaved }, question).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(CommandError);
+    if (!(caught instanceof CommandError)) throw new Error('answer was saved');
+    expect(caught.problems.join()).toContain('to check the claim');
+    expect(caught.problems.join()).not.toContain('what the first record left in doubt');
+    await edit(pricing, 'BULK_QUANTITY = 6', 'BULK_QUANTITY = 5');
+    expect((await run('check')).code).toBe(0);
+  });
+
   it('is in doubt in every place that prints it, which say since which record, also when the code goes back', async () => {
     const context: ConfirmContext = {
       store: createDirectoryStore(at('.contextdoc')),

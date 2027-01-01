@@ -173,16 +173,18 @@ const notYet = 'ctxdoc reaffirm cannot be done yet, and what to do with this cla
 const wasLetGoIn = (target: string, file: string, other: string): string =>
   `is not tied to ${target}, and ${file} has that tie. ${other} let it go, and is not among the answers that the claim goes back to: a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink`;
 const inLint = (line: string): string => line.replace(aYes, sends).replace(notYet, sends);
+const answerNames = (target: string, file: string): string => `is tied to ${target}, and ${file} left the claim in doubt and names that tie`;
+const canUnlink = (target: string, file: string): string => `${answerNames(target, file)}. If the claim should not have that tie, let it go: ctxdoc unlink ${rule} ${target} --reason '<why>'`;
 /** Lint and check name it, with the claim, the target and the file, and show and the views have the claim in doubt. */
 async function isNamed(...reasons: readonly string[]): Promise<void> {
   const wrong = reasons.map((reason) => `capabilities/${pricing}.yaml: claim ${rule} ${reason}`);
-  expect(await problems()).toEqual(wrong.map((line) => inLint(line)));
+  expect((await problems()).map(unmarked)).toEqual(wrong.map((line) => inLint(line).replace(/\. If the claim should not have that tie, let it go: .+$/, '. To see what to do, run: ctxdoc check')));
   const checked = await checkClaims({ store, anchoring });
-  expect(checked.problems.map(({ file, problem }) => `${file}: ${problem}`)).toEqual(wrong);
-  expect(checked.toReview).toMatchObject([{ claim: rule, status: 'in-doubt', records: reasons }]);
+  expect(checked.problems.map(({ file, problem }) => `${file}: ${unmarked(problem)}`)).toEqual(wrong);
+  expect(checked.toReview.map((one) => ({ ...one, records: one.records.map(unmarked) }))).toMatchObject([{ claim: rule, status: 'in-doubt', records: reasons }]);
   const claim = await shown();
   expect(claim.status).toBe('in-doubt');
-  expect(linesOfWhy(claim).filter((line) => line.startsWith('In doubt: it'))).toEqual(reasons.map((reason) => `In doubt: it ${reason}`));
+  expect(linesOfWhy(claim).filter((line) => line.startsWith('In doubt: it')).map(unmarked)).toEqual(reasons.map((reason) => `In doubt: it ${reason}`));
   await renderStoreViews({ store, anchoring });
   for (const view of ['product', 'technical']) expect(await store.read('view', `${pricing}.${view}`)).toMatch(new RegExp(`_\\(in-doubt, (not tied, )?${rule}\\)_`));
 }
@@ -190,6 +192,226 @@ async function nothingIsNamed(status = 'inferred'): Promise<void> {
   expect(await problems()).toEqual([]);
   expect(await shown()).toMatchObject({ status });
 }
+
+it('names the tie and answer in a review and clears the review after reaffirming', async () => {
+  await link([price]);
+  await confirm();
+  await link([notice]);
+  const before = await claimNow();
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+
+  const says = answerNames(notice, answer);
+  expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(`${says}. To see what to do, run: ctxdoc check`)]);
+  const checked = await checkClaims({ store, anchoring });
+  expect(checked.problems).toHaveLength(1);
+  expect(checked.problems[0]?.problem).toContain(says);
+  expect(checked.toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
+  expect(await shown()).toMatchObject({ status: 'in-doubt' });
+  await renderStoreViews({ store, anchoring });
+  for (const view of ['product', 'technical']) expect(await store.read('view', `${pricing}.${view}`)).toContain(says.replace('#', '\\#'));
+  expect(await claimNow()).toEqual(before);
+  await confirmAsStillTrue();
+  await nothingIsNamed('confirmed');
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  await nothingIsNamed('confirmed');
+});
+
+it('keeps the review settled for a test after it is tied again', async () => {
+  await link([price]);
+  await confirm();
+  await linkTest(taxTest);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(price, 'changed');
+    answer = await letGo({ tests: [taxTest] });
+    code.set(price, 'sum');
+    await linkTest(taxTest);
+  });
+  expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(answerNames(taxTest, answer))]);
+  await letGo({ tests: [taxTest] });
+  await confirmAsStillTrue();
+  await linkTest(taxTest);
+  expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(answerNames(taxTest, answer))]);
+  await confirmAsStillTrue();
+  await letGo({ tests: [taxTest] });
+  await linkTest(taxTest);
+  await nothingIsNamed('confirmed');
+});
+
+it.each(['available', 'missing', 'known lost'])('checks the earlier record when it is %s', async (history) => {
+  await link([price]);
+  await confirm();
+  await link([notice]);
+  let branch = '';
+  let acknowledged = '';
+  let answer = '';
+  await leftOut(async () => {
+    branch = await letGo({ targets: [notice] });
+    await confirmAsStillTrue();
+    acknowledged = (await store.list('change')).at(-1) ?? '';
+    await link([notice]);
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+    code.set(notice, 'twice');
+  });
+  await confirmAsStillTrue();
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  if (history !== 'available') deleted.add(nameOf(branch));
+  if (history === 'known lost') {
+    const read = parseDocument('changeRecord', (await store.read('change', acknowledged)) ?? '');
+    if (!read.ok || !('status' in read.value)) throw new Error('answer record is missing');
+    const delta = read.value.delta.map((op) => op.op === 'reaffirm' && op.after !== undefined ? { ...op, lost: [op.after] } : op);
+    await store.write('change', acknowledged, serializeDocument('changeRecord', { ...read.value, delta }));
+  }
+  if (history === 'missing') expect((await problems()).map(unmarked)).toEqual([expect.stringContaining(answerNames(notice, answer))]);
+  else await nothingIsNamed('confirmed');
+});
+
+it('does not offer to let go of a different tie while code cannot be read', async () => {
+  await link([price]);
+  await confirm();
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+    code.set(notice, 'twice');
+  });
+  code.set(price, 'unreadable');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([answerNames(notice, answer)]);
+});
+
+it('keeps a review open when another answer only lets go of ties', async () => {
+  await link([price, whole]);
+  await confirm();
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+    await letGo({ targets: [whole] });
+  });
+  code.set(notice, 'twice');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([canUnlink(notice, answer)]);
+});
+
+it('distinguishes keeping a tie from confirming it', async () => {
+  await link([price, whole]);
+  await confirm();
+  await link([notice]);
+  const before = await claimNow();
+  await letGo({ targets: [whole] });
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    await editClaim(() => before);
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([canUnlink(notice, answer)]);
+});
+
+it('names a test of the claim as well as a piece of code', async () => {
+  await link([price]);
+  await confirm();
+  await link([notice]);
+  await linkTest(taxTest);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+  const { why } = await shown();
+  expect(why?.records.map(unmarked)).toEqual([
+    canUnlink(notice, answer),
+    `${answerNames(taxTest, answer)}. If the claim should not have that tie, let it go: ctxdoc unlink ${rule} --test '${taxTest}' --reason '<why>'`,
+  ]);
+});
+
+it('continues a review until reaffirmed without naming its current answer twice', async () => {
+  await link([price, notice]);
+  await confirm();
+  code.set(notice, 'once');
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  expect(await problems()).toEqual([]);
+  expect(await shown()).toMatchObject({ status: 'in-doubt' });
+});
+
+it('reviews a tie added after the most recent answer about that tie let it go', async () => {
+  await link([price, notice]);
+  await confirm();
+  const before = await claimNow();
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    await editClaim(() => before);
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([canUnlink(notice, answer)]);
+});
+
+it('does not name a doubt acknowledged in a later answer', async () => {
+  await link([price]);
+  await confirm();
+  await confirmAsStillTrue();
+  const reaffirmed = (await store.list('change')).at(-1) ?? '';
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+  const recorded = parseDocument('changeRecord', (await store.read('change', reaffirmed)) ?? '');
+  const doubt = parseDocument('changeRecord', (await store.read('change', nameOf(answer).replace(/\.yaml$/, ''))) ?? '');
+  if (!recorded.ok || !doubt.ok || !('status' in recorded.value)) throw new Error('an answer is not there');
+  const delta = recorded.value.delta.map((operation) => operation.op === 'reaffirm' ? { ...operation, lost: [doubt.value.id] } : operation);
+  await store.write('change', reaffirmed, serializeDocument('changeRecord', { ...recorded.value, delta }));
+  await nothingIsNamed('confirmed');
+});
+
+it.each([true, false])('does not name a settled answer in a review (tie confirmed: %s)', async (confirmed) => {
+  await link(confirmed ? [price, notice] : [price]);
+  await confirm();
+  if (!confirmed) await link([notice]);
+  await leftOut(async () => {
+    if (confirmed) code.set(notice, 'once');
+    await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+  await nothingIsNamed('confirmed');
+});
+
+it.each(['an earlier answer is missing', 'an answer already resolved it', 'the claim is retired'])('limits the review when %s', async (condition) => {
+  await link([price]);
+  const first = await confirm();
+  await confirmAsStillTrue();
+  await link([notice]);
+  await leftOut(async () => {
+    code.set(notice, 'once');
+    await letGo({ targets: [notice] });
+    code.set(notice, 'twice');
+    if (condition === 'an answer already resolved it') await confirmAsStillTrue();
+  });
+  if (condition === 'an earlier answer is missing') deleted.add(nameOf(first));
+  if (condition === 'the claim is retired') await editClaim((claim) => ({ ...claim, status: 'retired' }));
+  expect((await problems()).join('\n')).not.toContain('left the claim in doubt and names that tie');
+  if (condition === 'an answer already resolved it') await nothingIsNamed('confirmed');
+});
 
 describe('a tie that is not in the claim, and whose code is gone', () => {
   const gone = `${notice}: the code is no longer there`;
@@ -365,7 +587,7 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
     await leftOut(async () => { other = await letGo({ targets: [notice] }); });
     await takeOut(notice);
     // The claim of the side that was kept does not have it, so there is nothing to put back from git.
-    await isNamed(wasLetGoIn(notice, file, other));
+    await isNamed(wasLetGoIn(notice, file, other), canUnlink(price, other));
     await confirmAsStillTrue();
     await nothingIsNamed('confirmed');
   });
@@ -445,9 +667,10 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
   it('and the yes of reaffirm is what is said when only a record has the doubt, which that yes ends', async () => {
     await link([price, notice]);
     const file = await linkTest(taxTest);
-    await leftOut(async () => { code.set(price, 'x'); await letGo({ targets: [price] }); code.set(price, 'sum'); });
+    let answer = '';
+    await leftOut(async () => { code.set(price, 'x'); answer = await letGo({ targets: [price] }); code.set(price, 'sum'); });
     await takeOut(taxTest);
-    await isNamed(isNot(taxTest, file));
+    await isNamed(isNot(taxTest, file), canUnlink(price, answer), canUnlink(notice, answer));
     await confirmAsStillTrue();
     await nothingIsNamed('confirmed');
   });

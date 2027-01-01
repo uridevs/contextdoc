@@ -1,7 +1,8 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
-import { asCommand, visible } from '../model/texts.js';
+import { asCommand } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
+import { reaffirmIt, unlinkIt, why } from './answer-commands.js';
+import { answersBack, doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -53,7 +54,27 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   // One that an answer already said is lost is not named as missing any more.
   const stored = saidToBeLost(claim, recorded.byClaim.get(claim.id));
   const isLost = lostRecordsOf(claim, recorded).some(({ change }) => !stored.has(change)) ? 'what is missing cannot be put back and ' : '';
-  return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id)}`;
+  return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id, inReview(claim, recorded))}`;
+}
+
+/** Whether the claim is still being reviewed for an answer left out, even after letting a tie go. */
+function inReview(claim: Claim, recorded: Recorded): boolean {
+  const its = recorded.byClaim.get(claim.id);
+  if (doubtsLeftOut(claim, its).length > 0) return true;
+  if (claim.status !== 'in-doubt' || its === undefined) return false;
+  const { answers } = answersBack(claim, its);
+  const later = new Set<string>();
+  for (const group of answers) {
+    group.forEach(({ change }) => { later.add(change); });
+    for (const { answer } of group) {
+      if (answer.op !== 'unlink' || answer.status !== 'in-doubt') continue;
+      const before = { ...claim, anchors: [...answer.anchors, ...(answer.from.anchors ?? [])], tests: [...(answer.tests ?? []), ...(answer.from.tests ?? [])] };
+      if (answer.after === undefined) delete before.answeredIn;
+      else before.answeredIn = answer.after;
+      if (doubtsLeftOut(before, { ...its, answers: its.answers.filter(({ change }) => !later.has(change)) }).length > 0) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -102,7 +123,7 @@ export function wayBackOfATie(claim: Claim, recorded: Recorded, toMend: readonly
 /** What comes before a reaffirm of a claim that is confirmed or in doubt, or undefined when it can be done. Who asks is not looked at. */
 export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[]): ComesFirst | undefined {
   const whole = withItsTies(claim, recorded);
-  return codeFirst(claim, toMend) ?? codeOfNoneFirst(claim, whole, recorded) ?? recordsFirst(claim, whole, recorded);
+  return codeFirst(claim, toMend, toMend.length > 0 && inReview(claim, recorded)) ?? codeOfNoneFirst(claim, whole, recorded) ?? recordsFirst(claim, whole, recorded);
 }
 
 /**
@@ -135,39 +156,22 @@ export function withItsTies(claim: Claim, recorded: Recorded): Claim {
   return { ...claim, anchors: [...claim.anchors, ...anchors], ...(tests.length > 0 && { tests: [...(claim.tests ?? []), ...tests] }) };
 }
 
-const why = "--reason '<why>'";
-export const reaffirmIt = (id: string): string => asCommand(`ctxdoc reaffirm ${id} ${why}`);
-
-/**
- * The command that lets go of those, to be copied. Between single quotes a shell reads nothing but a single quote, so what cannot
- * be seen is all that is left for the person to write. A target that starts with a hyphen would be read as an option, so it goes after --.
- */
-export function unlinkIt(id: string, { code = [], tests = [] }: { code?: readonly string[]; tests?: readonly string[] }): string {
-  const quoted = (its: string): string => `'${its.replaceAll("'", String.raw`'\''`)}'`;
-  const named = (target: string, inWords: string): string => {
-    if (visible(target) !== target) return quoted(inWords);
-    return /^[\w./@+][\w./@+#-]*$/.test(target) ? target : quoted(target);
-  };
-  const last = code.filter((target) => target.startsWith('-')).map((target) => quoted(visible(target) === target ? target : '<that code>'));
-  const those = [...code.filter((target) => !target.startsWith('-')).map((target) => named(target, '<that code>')), ...tests.map((target) => `--test ${named(target, '<that test>')}`)];
-  return asCommand(['ctxdoc unlink', id, ...those, why, ...(last.length === 0 ? [] : ['--', ...last])].join(' '));
-}
-
 /** Whatever its status is: one that is in doubt for some of its code can have other code that is not there. */
-function codeFirst({ id }: Claim, toMend: readonly CodeToMend[]): ComesFirst | undefined {
+function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolean): ComesFirst | undefined {
   if (toMend.length === 0) return undefined;
   const those = (which: CodeToMend['is']): CodeToMend[] => toMend.filter(({ is, target }, index) => is === which && toMend.findIndex((one) => one.target === target) === index);
   const said = (its: readonly CodeToMend[]): string[] => its.map(({ target, problem }) => `${target}: ${problem}`);
   const [notRead, notThere] = [those('cannot-be-read'), those('not-there')];
-  const letGo = (its: readonly CodeToMend[]): string => unlinkIt(id, { code: its.map(({ target }) => target) });
+  const letGo = (its: readonly CodeToMend[]): string => unlinkIt(id, { code: its.map(({ target }) => target) }, inStore);
+  const link = inStore ? asCommand(`ctxdoc link ${id}`, true) : `ctxdoc link ${id}`;
   const steps = [
     // Until that is mended, unlink lets go of nothing else.
     ...(notRead.length === 0 ? [] : [{ its: notRead, step: `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ${letGo(notRead)}` }]),
-    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `tie the claim to where the code that is not there is now, with ctxdoc link ${id} and that code, and then let go of where it was: ${letGo(notThere)}` }]),
+    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `tie the claim to where the code that is not there is now, with ${link} and that code, and then let go of where it was: ${letGo(notThere)}` }]),
   ];
   return {
     message: `${id} cannot be reaffirmed, because some of its code is not there, or cannot be read or compared. Nothing was saved`,
-    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, if it is still true: ${reaffirmIt(id)}`],
+    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, if it is still true: ${reaffirmIt(id, inStore)}`],
     whatToDo: steps.map(({ step }) => step).join('. Then '),
   };
 }

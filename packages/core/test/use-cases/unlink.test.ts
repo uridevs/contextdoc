@@ -601,11 +601,14 @@ describe('a tie that was changed by hand before another one was let go', () => {
 
 // No message leads out of a doubt that is stored.
 describe('the messages about a claim that was left in doubt', () => {
+  const toCheck = '. To see what to do, run: ctxdoc check';
+  const answerNames = (answer: string, target: string): string => `claim ${rule} is tied to ${target}, and changes/${answer}.yaml left the claim in doubt and names that tie`;
   /** What check and lint say of it, once it is sure that both name the same and that it is shown in doubt. */
   async function messages(): Promise<string> {
-    const lint = (await lintStore(store)).map(({ problem }) => problem);
+    const lint = (await lintStore(store)).map(({ problem }) => unmarked(problem));
     const { problems, toReview } = await checkClaims({ store, anchoring });
-    expect(asLintNames(problems).map(({ problem }) => problem)).toEqual(lint.map((one) => one.replace(/, and ctxdoc check says what to do$/, '')));
+    const likeLint = asLintNames(problems).map(({ problem }) => unmarked(problem).replace(/(left the claim in doubt and names that tie).*$/, `$1${toCheck}`));
+    expect(likeLint).toEqual(lint.map((one) => one.replace(/, and ctxdoc check says what to do$/, '')));
     expect(toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');
@@ -644,7 +647,7 @@ describe('the messages about a claim that was left in doubt', () => {
   // Somebody wrote another status over the doubt: the record that left it so still counts for what they say.
   describe.each([['inferred', false], ['confirmed', true]])('and was %s before, with "inferred" written over the doubt', (_, wasConfirmed) => {
     const leadsOut = /put back "(inferred|confirmed)"|take .* out|add it again|confirm it again|If nobody has/;
-    const lintNow = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    const lintNow = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => unmarked(problem));
     let left: string;
 
     beforeEach(async () => {
@@ -665,16 +668,15 @@ describe('the messages about a claim that was left in doubt', () => {
       await edit('capability', pricing, `    answeredIn: ${idOf(left)}\n`, '');
       const back = 'put the claim back from git as it was. Without that it stays in doubt until a person on the list of who can answer says that it is still true, and ctxdoc check says what to do';
       const isLetGo = `claim ${rule} is not tied to ${price}, and changes/${linked}.yaml has that tie. changes/${left}.yaml let it go, and is not among the answers that the claim goes back to: ctxdoc check says what to do`;
-      expect(await lintNow()).toEqual(
-        wasConfirmed
-          ? [
-              `claim ${rule} says who confirmed it or when, and names no answer: ${back}`,
-              `claim ${rule} is tied to ${bulkTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
-              `claim ${rule} is tied to ${taxTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
-              isLetGo,
-            ]
-          : [isLetGo],
-      );
+      expect(await lintNow()).toEqual([
+        ...(wasConfirmed ? [
+          `claim ${rule} says who confirmed it or when, and names no answer: ${back}`,
+          `claim ${rule} is tied to ${bulkTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
+          `claim ${rule} is tied to ${taxTest} with another acceptedIn than changes/${linked}.yaml: ${back}`,
+        ] : []),
+        isLetGo,
+        ...[notice, whole, bulkTest, taxTest].map((target) => answerNames(left, target) + toCheck),
+      ]);
       expect(await messages()).not.toMatch(leadsOut);
     });
 
@@ -727,21 +729,32 @@ describe('the messages about a claim that was left in doubt', () => {
     expect(said).not.toMatch(/put back "(inferred|confirmed)"/);
   });
 
-  it.each([['that somebody confirmed', true], ['that nobody answered', false]])('are none when the side of a join without that unlink is kept whole, with its record there: %s', async (_, isConfirmed) => {
-    if (isConfirmed) await confirm();
+  it('are none when the kept answer already has the ties', async () => {
+    await confirm();
     const side = await read('capability', pricing);
     code.set(price, { value: 'x' });
     await letGo({ targets: [price] });
     code.set(price, { value: 'sum' });
     await store.write('capability', pricing, side);
     expect(await lintStore(store)).toEqual([]);
-    expect((await shown()).status).toBe(isConfirmed ? 'confirmed' : 'inferred');
+    expect((await shown()).status).toBe('confirmed');
     expect(await checkClaims({ store, anchoring })).toMatchObject({ problems: [], toReview: [] });
-    if (!isConfirmed) return;
     // It is good without the record that brought it, so it is not said that it stays in doubt.
     deleted.add(`${added}.yaml`);
     expect((await shown()).status).toBe('confirmed');
     expect((await lintStore(store)).map(({ problem }) => problem)).toEqual([`claim ${rule} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git`]);
+  });
+
+  it('name the ties and answer when the kept claim has no answer about those ties', async () => {
+    const side = await read('capability', pricing);
+    code.set(price, { value: 'x' });
+    const answer = await letGo({ targets: [price] });
+    code.set(price, { value: 'sum' });
+    await store.write('capability', pricing, side);
+    expect((await lintStore(store)).map(({ problem }) => unmarked(problem))).toEqual(
+      [price, notice, whole, bulkTest, taxTest].map((target) => answerNames(answer, target) + toCheck),
+    );
+    expect((await shown()).status).toBe('in-doubt');
   });
 
   it('say what to do with a record, and not with the claim, when that is what is wrong in the side that was kept whole', async () => {
