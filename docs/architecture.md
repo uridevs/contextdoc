@@ -144,6 +144,8 @@ Every field has a writer who must fill it, a consumer that depends on it and a c
 
 `<store>` can be `.contextdoc/` inside the repository and versioned; `.contextdoc/` inside the repository but excluded through `.git/info/exclude`; the root of a separate documentation repository; or a folder under the user's home. In Confluence each capability is a page: the body is the generated view and the canonical model travels with it.
 
+A command uses the store that `--store` or `CONTEXTDOC_STORE` names or, with neither, the nearest `.contextdoc/` going up from the folder where it runs. When going up leaves a git worktree and ends in another worktree of the same repository, a command that writes in the store is refused before it saves or asks anything, because what it saved would not go into git with its change. One that only reads goes on, with a warning. It is the same when git cannot tell whether it is another worktree. A store that is named is used as it is.
+
 ## Life of a claim
 
 | From | To | When |

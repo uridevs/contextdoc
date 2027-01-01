@@ -17,7 +17,11 @@ export function shownPath(cwd: string, path: string): string {
  * The store is found by --store, then CONTEXTDOC_STORE, then the nearest .contextdoc/
  * walking up from the current directory.
  */
-export async function locateStore(environment: CliEnvironment, storeOption: string | undefined): Promise<string> {
+export async function locateStore(
+  environment: CliEnvironment,
+  storeOption: string | undefined,
+  checkInherited: (store: string) => Promise<void>,
+): Promise<string> {
   const named = storeOption ?? nonEmpty(environment.env['CONTEXTDOC_STORE']);
   if (named !== undefined) {
     const folder = resolve(environment.cwd, named);
@@ -30,6 +34,7 @@ export async function locateStore(environment: CliEnvironment, storeOption: stri
   for (let folder = environment.cwd; ; folder = dirname(folder)) {
     const candidate = join(folder, DEFAULT_STORE_FOLDER);
     if (await isUsableFolder(environment.cwd, candidate)) {
+      if (folder !== environment.cwd) await checkInherited(candidate);
       if (!(await isFile(join(candidate, 'contextdoc.yaml')))) {
         throw new CommandError(
           `${shownPath(environment.cwd, candidate)} is not a ContextDoc store: it has no contextdoc.yaml`,

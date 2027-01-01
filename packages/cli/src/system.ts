@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CommandError, encodeId, type FileHistory, type VersionInGit } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
@@ -217,6 +217,50 @@ async function repositoryOf(folder: string, cwd: string, env: CliEnvironment['en
 // What says which repository git works in. With git rev-parse --local-env-vars it gives these and those of its settings.
 const saysWhichRepository = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_IMPLICIT_WORK_TREE', 'GIT_PREFIX', 'GIT_GRAFT_FILE', 'GIT_SHALLOW_FILE', 'GIT_NAMESPACE'];
 
+/** Only an inherited store can cross a worktree boundary. Use the place of the entry, not its target. */
+export async function inheritedStoreConflict(
+  { cwd, env }: Pick<CliEnvironment, 'cwd' | 'env'>,
+  store: string,
+): Promise<{ why?: string } | undefined> {
+  const place = dirname(store);
+  const crossed: string[] = [];
+  for (let at = cwd; at !== place && at !== dirname(at); at = dirname(at)) {
+    if (await hasDotGit(at)) crossed.push(at);
+  }
+  if (crossed.length === 0) return undefined;
+  const ceilings = await Promise.all((env['GIT_CEILING_DIRECTORIES'] ?? '').split(delimiter).filter(isAbsolute).map(realOf));
+  const marker = await dotGitAbove(place, ceilings);
+  if (marker === undefined) return undefined;
+
+  const without = Object.fromEntries(Object.entries(env).filter(([name]) => !saysWhichRepository.includes(name.toUpperCase())));
+  async function identity(at: string): Promise<{ own: string; common: string } | undefined> {
+    const { stdout } = await run('git', ['rev-parse', '--is-inside-work-tree', '--git-dir', '--git-common-dir', '--show-prefix'], {
+      cwd: at, env: { ...without, LC_ALL: 'C' },
+    });
+    const [inside, own, common, prefix, ...rest] = stdout.split(/\r?\n/);
+    if (inside === 'false') return undefined;
+    // A nonempty prefix means Git skipped this .git and answered for a repository above.
+    if (inside !== 'true' || !own || !common || prefix !== '' || rest.length !== 1 || rest[0] !== '') {
+      throw new CommandError(`Git did not identify a worktree at ${shownPath(cwd, at)}.`);
+    }
+    return { own: await realpath(resolve(at, own)), common: await realpath(resolve(at, common)) };
+  }
+
+  try {
+    const target = await identity(dirname(marker));
+    if (target === undefined) return undefined;
+    for (const at of crossed) {
+      const source = await identity(at);
+      if (source !== undefined && relative(source.common, target.common) === '' && relative(source.own, target.own) !== '') return {};
+    }
+    return undefined;
+  } catch (error) {
+    const reason = firstLineOf(exitOf(error).stderr, cwd);
+    return { why: error instanceof CommandError ? error.message
+      : reason === '' ? gitProblem('the worktree', error, cwd).message : `Git says: ${reason}` };
+  }
+}
+
 /**
  * With what git is run in a folder, so that it works in the repository that holds it: the environment can say another one, as in a hook
  * of the repository above a submodule. Undefined when no repository holds it.
@@ -241,13 +285,16 @@ async function repositoryEnv(folder: string, cwd: string, env: CliEnvironment['e
 }
 
 /** The .git of the folder or of the nearest one above it that has any, whatever is in it. */
-async function dotGitAbove(folder: string): Promise<string | undefined> {
+async function dotGitAbove(folder: string, ceilings: readonly string[] = []): Promise<string | undefined> {
   for (let at = await realOf(folder); ; at = dirname(at)) {
-    const path = join(at, '.git');
-    const isThere = await lstat(path).then(() => true, (error: unknown) => !['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code)));
-    if (isThere) return path;
-    if (dirname(at) === at) return undefined;
+    if (await hasDotGit(at)) return join(at, '.git');
+    const above = dirname(at);
+    if (above === at || ceilings.some((ceiling) => relative(ceiling, above) === '')) return undefined;
   }
+}
+
+function hasDotGit(folder: string): Promise<boolean> {
+  return lstat(join(folder, '.git')).then(() => true, (error: unknown) => !['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code)));
 }
 
 function realOf(path: string): Promise<string> {

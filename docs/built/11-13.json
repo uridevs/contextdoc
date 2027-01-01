@@ -1,0 +1,21 @@
+{
+  "kind": "fix",
+  "part": "Notes",
+  "summary": "ContextDoc no longer saves to another worktree’s store by accident.",
+  "can": [
+    "Read the journal from an older worktree and see when the journal belongs to another worktree.",
+    "Choose another worktree’s store explicitly when you mean to save there."
+  ],
+  "rules": [
+    "When the search finds another worktree’s store in the same repository, nothing is saved unless you explicitly name the store.",
+    "If Git cannot tell whether the store is in another worktree, ContextDoc refuses to save there and warns when you read it."
+  ],
+  "try": [
+    "From a clone with Node.js 22.13 or later and pnpm dependencies installed, build the command. Run: `pnpm build`.",
+    "In the same shell, open a temporary example project. Run: `BIN=\"$PWD/packages/cli/dist/bin.js\"; TRY_REPO=$(mktemp -d) && cd \"${TRY_REPO:?}\" && git init -q && git -c user.name='Example Person' -c user.email=example@example.com commit --allow-empty -qm 'Before the store' && git worktree add -q --detach 'older copy' HEAD`.",
+    "Create a journal in the example project and add a pricing note. Run: `node \"$BIN\" init </dev/null && node \"$BIN\" capability add pricing --title Pricing --summary 'Prices.' && node \"$BIN\" note change pricing --text 'The discount is 5%.' --why-unknown --agent 'Example Agent'`.",
+    "From the older worktree, try to add a new note. Run: `cd 'older copy' && node \"$BIN\" note change pricing --text 'The discount is 10%.' --why-unknown --agent 'Example Agent'`. It exits 2 and nothing is saved.",
+    "Read the original note. Run: `node \"$BIN\" journal`. The journal opens with a warning that it is from another worktree.",
+    "Name the store explicitly. Run: `node \"$BIN\" --store ../.contextdoc note change pricing --text 'The discount is 10%.' --why-unknown --agent 'Example Agent'`. The new note is saved there."
+  ]
+}
