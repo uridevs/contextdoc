@@ -94,8 +94,9 @@ it.each([40, 80, undefined])('gives copyable commands for a store that was typed
   const options = ['--store', path];
   const prefix = String.raw`ctxdoc --store='l'\''hort d'\''en Pere'`;
   const terminal = { input: false, columns: () => columns, ask: () => Promise.reject(new Error('unexpected question')) };
-  expect((await run([...options, 'init'], { replace: { terminal } })).stdout).toContain(`\n    ${prefix} people start\n`);
-  expect((await run([...options, 'people'], { replace: { terminal } })).stdout).toContain(`\n    ${prefix} people start\n`);
+  const together = (text: string): string => text.replace(/\n {6}/g, '');
+  expect(together((await run([...options, 'init'], { replace: { terminal } })).stdout)).toContain(`a person runs ${prefix} people start in a terminal that no agent opened.`);
+  expect(together((await run([...options, 'people'], { replace: { terminal } })).stdout)).toContain(`start it with ${prefix} people start\n`);
   expect(await run([...options, 'journal'], { replace: { terminal } })).toEqual({
     code: 0,
     stdout: `No notes yet. To add one, run:\n    ${prefix} note --help\n`,
@@ -106,6 +107,22 @@ it.each([40, 80, undefined])('gives copyable commands for a store that was typed
     stdout: 'No notes yet. To add one, run:\n    ctxdoc note --help\n',
     stderr: '',
   });
+});
+
+it('keeps the typed store in file-store advice for competing filenames', async () => {
+  const path = 'notas de la tienda';
+  const options = ['--store', path];
+  expect((await run([...options, 'init'])).code).toBe(0);
+  expect((await run([...options, 'capability', 'add', 'prices', '--title', 'Prices', '--summary', 'What it costs.'])).code).toBe(0);
+  const file = join(workspace, path, 'capabilities', 'prices.yaml');
+  const original = await readFile(file, 'utf8');
+  const copy = join(workspace, path, 'capabilities', 'prices.yml');
+  await writeFile(copy, original);
+  const result = await run([...options, 'show']);
+  expect(result).toMatchObject({ code: 2, stdout: '' });
+  expect(result.stderr).toContain("if they do not, ctxdoc --store='notas de la tienda' lint says what to call each one");
+  expect(await readFile(file, 'utf8')).toBe(original);
+  expect(await readFile(copy, 'utf8')).toBe(original);
 });
 
 describe('ctxdoc journal', () => {

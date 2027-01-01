@@ -1,4 +1,4 @@
-import { commandWithStore, partsAroundCommands, visible, visibleCode, type CodePart, type Passage } from '@contextdoc/core';
+import { commandLayout, commandWithStore, partsAroundCommands, visible, visibleCode, type CodePart, type Passage } from '@contextdoc/core';
 
 // In a terminal, a line that is longer than it goes on at the left edge, where a text could look like another line of the
 // tool. So the tool cuts the lines itself, and what follows goes further in than any line of its own starts. For a file
@@ -22,26 +22,31 @@ export type Line = string | { command: string };
  */
 export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true, store?: string): string[] {
   if (typeof line !== 'string') return [`    ${visible(commandWithStore(line.command, store))}`];
-  const parts = partsAroundCommands(line, store, columns === undefined ? 'pipe' : 'terminal').map(visible);
-  const cut = (part: string, indent: string): string[] => {
-    if (columns === undefined) return [indent + part];
-    const [first = '', ...others] = partsOf(part, roomIn(columns, indent.length), roomIn(columns, goesOn.length));
+  const parts = commandLayout(line, store, columns === undefined ? 'pipe' : 'terminal').map((part) => part.map(visible));
+  const cut = (pieces: readonly string[], indent: string): string[] => {
+    if (columns === undefined) return [indent + pieces.join('')];
+    const firstRoom = roomIn(columns, indent.length);
+    const nextRoom = roomIn(columns, goesOn.length);
+    const [first = '', ...others] = store !== undefined && pieces.length > 1
+      ? partsOfAdvice(pieces, firstRoom, nextRoom)
+      : partsOf(pieces.join(''), firstRoom, nextRoom);
     return [indent + first, ...others.map((one) => goesOn + one)];
   };
   // The parts at an odd index are the commands that the tool built, each in a line of its own.
-  const [whole = ''] = parts;
+  const [whole = []] = parts;
   if (parts.length === 1) return cut(whole, '');
   const printed = parts.flatMap((part, index) => {
-    if (index % 2 === 1) return [`    ${part}`];
-    if (index === 0) return part.trim() === '' ? [] : cut(part, '');
-    const rest = part.replace(/^\.?\s*/, '');
+    if (index % 2 === 1) return [`    ${part.join('')}`];
+    if (index === 0) return part.join('').trim() === '' ? [] : cut(part, '');
+    const [start = '', ...tail] = part;
+    const prose = [start.replace(/^\.?\s*/, ''), ...tail];
+    const rest = prose.join('');
     // The correction is a second choice, not a continuation of the reaffirm command.
     const newStep = rest === 'If the text needs to change: ' || rest.startsWith('Only if the application no longer does this,');
-    const indent = newStep ? /^ */.exec(whole)?.[0] ?? '' : goesOn;
-    return rest === '' ? [] : cut(rest, indent);
+    const indent = newStep ? /^ */.exec(whole.join(''))?.[0] ?? '' : goesOn;
+    return rest === '' ? [] : cut(prose, indent);
   });
-  const alreadySplit = columns !== undefined || store === undefined || partsAroundCommands(line, undefined, 'pipe').length > 1;
-  return saysHowToFillIn && alreadySplit && hasToFillIn(line) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
+  return saysHowToFillIn && hasToFillIn(line) ? [...printed, ...cut([howToFillIn], '  ')] : printed;
 }
 
 /** Whether a line has a command in which something is to be written between quotes, so that it is said how. */
@@ -191,13 +196,34 @@ const readAsOne = new Intl.Segmenter('en', { granularity: 'grapheme' });
 
 /** A text in parts that fit, one after another. Nothing is left out: the spaces where it is cut stay at the end of a part. */
 function partsOf(text: string, first: number, others: number): string[] {
-  const room = Math.min(first, others);
+  return cutAtWidths(charactersOf(text, Math.min(first, others)), first, others);
+}
+
+function charactersOf(text: string, room: number): string[] {
   // One that is longer than a whole line is cut too: if not, the terminal would do it.
-  const characters = Array.from(readAsOne.segment(text), ({ segment }) => segment).flatMap((one) => (mostColumnsOf(one) > room ? Array.from(one) : one));
+  return Array.from(readAsOne.segment(text), ({ segment }) => segment).flatMap((one) => (mostColumnsOf(one) > room ? Array.from(one) : one));
+}
+
+/** Keep a scoped command and its punctuation in one wrapping unit, amid ordinary prose. */
+function partsOfAdvice(pieces: readonly string[], first: number, others: number): string[] {
+  const room = Math.min(first, others);
+  const characters = charactersOf(pieces[0] ?? '', room);
+  const commands = new Set<number>();
+  for (let index = 1; index < pieces.length; index += 2) {
+    const tail = pieces[index + 1] ?? '';
+    const attached = /^[,.:;!?]* */.exec(tail)?.[0] ?? '';
+    commands.add(characters.length);
+    characters.push((pieces[index] ?? '') + attached);
+    for (const character of charactersOf(tail.slice(attached.length), room)) characters.push(character);
+  }
+  return cutAtWidths(characters, first, others, commands);
+}
+
+function cutAtWidths(characters: readonly string[], first: number, others: number, commands?: ReadonlySet<number>): string[] {
   const parts: string[] = [];
   let from = 0;
   do {
-    const to = endOfPart(characters, from, parts.length === 0 ? first : others);
+    const to = endOfPart(characters, from, parts.length === 0 ? first : others, commands);
     parts.push(characters.slice(from, to).join(''));
     from = to;
   } while (from < characters.length);
@@ -205,15 +231,18 @@ function partsOf(text: string, first: number, others: number): string[] {
 }
 
 /** Where the part that fits ends: after a word when that does not leave it nearly empty, and if not, wherever it is full. */
-function endOfPart(characters: readonly string[], from: number, room: number): number {
+function endOfPart(characters: readonly string[], from: number, room: number, commands?: ReadonlySet<number>): number {
   let [end, width, afterWord, widthAfterWord] = [from, 0, from, 0];
+  let hasText = false;
   // Only as far as it fits: to go over the rest for each part would take the square of the time.
   while (end < characters.length) {
     const character = characters[end] ?? '';
     width += mostColumnsOf(character);
-    if (width > room && end > from) return widthAfterWord * 2 > room ? afterWord : end;
+    const command = commands?.has(end) === true;
+    if (width > room && end > from && (!command || hasText)) return !command && widthAfterWord * 2 > room ? afterWord : end;
+    hasText ||= character !== ' ';
     end += 1;
-    if (character === ' ') [afterWord, widthAfterWord] = [end, width];
+    if (character === ' ' || command) [afterWord, widthAfterWord] = [end, width];
   }
   return end;
 }

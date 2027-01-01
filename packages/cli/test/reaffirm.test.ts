@@ -1023,7 +1023,8 @@ describe('correct round two', () => {
     const prefix = `ctxdoc --store='${store}'`;
     const linkLine = `${prefix} link ${id}`;
     const reaffirmLine = `${prefix} reaffirm ${id} --reason '<why>'`;
-    expect(advice.stdout).toContain(`\n    ${linkLine}\n`);
+    expect(advice.stdout.replace(/\n {6}/g, '')).toContain(`with ${linkLine} and that code`);
+    expect(advice.stdout.split('\n').some((line) => line.includes(linkLine))).toBe(true);
     expect(advice.stdout).toContain(`\n    ${reaffirmLine}\n`);
     for (const command of [`${linkLine} ${price}`, reaffirmLine.replace('<why>', reason)]) {
       const argv = execFileSync('bash', ['-c', `set -- ${command}; shift; printf '%s\\0' "$@"`], { encoding: 'utf8' }).split('\0').slice(0, -1);

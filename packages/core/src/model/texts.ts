@@ -17,7 +17,7 @@ export function asCommand(command: string, ownLineInPipe = false): string {
   return `${mark}${ownLineInPipe ? '\u0000' : ''}${command}${mark}`;
 }
 
-/** Advice that stays inside its sentence unless a store was typed. */
+/** Advice that stays inside its sentence. */
 export function inlineCommand(command: string): string {
   return `${mark}\u0001${command}${mark}`;
 }
@@ -34,19 +34,25 @@ export function commandWithStore(command: string, store: string | undefined, win
 
 /** The commands are the odd parts. A layout keeps the old placement when no store was typed. */
 export function partsAroundCommands(sentence: string, store?: string, layout?: 'terminal' | 'pipe'): string[] {
+  return commandLayout(sentence, store, layout).map((part) => part.join(''));
+}
+
+/** Odd groups are standalone commands. Within a prose group, its odd pieces are inline commands. */
+export function commandLayout(sentence: string, store?: string, layout?: 'terminal' | 'pipe'): string[][] {
   const [first = '', ...rest] = sentence.split(mark);
-  const parts = [first];
-  const splitPipe = store !== undefined || layout !== 'pipe' || rest.some((part, index) => index % 2 === 0 && part.startsWith('\u0000'));
+  let prose = [first];
+  const parts = [prose];
+  const split = layout !== 'pipe' || rest.some((part, index) => index % 2 === 0 && part.startsWith('\u0000'));
   for (let index = 0; index < rest.length; index += 2) {
     const raw = rest[index] ?? '';
     const tail = rest[index + 1] ?? '';
     const inline = raw.startsWith('\u0001');
     const command = commandWithStore(inline || raw.startsWith('\u0000') ? raw.slice(1) : raw, store);
-    if (!splitPipe || (inline && store === undefined && layout !== undefined)) {
-      const last = parts.length - 1;
-      parts[last] = `${parts[last] ?? ''}${command}${tail}`;
+    if (!split || (inline && layout !== undefined)) {
+      prose.push(command, tail);
     } else {
-      parts.push(command, tail);
+      prose = [tail];
+      parts.push([command], prose);
     }
   }
   return parts;

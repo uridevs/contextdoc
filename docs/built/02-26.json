@@ -3,10 +3,11 @@
   "part": "Command line",
   "summary": "Commands in messages keep the store you named with --store.",
   "can": [
-    "Copy the command from a message and run it in the same terminal without adding the store by hand."
+    "Copy a command printed on its own line and run it in the same terminal without adding the store by hand."
   ],
   "rules": [
-    "If you did not type --store, the commands in messages stay as they were."
+    "If you did not type --store, the commands in messages stay as they were.",
+    "With --store, a command that belongs in a sentence stays there. ContextDoc does not put a line break inside it."
   ],
   "try": [
     "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/notas de la tienda\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer'`.",

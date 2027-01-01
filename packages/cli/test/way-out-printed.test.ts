@@ -78,7 +78,7 @@ it('keeps the typed store in the lint advice after the git advice', async () => 
   await writeFile(path(), '');
   const { stdout, code } = await run(['lint'], { typed: true, width: 40 });
   expect(code).toBe(1);
-  expect(stdout).toContain(`\n    ctxdoc --store='${storeIn()}' lint\n`);
+  expect(stdout).toContain(`\n      ctxdoc --store='${storeIn()}' lint \n      again:`);
 });
 
 /** The lines that are to be run: nothing else starts four spaces in. */

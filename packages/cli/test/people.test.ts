@@ -678,6 +678,17 @@ describe('people', () => {
     expect(stdout.slice(stdout.indexOf('You are not on it'))).toBe(howToGoOn(seen));
   });
 
+  it('keeps the typed store in the numbered advice for a name that cannot be quoted', async () => {
+    await record({ id: 'a1', list: [ada] });
+    git('config', 'user.name', 'Pedro \\Example');
+    const result = await run(['--store', '.contextdoc', 'people'], pipe);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      "\n  2. Add the new one, with ctxdoc --store='.contextdoc' people add and the name between quotes, and answer y.\n",
+    );
+    expect(result.stdout).toContain('\n  3. Set the new one again, with git config user.name and the name between quotes.\n');
+  });
+
   const windows: Options = { ...pipe, platform: 'win32' };
   it.each(['Pedro Example', "Pedro O'Brien", 'Zo\u00EB N\u00FA\u00F1ez-L\u00F3pez Jr.', 'Example, Pedro', '\u6797 \u5C0F\u660E'])(
     'gives the name in double quotes on Windows, where nobody knows which shell it is, when nothing in it means anything there: %s',
