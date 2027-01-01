@@ -16,7 +16,8 @@ import {
   type TieNow,
   type UnlinkQuestion,
 } from '@contextdoc/core';
-import { linesOfCodeFor, type Line } from './lines.js';
+import { codeFor, type Colours } from './colours.js';
+import type { Line } from './lines.js';
 import { andStoresLost, linesOfLost, linesOfLostRecords } from './lost-lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
@@ -101,7 +102,7 @@ export function printClaim(capability: string, claim: Claim, line: (line: string
  * All that a person has to see before confirming a claim (ADR-0024, "How a person answers"). Nothing is cut. As whom
  * they answer comes last, right before what is asked, so that it is on the screen however long the rest is.
  */
-export function printQuestion({ capability, claim, code, tests, lost, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter): void {
+export function printQuestion({ capability, claim, code, tests, lost, name, list }: ConfirmQuestion, { line, code: codeOut, columns }: QuestionPrinter, colours?: Colours): void {
   line(forAgents);
   line('');
   printClaim(capability, claim, line);
@@ -110,7 +111,7 @@ export function printQuestion({ capability, claim, code, tests, lost, name, list
   code.forEach(({ target, mode, passages }) => {
     line(`Code (${modeNames[mode]}): ${target}`);
     if (mode === 'signature') line('  Only the signature counts: a later change in the rest of it will not be noticed.');
-    codeOut(linesOfCodeFor(passages, columns));
+    codeOut(codeFor(passages, columns, colours));
     line('');
   });
   if (tests.length === 0) line('Tests: none');
@@ -119,7 +120,7 @@ export function printQuestion({ capability, claim, code, tests, lost, name, list
     line(`Test (${whatItProves(strength)}): ${target}${whyNotAccepted === undefined ? '' : `: ${whyNotAccepted}`}`);
     if (whyNotAccepted !== undefined) line('  A yes does not accept this test.');
     if (changed) line('  This test, or something around it in its file, has changed since it was linked. A yes accepts it as it is here.');
-    codeOut(linesOfCodeFor(passages, columns));
+    codeOut(codeFor(passages, columns, colours));
     line('');
   });
   linesOfLostRecords(lost).forEach(line);

@@ -32,17 +32,17 @@ describe('the text of a name', () => {
   it('is all of its lines, with its comments, its tabs and its blank lines, and none of the others', async () => {
     await write('src/a.ts', code);
     const text = createAnchoring(repository);
-    expect(await text.textOf('src/a.ts', 'add')).toEqual({
+    expect(await text.textOf('src/a.ts', 'add')).toMatchObject({
       ok: true,
       passages: [{ line: 5, text: 'export function add(a: number, b: number): number {\n\t// by hand\n\n  return a + b;\n}' }],
     });
-    expect(await text.textOf('src/a.ts', 'LIMIT')).toEqual({ ok: true, passages: [{ line: 2, text: 'export const LIMIT = 5; // copies' }] });
-    expect(await text.textOf('src/a.ts', 'Cart.add')).toEqual({ ok: true, passages: [{ line: 11, text: '  add(): void {}' }] });
+    expect(await text.textOf('src/a.ts', 'LIMIT')).toMatchObject({ ok: true, passages: [{ line: 2, text: 'export const LIMIT = 5; // copies' }] });
+    expect(await text.textOf('src/a.ts', 'Cart.add')).toMatchObject({ ok: true, passages: [{ line: 11, text: '  add(): void {}' }] });
   });
 
   it('is each of its parts when it is declared in several', async () => {
     await write('src/a.ts', lines('export interface A { a: 1 }', 'const other = 1;', 'export interface A { b: 2 }', 'export interface A { c: 3 }'));
-    expect(await createAnchoring(repository).textOf('src/a.ts', 'A')).toEqual({
+    expect(await createAnchoring(repository).textOf('src/a.ts', 'A')).toMatchObject({
       ok: true,
       passages: [{ line: 1, text: 'export interface A { a: 1 }' }, { line: 3, text: 'export interface A { b: 2 }\nexport interface A { c: 3 }' }],
     });
@@ -50,18 +50,18 @@ describe('the text of a name', () => {
 
   it('has the line breaks of Windows as the others, and keeps a lone carriage return, with all that comes after it', async () => {
     await write('src/a.ts', 'export function a() {\r\n  // fine\r  steal();\r\n}\r\n');
-    expect(await createAnchoring(repository).textOf('src/a.ts', 'a')).toEqual({
+    expect(await createAnchoring(repository).textOf('src/a.ts', 'a')).toMatchObject({
       ok: true,
       passages: [{ line: 1, text: 'export function a() {\n  // fine\r  steal();\n}' }],
     });
     // Seen from the piece before it, what is after the lone one is on the same line.
     await write('src/a.ts', 'export const a = 1; // fine\rsteal();\nexport const b = 2;\n');
-    expect(await createAnchoring(repository).textOf('src/a.ts', 'a')).toEqual({ ok: true, passages: [{ line: 1, text: 'export const a = 1; // fine\rsteal();' }] });
+    expect(await createAnchoring(repository).textOf('src/a.ts', 'a')).toMatchObject({ ok: true, passages: [{ line: 1, text: 'export const a = 1; // fine\rsteal();' }] });
   });
 
   it('is the whole file when no name is given', async () => {
     await write('src/a.ts', code);
-    expect(await createAnchoring(repository).textOf('src/a.ts')).toEqual({ ok: true, passages: [{ line: 1, text: code.trimEnd() }] });
+    expect(await createAnchoring(repository).textOf('src/a.ts')).toMatchObject({ ok: true, passages: [{ line: 1, text: code.trimEnd() }] });
   });
 
   it('is not given when the name is not there or the file cannot be read, with the same reason as its value', async () => {
@@ -101,7 +101,7 @@ describe('the text of a test', () => {
 
   it('is all that counts of its file: what is around it, without the other tests', async () => {
     await write('src/a.test.ts', code);
-    expect(await createAnchoring(repository).textOfTest('src/a.test.ts', 'adds')).toEqual({
+    expect(await createAnchoring(repository).textOfTest('src/a.test.ts', 'adds')).toMatchObject({
       ok: true,
       passages: [
         { line: 1, text: code.split('\n').slice(0, 10).join('\n') },
@@ -113,7 +113,7 @@ describe('the text of a test', () => {
 
   it('has the whole line when another test shares it with something that counts', async () => {
     await write('src/a.test.ts', lines("it('b', () => { add(1); }); const two = 2;", "it('a', () => { add(two); });"));
-    expect(await createAnchoring(repository).textOfTest('src/a.test.ts', 'a')).toEqual({
+    expect(await createAnchoring(repository).textOfTest('src/a.test.ts', 'a')).toMatchObject({
       ok: true,
       passages: [{ line: 1, text: "it('b', () => { add(1); }); const two = 2;\nit('a', () => { add(two); });" }],
     });

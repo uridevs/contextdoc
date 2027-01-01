@@ -21,8 +21,8 @@ import {
   unlinkIt,
 } from '@contextdoc/core';
 import { changedLines } from './changed-lines.js';
-import { paintChangedRows, type Colours, type ComparedSide } from './colours.js';
-import { codeRowsFor, hiddenSpaces } from './lines.js';
+import { codeFor, type Colours, type ComparedSide } from './colours.js';
+import { hiddenSpaces } from './lines.js';
 import { andStoresLost, linesOfLostRecords } from './lost-lines.js';
 import { answersAs, forAgents, modeNames, printClaim, promptOf, testsAccepted, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
 
@@ -379,8 +379,7 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
 function printPassages(title: string, passages: readonly Passage[], { line, code, columns, colours }: ReaffirmPrinter, notes: readonly string[] = [], side: ComparedSide = 'before', marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): void {
   line(title);
   notes.forEach(line);
-  const rows = codeRowsFor(passages, columns, marked, showSpaces);
-  code(colours === undefined || marked === undefined ? rows.map(({ text }) => text) : paintChangedRows(rows, side, colours));
+  code(codeFor(passages, columns, colours, side, marked, showSpaces));
 }
 
 const dayOf = (recordedAt: string): string => recordedAt.slice(0, 10);

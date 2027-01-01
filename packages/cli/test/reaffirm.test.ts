@@ -130,12 +130,15 @@ const palettes = {
   256: ['\x1b[48;5;124m\x1b[K\x1b[38;5;231m', '\x1b[48;5;23m\x1b[K\x1b[38;5;231m'],
 } as const;
 const reset = '\x1b[0m';
+const bands = { 16: '\x1b[40m\x1b[K\x1b[97m', 256: '\x1b[48;5;234m\x1b[K\x1b[38;5;252m' } as const;
+// eslint-disable-next-line no-control-regex -- Match only the approved terminal orders, not arbitrary ANSI.
+const orders = /\x1b\[(?:K|(?:0|40|41|44|97|96|93|92|37|48;5;(?:234|124|23)|38;5;(?:252|231|117|222|219|108|151))m)/g;
 const inColour = (depth: 16 | 256, columns = 80): Options => ({
   answer: no, terminal: { columns: () => columns, colours: (output) => output === 'stdout' ? depth : undefined },
 });
 
 describe('colour in the reaffirm question', () => {
-  it('paints every marked row after wrapping, and leaves every other byte alone in both palettes', async () => {
+  it('paints every code row after wrapping, preserving marks and visible controls in both palettes', async () => {
     const controls = '\x1b[31m\x1b]0;\u009b\u202e';
     await edit(shop, '  return copies', `  // unchanged ${controls}\n\t// before ${controls} ${'long '.repeat(20)}\n  return copies`);
     commit();
@@ -148,23 +151,36 @@ describe('colour in the reaffirm question', () => {
       const plain = await reaffirm({ answer: no, terminal: { columns: () => columns } });
       for (const depth of [16, 256] as const) {
         const [before, now] = palettes[depth];
-        const painted = (output: string): string => {
-          let paint: string = before;
-          return output.split('\n').map((row) => {
-            if (row === '  Now:') paint = now;
-            return row.startsWith('* ') ? paint + row + reset : row;
-          }).join('\n');
-        };
-        const expected = painted(plain.stdout);
         const result = await reaffirm(inColour(depth, columns));
-        expect(result).toEqual({ code: 1, stderr: '', stdout: expected, asked: plain.asked.map(painted) });
+        const check = (painted: string, unpainted: string): void => {
+          expect(painted.replace(orders, '')).toBe(unpainted);
+          const plainRows = unpainted.split('\n');
+          let paint: string = before;
+          painted.split('\n').forEach((row, index) => {
+            const plainRow = plainRows[index] ?? '';
+            if (plainRow === '  Now:') paint = now;
+            if (!/^([* ]) +\d* \| /.test(plainRow)) expect(row).toBe(plainRow);
+            else {
+              expect(row.startsWith(plainRow.startsWith('* ') ? paint : bands[depth])).toBe(true);
+              expect(row.endsWith(reset)).toBe(true);
+              expect(row.slice(0, -reset.length)).not.toContain(reset);
+            }
+          });
+        };
+        expect(result).toMatchObject({ code: 1, stderr: '' });
+        check(result.stdout, plain.stdout);
+        check(result.asked[0] ?? '', plain.asked[0] ?? '');
         for (const visible of ['{U+001B}', '{U+009B}', '{U+202E}']) {
           expect(plain.stdout.replace(/\n[* ] +\| /g, '')).toContain(visible);
         }
         expect(plain.stdout).not.toContain('\x1b');
-        expect(expected).toContain(`${before}* `);
-        expect(expected).toContain(`${now}* `);
-        if (columns === 40) expect(expected).toContain(`${now}*      | `);
+        expect(result.stdout).toContain(`${before}* `);
+        expect(result.stdout).toContain(`${now}* `);
+        if (columns === 40) expect(result.stdout).toContain(`${now}*      | `);
+        if (depth === 256 && columns === 80) {
+          expect(result.stdout).toContain('\x1b[38;5;108m// unchanged {U+001B}[31m{U+001B}]0;{U+009B}{U+202E}');
+          expect(result.stdout).toContain('\x1b[38;5;151m// now {U+001B}[31m{U+001B}]0;{U+009B}{U+202E}');
+        }
       }
     }
     expect(await stored()).toEqual(storedBefore);
@@ -202,17 +218,35 @@ describe('colour in the reaffirm question', () => {
     ]);
   }, 20_000);
 
-  it('has nothing to paint when no comparison is available', async () => {
+  it('uses the ordinary band, without changed rows, when no comparison is available', async () => {
     await link(price);
     await confirm();
-    expect(await reaffirm(inColour(16))).toEqual(await ask());
+    const same = await reaffirm(inColour(16));
+    expect(same.stdout.replace(orders, '')).toBe((await ask()).stdout);
     // The fingerprint at linking has no copy in git.
     await edit(shop, 'Math.round(cents)', 'Math.floor(cents)');
     await link(rounded);
     await edit(shop, 'Math.floor(cents)', 'Math.ceil(cents)');
     const plain = await ask();
     expect(plain.stdout).toContain('git has no copy of the code as it was then.');
-    expect(await reaffirm(inColour(16))).toEqual(plain);
+    const changed = await reaffirm(inColour(16));
+    expect(changed.stdout.replace(orders, '')).toBe(plain.stdout);
+    expect(changed.stdout).toContain(bands[16]);
+    expect(changed.stdout).not.toContain(palettes[16][0]);
+    expect(changed.stdout).not.toContain(palettes[16][1]);
+  }, 20_000);
+
+  it('colours the tests in the old and new questions and saves a yes when the question stays the same', async () => {
+    await linkTest(cheaper);
+    await confirm();
+    await edit(tests, '.toBe(45)', '.toBe(46)');
+    const saved = await stored();
+    const answer = await reaffirm({ ...inColour(256), answer: yes });
+    expect(answer).toMatchObject({ code: 0, stderr: '' });
+    expect(answer.stdout.split("\x1b[38;5;222m'takes 10 % off'")).toHaveLength(3);
+    expect(answer.stdout).toContain('\x1b[38;5;219m45');
+    expect(answer.stdout).toContain('\x1b[38;5;219m46');
+    expect(await stored()).toHaveLength(saved.length + 1);
   }, 20_000);
 });
 
@@ -862,7 +896,7 @@ describe('the code that is shown', () => {
       '*    4 |   expect(price(5)).toBe(46);',
     ]);
     const [old, now] = palettes[16];
-    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.includes('\x1b'))).toEqual([
+    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.startsWith(old) || row.startsWith(now))).toEqual([
       `${old}*    4 |   expect(price(5)).toBe(45);${reset}`,
       `${now}*    4 |   expect(price(5)).toBe(46);${reset}`,
     ]);
@@ -1178,7 +1212,7 @@ describe('a tie that the claim lacks', () => {
     expect(question(result)).toContain(`${cheaper}\n${orElse}\n${unlinkOf(rounded)}\n${unlinkOf(`--test '${cheaper}'`)}\n`);
     expect(prompt(result)).toContain(', put back 2 ties that the claim does not have');
     const [old, now] = palettes[16];
-    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.includes('\x1b'))).toEqual([
+    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.startsWith(old) || row.startsWith(now))).toEqual([
       `${old}*    8 |   return Math.round(cents);${reset}`,
       `${now}*    8 |   return Math.floor(cents);${reset}`,
     ]);

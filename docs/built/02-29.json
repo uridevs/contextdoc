@@ -1,0 +1,20 @@
+{
+  "kind": "change",
+  "part": "Claims",
+  "summary": "Read code and tests with editor colours when confirming or reaffirming a claim.",
+  "can": [
+    "Distinguish keywords, strings, numbers and comments in a colour-capable terminal, including in the versions shown before and now."
+  ],
+  "rules": [
+    "Code and tests have a dark background. Marked lines keep their different backgrounds and their asterisks.",
+    "Set NO_COLOR to a non-empty value to turn colours off without changing the text or the marks."
+  ],
+  "try": [
+    "In a colour-capable terminal, run this from the root of a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer' && git add . && git -c user.email=sample@example.com commit -qm 'Before the edit'`",
+    "Run `node \"$program\" people start` and `node \"$program\" confirm clm-00000002`. Answer y to each.",
+    "Run `node \"$program\" confirm clm-00000004` to see editor colours in its code and test. Press Enter.",
+    "In `fixtures/sample-app/src/pricing.ts`, change `subtotalCents - discountCents + taxCents` on the total line to `taxCents + subtotalCents - discountCents`.",
+    "Run `node \"$program\" reaffirm clm-00000002 --reason 'The same sum in another order.'`. Look for coloured code and tests, and a different background for each marked line. Press Enter to leave the claim as it was.",
+    "Run `NO_COLOR=1 node \"$program\" reaffirm clm-00000002 --reason 'The same sum in another order.'`. The text and marks remain, without colour. Press Enter."
+  ]
+}
