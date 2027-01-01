@@ -1,7 +1,7 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
 import { asCommand } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { reaffirmIt, unlinkIt, why } from './answer-commands.js';
+import { correctIt, reaffirmIt, unlinkIt, why } from './answer-commands.js';
 import { answersBack, doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
@@ -53,8 +53,12 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   if (toMend === undefined && withItsTies(claim, recorded).anchors.length > 0) return 'its code was not looked at. In the git repository of that code, ctxdoc check says what to do';
   // One that an answer already said is lost is not named as missing any more.
   const stored = saidToBeLost(claim, recorded.byClaim.get(claim.id));
-  const isLost = lostRecordsOf(claim, recorded).some(({ change }) => !stored.has(change)) ? 'what is missing cannot be put back and ' : '';
-  return `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id, inReview(claim, recorded))}`;
+  const missing = lostRecordsOf(claim, recorded).filter(({ change }) => !stored.has(change));
+  const isLost = missing.length > 0 ? 'what is missing cannot be put back and ' : '';
+  const addIsLost = missing.some(({ is }) => is === 'add');
+  const reaffirm = `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id, !addIsLost || inReview(claim, recorded))}`;
+  // The missing claim-add record has its own instructions, which name only confirm or reaffirm.
+  return addIsLost ? reaffirm : `${reaffirm}. If the text needs to change: ${correctIt(claim.id, true)}`;
 }
 
 /** Whether the claim is still being reviewed for an answer left out, even after letting a tie go. */
@@ -121,9 +125,10 @@ export function wayBackOfATie(claim: Claim, recorded: Recorded, toMend: readonly
 }
 
 /** What comes before a reaffirm of a claim that is confirmed or in doubt, or undefined when it can be done. Who asks is not looked at. */
-export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[]): ComesFirst | undefined {
+export function whatComesFirst(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[], correcting = false): ComesFirst | undefined {
   const whole = withItsTies(claim, recorded);
-  return codeFirst(claim, toMend, toMend.length > 0 && inReview(claim, recorded)) ?? codeOfNoneFirst(claim, whole, recorded) ?? recordsFirst(claim, whole, recorded);
+  const action = correcting ? 'corrected' : 'reaffirmed';
+  return codeFirst(claim, toMend, correcting || (toMend.length > 0 && inReview(claim, recorded)), correcting) ?? codeOfNoneFirst(claim, whole, recorded, correcting) ?? recordsFirst(claim, whole, recorded, action);
 }
 
 /**
@@ -157,38 +162,42 @@ export function withItsTies(claim: Claim, recorded: Recorded): Claim {
 }
 
 /** Whatever its status is: one that is in doubt for some of its code can have other code that is not there. */
-function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolean): ComesFirst | undefined {
+function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolean, correcting: boolean): ComesFirst | undefined {
   if (toMend.length === 0) return undefined;
   const those = (which: CodeToMend['is']): CodeToMend[] => toMend.filter(({ is, target }, index) => is === which && toMend.findIndex((one) => one.target === target) === index);
   const said = (its: readonly CodeToMend[]): string[] => its.map(({ target, problem }) => `${target}: ${problem}`);
   const [notRead, notThere] = [those('cannot-be-read'), those('not-there')];
   const letGo = (its: readonly CodeToMend[]): string => unlinkIt(id, { code: its.map(({ target }) => target) }, inStore);
-  const link = inStore ? asCommand(`ctxdoc link ${id}`, true) : `ctxdoc link ${id}`;
+  const link = linkForReview(id, correcting, inStore);
   const steps = [
     // Until that is mended, unlink lets go of nothing else.
-    ...(notRead.length === 0 ? [] : [{ its: notRead, step: `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ${letGo(notRead)}` }]),
-    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `tie the claim to where the code that is not there is now, with ${link} and that code, and then let go of where it was: ${letGo(notThere)}` }]),
+    ...(notRead.length === 0 ? [] : [{ its: notRead, step: correcting ? 'mend what cannot be read and use a version of ContextDoc that can compare the code' : `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ${letGo(notRead)}` }]),
+    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `${correcting ? 'restore the missing code or ' : ''}tie the claim to where the code that is not there is now, with ${link}, and then let go of where it was: ${letGo(notThere)}` }]),
   ];
   return {
-    message: `${id} cannot be reaffirmed, because some of its code is not there, or cannot be read or compared. Nothing was saved`,
-    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, if it is still true: ${reaffirmIt(id, inStore)}`],
+    message: `${id} cannot be ${correcting ? 'corrected' : 'reaffirmed'}, because some of its code is not there, or cannot be read or compared. Nothing was saved`,
+    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, ${reviewNext(id, correcting, inStore)}`],
     whatToDo: steps.map(({ step }) => step).join('. Then '),
   };
 }
 
 /** A claim that nobody can compare with any code is good only if it was so when it was last answered (ADR-0025). */
-function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded): ComesFirst | undefined {
+function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded, correcting: boolean): ComesFirst | undefined {
   const { id, answeredIn, status } = claim;
   const its = recorded.byClaim.get(id);
   const isInDoubt = status === 'in-doubt' || whyNotWhatIsRecorded(claim, recorded).length > 0;
   if (anchors.length > 0 || !isInDoubt) return undefined;
   // While any answer on the way back is not there, link takes only a value that a record has.
-  const withLink = `with ctxdoc link ${id} and that code${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
+  const withLink = `with ${linkForReview(id, correcting)}${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
   // A claim that is about no code has to have some to be compared with, until somebody has answered.
-  const andThen = `Then, if it is still true: ${reaffirmIt(id)}. If the claim is about no code, let go of that code after that, with ctxdoc unlink ${id}, that code and ${why}`;
+  const unlink = correcting ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `ctxdoc unlink ${id}, that code and ${why}`;
+  const andThen = `Then, ${reviewNext(id, correcting)}. If the claim is about no code, let go of that code after that, with ${unlink}`;
   if (answeredIn !== undefined && lastAnswersOf(claim, its).length === 0) {
     const notKnown = lostRecordsOf(claim, recorded).find(({ change }) => change === answeredIn);
-    const step = `${notKnown?.putBack ?? 'put the claim back from git as it was'}, or tie the claim to its code ${withLink}. ${andThen}`;
+    const putBack = notKnown?.putBack ?? 'put the claim back from git as it was';
+    const step = correcting
+      ? `${putBack}. If that does not make the correction possible, tie the claim to its code ${withLink}. ${andThen}`
+      : `${putBack}, or tie the claim to its code ${withLink}. ${andThen}`;
     return { message: `${id} is in doubt and is tied to no code, and its last answer, in ${answeredIn}, is not there: nobody knows what it left. Nothing was saved`, lines: [step], whatToDo: step };
   }
   // Only an answer leaves a claim in doubt, so somebody gave one, also when the claim does not name it.
@@ -200,8 +209,18 @@ function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded): 
   return { message: `${id} is in doubt and is tied to no code, so there is nothing to compare it with: ${step}. Nothing was saved`, lines: [andThen], whatToDo: `${step}. ${andThen}` };
 }
 
+function reviewNext(id: string, correcting: boolean, inStore = false): string {
+  return correcting ? `correct the claim: ${correctIt(id, true)}` : `if it is still true: ${reaffirmIt(id, inStore)}`;
+}
+
+function linkForReview(id: string, correcting: boolean, inStore = false): string {
+  if (correcting) return asCommand(`ctxdoc link ${id} '<that code>'`, true);
+  const link = inStore ? asCommand(`ctxdoc link ${id}`, true) : `ctxdoc link ${id}`;
+  return `${link} and that code`;
+}
+
 /** Whether a yes would leave the claim as its records say, with its own among them. If not, it would be in doubt again, or check would still name it. */
-function recordsFirst(claim: Claim, whole: Claim, recorded: Recorded): ComesFirst | undefined {
+function recordsFirst(claim: Claim, whole: Claim, recorded: Recorded, action: string): ComesFirst | undefined {
   const { id, provenance: { recordedAt } } = claim;
   const { tests = [] } = whole;
   const putBack = whatGoesBack(claim, recorded.byClaim.get(id));
@@ -209,20 +228,20 @@ function recordsFirst(claim: Claim, whole: Claim, recorded: Recorded): ComesFirs
   if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
     const its = [...new Set(tests.map(({ target }) => target))];
     const step = `let go first of ${its.length === 1 ? 'its test' : 'its tests'}: ${unlinkIt(id, { tests: its })}`;
-    return { message: `${id} cannot be reaffirmed: its kind goes back to ${kind}, and only a rule or an edge case has tests. Nothing was saved`, lines: [...its, step], whatToDo: step };
+    return { message: `${id} cannot be ${action}: its kind goes back to ${kind}, and only a rule or an edge case has tests. Nothing was saved`, lines: [...its, step], whatToDo: step };
   }
   // The values of now do not count here: the claim and its record would have the same ones.
   const code = leftOnce(whole.anchors, 'code', worthOfCode).stay;
   const [name = ''] = recorded.people.list;
   const kept = testsOnce(whole).stay;
-  const after = asReaffirmed({ capability: '', claim, code, tests: kept, putBack, lost: lostRecordsOf(claim, recorded), reason: '', name }, kept, idOfNone, recordedAt);
+  const after = asReviewed({ capability: '', claim, code, tests: kept, putBack, lost: lostRecordsOf(claim, recorded), reason: '', name }, kept, idOfNone, recordedAt);
   const then = recordedWith(recorded, after);
   const left = [...whyNotWhatIsRecorded(after.claim, then), ...whatIsMissingOf(after.claim, then)];
   if (left.length === 0) return undefined;
   // What to do is said of the claim as it is: of one that is confirmed again it could lead out of its doubt.
   const what = (reason: string): string => reason.split(': ', 1).join();
   const now = [...whyNotWhatIsRecorded(claim, recorded), ...whatIsMissingOf(claim, recorded)];
-  return { message: `${id} cannot be reaffirmed until this is mended. Nothing was saved`, lines: left.map((reason) => `it ${now.find((one) => what(one) === what(reason)) ?? reason}`) };
+  return { message: `${id} cannot be ${action} until this is mended. Nothing was saved`, lines: left.map((reason) => `it ${now.find((one) => what(one) === what(reason)) ?? reason}`) };
 }
 
 /** An id that no record has, for an answer that is not saved: its own is taken only when it is. */
@@ -280,6 +299,7 @@ function neverChanged({ kind, audience, alternatives = [], sources, provenance: 
 export interface TakenByAYes {
   capability: string;
   claim: Claim;
+  newText?: string;
   code: readonly Anchor[];
   tests: readonly { target: string; fingerprint: string; whyNotAccepted?: string }[];
   putBack: readonly PutBack[];
@@ -289,9 +309,10 @@ export interface TakenByAYes {
 }
 
 /** The claim as a yes to that question leaves it, and what its record says. `ties`: the tests as the claim and, of those that are put back, its records have them. */
-export function asReaffirmed(question: TakenByAYes, ties: readonly TestRef[], change: string, recordedAt: string): AnswerGiven & { claim: Claim } {
-  const { capability, claim: before, code, tests: asked, putBack, lost, reason, name } = question;
-  const { id, answeredIn, text } = before;
+export function asReviewed(question: TakenByAYes, ties: readonly TestRef[], change: string, recordedAt: string): AnswerGiven & { claim: Claim } {
+  const { capability, claim: before, newText, code, tests: asked, putBack, lost, reason, name } = question;
+  const { id, answeredIn } = before;
+  const text = newText ?? before.text;
   const back = Object.fromEntries(putBack.map((one) => [one.field, one.before])) as Partial<NeverChanged>;
   const { kind = before.kind, audience = before.audience, alternatives = before.alternatives ?? [], sources = before.sources, ...provenance } = back;
   const anchors = code.map(({ target, mode, fingerprint }): Anchor => ({ target, mode, fingerprint }));
@@ -304,13 +325,14 @@ export function asReaffirmed(question: TakenByAYes, ties: readonly TestRef[], ch
   delete rest.alternatives;
   delete rest.tests;
   const claim: Claim = {
-    ...{ ...rest, kind, audience, ...(alternatives.length > 0 && { alternatives }), status: 'confirmed', answeredIn: change, anchors, ...(tests.length > 0 && { tests }), sources },
+    ...{ ...rest, text, kind, audience, ...(alternatives.length > 0 && { alternatives }), status: 'confirmed', answeredIn: change, anchors, ...(tests.length > 0 && { tests }), sources },
     provenance: { ...before.provenance, ...provenance, confirmedBy: { type: 'human', name }, confirmedAt: recordedAt },
   };
   return {
-    ...{ claim, change, name, intent: `Reaffirm ${id} of ${capability}.` },
+    ...{ claim, change, name, intent: `${newText === undefined ? 'Reaffirm' : 'Correct'} ${id} of ${capability}.` },
     operation: {
-      ...{ op: 'reaffirm', claim: id, recordedAt, ...(answeredIn !== undefined && { after: answeredIn }), status: 'confirmed', text, anchors, ...(tests.length > 0 && { tests }) },
+      ...{ claim: id, recordedAt, ...(answeredIn !== undefined && { after: answeredIn }), status: 'confirmed', text, anchors, ...(tests.length > 0 && { tests }) },
+      ...(newText === undefined ? { op: 'reaffirm' } as const : { op: 'correct', from: before.text } as const),
       ...{ why: reason, ...storedAsLost(lost) },
     },
   };

@@ -506,7 +506,8 @@ describe('a claim that is not shown as inferred', () => {
     expect(why).toContain(`${bulk} is in doubt, so it cannot be confirmed. Nothing was saved`);
     expect(why).toContain(`In doubt: ${price}: has changed since it was linked`);
     expect(why).toContain(`What to do: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason '<why>'`);
-    expect(why).not.toMatch(/correct|retire|stays in doubt/);
+    expect(why).toContain(`If the text needs to change: ctxdoc correct ${bulk} --text '<new text>' --reason '<why>'`);
+    expect(why).not.toMatch(/retire|stays in doubt/);
   });
 
   it('is refused not checked, with the code and why', async () => {

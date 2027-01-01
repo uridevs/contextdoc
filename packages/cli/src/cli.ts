@@ -558,7 +558,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       sayTests(confirmed, changeRecord.id);
     });
 
-  program
+  const reaffirm = program
     .command('reaffirm')
     .description('say that a claim in doubt, or a confirmed one, is still true with its text and its code as they are now: shows the claim, each thing that it is tied to, with the code that was confirmed before when it is another and git has it, what was let go since and what a yes puts back, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes does it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the reason, the name in git config user.name and the date')
     .argument('<claim>', 'the claim id, as show prints it')
@@ -571,32 +571,66 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
           outputUsageError(message);
         }
       },
-    })
-    .action(async (claimId: string, options: { reason: string }) => {
-      const terminal = whereAPersonIs(environment, 'reaffirm');
-      const store = await openStore('write');
-      // Before git is read, so that a wrong id is never reported as a problem of git.
-      assertAnswerClaimId(claimId);
-      const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
-      const question = await askToReaffirm(context, { claim: claimId, reason: options.reason });
-      const looked = tiesToLookFor(question);
-      if (looked.length > 0) out(lookingInGit);
-      // With the store free: it can last longer than another command waits.
-      const answers = await codeOfBefore(environment.git.past, looked);
-      const found = new Map(looked.flatMap((tie, index) => { const its = answers[index]; return its === undefined ? [] : [[tie, its.code] as const]; }));
-      printReaffirmQuestion(question, found, {
-        line: out,
-        code: (lines) => { environment.stdout(textOfLines(lines)); },
-        columns: terminal.columns('stdout'),
-      }, terminal.colours?.('stdout'));
-      if (!(await saidYes(terminal, reaffirmPrompt(question, found)))) {
-        out(`Nothing was saved: ${claimId} is as it was.`);
-        return;
-      }
-      const { claim: confirmed, changeRecord, changeFile } = await reaffirmClaim(context, question);
-      out(`Reaffirmed ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
-      sayTests(confirmed, changeRecord.id);
     });
+
+  const correct = program
+    .command('correct')
+    .description("replace a claim's text and confirm it with its code and tests, after asking a person on the list of who can answer. Shows the text before and the new text. A yes saves the new text and the reason; the previous answer stays in the history. Use reaffirm if the claim is confirmed or in doubt and its text is still true. Who can answer and the exit codes are the same as for reaffirm")
+    .argument('<claim>', 'the claim id, as show prints it')
+    .requiredOption('--text <text>', 'the new text of the claim, in one line. It is needed', correctValue('--text'))
+    .requiredOption('--reason <text>', 'why it changed, in one line and without an e-mail or anything that looks like one. It is needed', correctValue('--reason'))
+    .configureOutput({ outputError: correctUsageError });
+
+  function correctUsageError(message = ''): void {
+    const printed = message.trimEnd();
+    const missing = /^error: required option '(--text|--reason) <text>' not specified$/.exec(printed)?.[1];
+    const missingValue = /^error: option '(--text|--reason) <text>' argument missing$/.exec(printed)?.[1];
+    const advice = missing !== undefined ? `give ${missing}` : missingValue !== undefined ? `give a value for ${missingValue}` : 'give one claim id and put the new text and reason between quotes';
+    outError(`ctxdoc: ${advice}. Nothing was saved. To see the options, run:`, { command: 'ctxdoc correct --help' });
+  }
+
+  function correctValue(flag: '--text' | '--reason'): (value: string) => string {
+    return (value) => {
+      if (/^(?:--text|--reason|--help)(?:=|$)|^-h$/.test(value)) {
+        throw new CommandError(`give a value for ${flag}. Nothing was saved: put the new text and reason between quotes`);
+      }
+      return value;
+    };
+  }
+
+  reaffirm.action((claimId: string, { reason }: { reason: string }) => reviewClaim('reaffirm', claimId, reason));
+  correct.action((claimId: string, options: { reason: string; text: string }) => reviewClaim('correct', claimId, options.reason, options.text));
+
+  async function reviewClaim(command: 'reaffirm' | 'correct', claimId: string, reason: string, newText?: string): Promise<void> {
+    if (newText?.startsWith('--') === true) {
+      correctUsageError();
+      exitCode = BAD_USAGE;
+      return;
+    }
+    const terminal = whereAPersonIs(environment, command);
+    const store = await openStore('write');
+    // Before git is read, so that a wrong id is never reported as a problem of git.
+    assertAnswerClaimId(claimId);
+    const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
+    const question = await askToReaffirm(context, { claim: claimId, reason, ...(newText !== undefined && { newText }) });
+    const looked = tiesToLookFor(question);
+    if (looked.length > 0) out(lookingInGit);
+    // With the store free: it can last longer than another command waits.
+    const answers = await codeOfBefore(environment.git.past, looked);
+    const found = new Map(looked.flatMap((tie, index) => { const its = answers[index]; return its === undefined ? [] : [[tie, its.code] as const]; }));
+    printReaffirmQuestion(question, found, {
+      line: out,
+      code: (lines) => { environment.stdout(textOfLines(lines)); },
+      columns: terminal.columns('stdout'),
+    }, terminal.colours?.('stdout'));
+    if (!(await saidYes(terminal, reaffirmPrompt(question, found)))) {
+      out(`Nothing was saved: ${claimId} is as it was.`);
+      return;
+    }
+    const { claim: confirmed, changeRecord, changeFile } = await reaffirmClaim(context, question);
+    out(`${command === 'correct' ? 'Corrected' : 'Reaffirmed'} ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
+    sayTests(confirmed, changeRecord.id);
+  }
 
   program
     .command('unlink')

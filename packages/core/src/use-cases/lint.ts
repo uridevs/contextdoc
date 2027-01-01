@@ -257,17 +257,17 @@ export function assertNamesCanBeStored(recorded: Recorded): void {
  * can tell. Any of them puts it in doubt. What a record that is there and cannot be read says of the claim nobody
  * knows, so for this it counts as one that is missing.
  */
-export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, { wayBack, ifNobodyHasIt, letGo }: { wayBack?: WayBack; ifNobodyHasIt?: string; letGo?: LetGoNow } = {}): string[] {
+export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, { wayBack, ifNobodyHasIt, letGo, correcting = false }: { wayBack?: WayBack; ifNobodyHasIt?: string; letGo?: LetGoNow; correcting?: boolean } = {}): string[] {
   const { records, byClaim, changeFiles, names } = recorded;
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
   return [
-    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true, ...(ifNobodyHasIt !== undefined && { ifNobodyHasIt }) }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
-    ...whyNoAnswer(claim, recorded),
-    ...whyNoAnswerBefore(claim, recorded),
+    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true, correcting, ...(ifNobodyHasIt !== undefined && { ifNobodyHasIt }) }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
+    ...whyNoAnswer(claim, recorded, correcting),
+    ...whyNoAnswerBefore(claim, recorded, correcting),
     ...whyNotFromTheList(claim, recorded),
     ...whyNotBroughtBy(claim, named, its),
-    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded), wayBack, letGo),
+    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded), wayBack, letGo, correcting),
   ];
 }
 
@@ -347,13 +347,15 @@ function isAnswered(claim: Claim, { byClaim }: Recorded): boolean {
 }
 
 /** Why the last answer that a claim names cannot be compared with it. */
-function whyNoAnswer(claim: Claim, recorded: Recorded): string[] {
+function whyNoAnswer(claim: Claim, recorded: Recorded, correcting = false): string[] {
   const { answeredIn } = claim;
   if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
   const file = recorded.changeFiles.get(answeredIn);
   if (file === undefined) {
+    const why = `has its last answer in ${answeredIn}, which has no change record`;
+    if (correcting) return [`${why}. A yes records the missing answer as lost`];
     const putBack = howToPutBack({ changeId: answeredIn, recordedAt: whenItWasAnswered(claim) }, recorded.names);
-    return [`has its last answer in ${answeredIn}, which has no change record${putBack}. Without it the claim ${staysInDoubt(claim)}`];
+    return [`${why}${putBack}. Without it the claim ${staysInDoubt(claim)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
     ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
@@ -366,10 +368,11 @@ function whenItWasAnswered({ answeredIn, tests = [], provenance: { confirmedAt }
 }
 
 /** Why nobody can tell who confirmed a claim, or if somebody did: an answer before its last one cannot be read as one. */
-function whyNoAnswerBefore(claim: Claim, recorded: Recorded): string[] {
+function whyNoAnswerBefore(claim: Claim, recorded: Recorded, correcting = false): string[] {
   const back = answersBack(claim, recorded.byClaim.get(claim.id));
   if (back.confirmed || back.stops === undefined) return [];
   const isMissing = !back.stops.inRing && !recorded.changeFiles.has(back.stops.change);
+  if (correcting && isMissing) return [`has an answer in ${back.stops.change}, before its last one, which has no change record. A yes records the missing answer as lost`];
   return [`${whyTheyStop(back.answers, back.stops, recorded)}${isMissing ? `. Without it the claim ${staysInDoubt(claim)}` : ''}`];
 }
 
@@ -410,10 +413,11 @@ function whyNoRecord(
   { provenance, status }: Pick<CheckedClaim, 'provenance' | 'status'>,
   changeFiles: Recorded['changeFiles'],
   names: Names,
-  { isKept, saysSo, ifNobodyHasIt = addAgain }: { isKept: boolean; saysSo: boolean; ifNobodyHasIt?: string },
+  { isKept, saysSo, ifNobodyHasIt = addAgain, correcting = false }: { isKept: boolean; saysSo: boolean; ifNobodyHasIt?: string; correcting?: boolean },
 ): string[] {
   if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
   const isMissing = `refers to change ${provenance.changeId}, which has no change record`;
+  if (correcting) return [`${isMissing}. A yes records it as lost`];
   // To add it again would clear a doubt that nobody resolved.
   if (isKept) return [`${isMissing}${howToPutBack(provenance, names)}${saysSo ? `. Without it the claim ${staysInDoubt({ status })}` : ''}`];
   return [`${isMissing}${howToPutBack(provenance, names, ifNobodyHasIt)}`];

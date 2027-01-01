@@ -65,6 +65,28 @@ async function stored(): Promise<[string, string][]> {
 const open = (options: Partial<Options> = {}): Opened =>
   openTerminal({ program, workspace, command, prompt, ...options });
 
+it('correct ignores a yes typed before the question and saves only the yes after it', async (context) => {
+  context.skip(noTerminal !== undefined, noTerminal);
+  const before = await stored();
+  const newText = 'Tax is rounded to the nearest cent.';
+  const correctionPrompt = prompt.replace(`Say that ${tax} is still true with`, `Confirm ${tax} with the new text and`);
+  const terminal = open({
+    command: ['correct', tax, '--text', newText, '--reason', 'The rule has changed.'],
+    prompt: correctionPrompt,
+    typedBefore: 'y\r',
+    load: noTurn,
+  });
+  await terminal.seen(correctionPrompt, 2);
+  expect(terminal.screen()).toContain(askedAgain);
+  expect(await stored()).toEqual(before);
+  await terminal.answer('y\r');
+  const { screen, ...rest } = await terminal.ended;
+  expect(rest).toEqual({ code: 0, asItWas: true });
+  expect(screen).toContain(`New text: ${newText}`);
+  expect(screen.replaceAll('\r\n      ', '')).toContain(`Corrected ${tax} of capabilities/order-pricing.yaml`);
+  expect(await stored()).toHaveLength(before.length + 1);
+}, 20_000);
+
 describe('the question of reaffirm in a real terminal', { timeout: 60_000 }, () => {
   it.each(['y\r', 'yes\r'])('reaffirms the claim, and leaves the terminal as it was: %j', async (keys) => {
     const before = await stored();

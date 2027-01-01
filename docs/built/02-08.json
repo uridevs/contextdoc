@@ -1,0 +1,21 @@
+{
+  "kind": "new",
+  "part": "Claims",
+  "summary": "Correct what a claim says and keep its previous confirmation in the history.",
+  "can": [
+    "Replace the text of an inferred, confirmed or in-doubt claim and confirm it with its code and tests."
+  ],
+  "rules": [
+    "Only a person on the list of who can answer can save a correction, in a terminal.",
+    "The question shows the text before, the new text and the reason, plus the current text if it differs from the text before.",
+    "Spaces at the ends of the new text are ignored. A new text that is empty, invisible or the same as the current text is refused.",
+    "A correction records the text it replaced, without changing who confirmed the text before."
+  ],
+  "try": [
+    "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer' && git add . && git -c user.email=sample@example.com commit -qm 'Before the edit'`",
+    "Run `node \"$program\" people start` and `node \"$program\" confirm clm-00000002`. Answer y to each.",
+    "In `fixtures/sample-app/src/pricing.ts`, change `BULK_QUANTITY = 5` to `BULK_QUANTITY = 6`.",
+    "Run `node \"$program\" correct clm-00000002 --text 'Seis o más ejemplares del mismo título tienen un 10 % de descuento en ese título' --reason 'lo pide la US-40'`. Compare the two texts and answer y.",
+    "Run `node \"$program\" show order-pricing` to see the confirmed text, and `node \"$program\" check` to check its code."
+  ]
+}

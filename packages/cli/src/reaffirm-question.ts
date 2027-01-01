@@ -104,7 +104,8 @@ const inPlaces = (count: number): string => `in ${counted(count, 'place', 'place
 
 /** All that a yes does, each part only when it is so. After Ctrl-Z and fg it is the only line that is left. */
 export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): string {
-  const { claim, text, code, tests, twice, putBack, lost } = question;
+  const { claim, text, newText, code, tests, twice, putBack, lost } = question;
+  const action = newText === undefined ? `Say that ${claim.id} is still true` : `Confirm ${claim.id} with the new text`;
   const places = placesOf(question, found);
   // A yes says nothing of what was let go, so it is counted apart, whether it changed or not.
   const [tied, letGo] = [places.filter(({ isLetGo }) => !isLetGo), places.filter(({ isLetGo }) => isLetGo).length];
@@ -128,9 +129,10 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
   // Of a claim that nobody ever confirmed, that is so of all of it, and the question says it.
   const isNew = places.some(({ before }) => before.confirmed !== undefined) ? same.filter(({ before }) => isNotConfirmed(before)).length : 0;
   const withThese = [
-    ...(text === undefined ? [] : [`with a text that ${'because' in text ? 'may not be' : 'is not'} the one of before`]),
-    ...(tied.length === 0 ? [] : [`with the code of now${change === '' ? '' : `, which ${change}`}${details.length === 0 ? '' : ` (${details.join(', ')})`}`]),
+    ...(newText !== undefined || text === undefined ? [] : [`with a text that ${'because' in text ? 'may not be' : 'is not'} the one of before`]),
+    ...(tied.length === 0 ? [] : [`${newText === undefined ? 'with ' : ''}the code of now${change === '' ? '' : `, which ${change}`}${details.length === 0 ? '' : ` (${details.join(', ')})`}`]),
   ].join(' and ');
+  const withCode = withThese === '' ? '' : `${newText === undefined ? ' ' : ' and '}${withThese}`;
   const again = same.filter(({ is }) => is === 'again').length;
   const others = [
     ...(again === 0 ? [] : [`, with ${counted(again, 'place that changed and is', 'places that changed and are')} again as before`]),
@@ -151,7 +153,7 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
       ...(putBack.length === 0 ? [] : [`put back ${listed(putBack.map(({ field }) => `its ${partOfClaim[field].many}`))} as ${putBack.length === 1 && !['sources', 'alternatives'].includes(putBack[0]?.field ?? '') ? 'it was' : 'they were'}`]),
       ...andStoresLost(lost),
   ];
-  if (lost.length === 0) return promptOf([`Say that ${claim.id} is still true${withThese === '' ? '' : ` ${withThese}`}${others}`, ...alsoDoes], 'does it');
+  if (lost.length === 0) return promptOf([`${action}${withCode}${others}`, ...alsoDoes], 'does it');
   // With a record lost it is too long for one sentence: each thing has its own.
   const sure = (which: readonly Place[], one: string, all: string, some: (count: number) => string): string[] => {
     if (which.length === 0) return [];
@@ -160,8 +162,8 @@ export function reaffirmPrompt(question: ReaffirmQuestion, found: FoundBefore): 
   };
   const ofThem = (count: number, one: string, more: string): string => `${String(count)} of them ${count === 1 ? one : more}.`;
   return [
-    `Say that ${claim.id} is still true${tied.length === 0 ? '' : ' with the code of now'}?`,
-    ...(text === undefined ? [] : [`The text ${'because' in text ? 'may not be' : 'is not'} the one of before.`]),
+    `${action}${tied.length === 0 ? '' : newText === undefined ? ' with the code of now' : ' and the code of now'}?`,
+    ...(newText !== undefined || text === undefined ? [] : [`The text ${'because' in text ? 'may not be' : 'is not'} the one of before.`]),
     ...(change === '' ? [] : [`The code ${change}.`]),
     ...sure(told.filter(({ kind }) => kind === 'test'), 'That place is a test.', 'All of them are tests.', (count) => ofThem(count, 'is a test', 'are tests')),
     ...sure(told.filter(hasNoCode), 'That place has no code of before to look at.', 'None of them has code of before to look at.', (count) => ofThem(count, 'has no code of before to look at', 'have no code of before to look at')),
@@ -183,7 +185,7 @@ function isNotConfirmed({ tie, confirmed, notAccepted }: TieBefore): boolean {
 
 /** All that a person has to see before saying that a claim is still true. Nothing is cut, and as whom they answer comes last here too. */
 export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBefore, printer: QuestionPrinter, colours?: Colours): void {
-  const { capability, claim, status, why, code, tests, letGo, putBack, reason, name, list } = question;
+  const { capability, claim, status, why, code, tests, letGo, putBack, reason, name, list, newText } = question;
   const { line } = printer;
   const places = placesOf(question, found);
   const isIn = (its: { before: TieBefore }): Place => {
@@ -193,7 +195,7 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   };
   line(forAgents);
   line('');
-  printClaim(capability, claim, line);
+  printClaim(capability, claim, line, newText === undefined);
   line(`  Status now: ${statusInWords({ status, ...(isNotTied(claim) && { notTied: true }) })}`);
   why.forEach((one) => { line(`  ${one}`); });
   linesOfText(question).forEach(line);
@@ -226,7 +228,8 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
     body.line('');
   });
   if (foundLines.differences) {
-    line('Comments and layout were not compared with what was confirmed: they may have changed in any of the code below, also under "Before".');
+    const compared = places.every(({ before }) => before.confirmed !== undefined) ? 'what was confirmed' : 'what was confirmed or first tied';
+    line(`Comments and layout were not compared with ${compared}: they may have changed in any of the code below, also under "Before".`);
     line('Where a piece is shown before and now, a * marks each line that differs between the two, also in comments and layout.');
     if (foundLines.showSpaces) line('Character codes such as {U+0009} for a tab and {U+0020} for a space show differences in whitespace that would look the same.');
     line('');
@@ -240,23 +243,46 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   }
   linesPutBack(putBack).forEach(line);
   linesOfLostRecords(question.lost).forEach(line);
-  line(`Why it is still true, as it will be kept: ${reason}`);
-  line('');
+  if (newText === undefined) {
+    line(`Why it is still true, as it will be kept: ${reason}`);
+    line('');
+  }
   const those = linesOfPlaces(places, claim.id);
   [...those, ...(those.length === 0 ? [] : [''])].forEach(line);
   line('Who can answer:');
   oneInEachLine(list).forEach(line);
-  line(`A yes confirms this claim with its text${places.length === 0 ? ' as it is' : ' and its code as they are'} now${whatIsAccepted(tests).replace(/^ and/, ', and')}, with your name, the date and that reason.`);
+  if (newText !== undefined) {
+    line('');
+    line('Correction:');
+    linesOfText(question).forEach(line);
+    line(`  Reason: ${reason}`);
+    line('');
+  }
+  const withText = newText === undefined
+    ? `its text${places.length === 0 ? ' as it is' : ' and its code as they are'} now`
+    : `the new text${places.length === 0 ? '' : ' and the code shown'}`;
+  line(`A yes confirms this claim with ${withText}${whatIsAccepted(tests).replace(/^ and/, ', and')}, with your name, the date and that reason.`);
   // What check then still names is a test, which leaves no claim in doubt, and it is said with that test.
   if (status === 'in-doubt') line('After a yes the claim is not in doubt any more.');
   line(answersAs(name));
 }
 
-function linesOfText({ text }: ReaffirmQuestion): string[] {
+function linesOfText({ text, newText, claim }: ReaffirmQuestion): string[] {
+  if (newText !== undefined) {
+    const before = text !== undefined && 'text' in text ? text : undefined;
+    return [
+      before !== undefined ? `  Text before: ${before.text} (${whoConfirmedText(before)})` : `  Text before: unknown${text !== undefined && 'because' in text ? `, because ${whyNoCode[text.because]}` : ''}.`,
+      ...(before?.text === claim.text ? [] : [`  Text in the claim now: ${claim.text}`]),
+      `  New text: ${newText}`,
+    ];
+  }
   if (text === undefined) return [];
   if ('because' in text) return [`  Nobody knows whether the text of the claim is the one of before, because ${whyNoCode[text.because]}. A yes takes it as it is now.`];
-  const who = text.confirmed === undefined ? 'as the claim was written, which nobody has confirmed' : asConfirmed(text.confirmed);
-  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${who}, it was:`, `    ${text.text}`];
+  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${whoConfirmedText(text)}, it was:`, `    ${text.text}`];
+}
+
+function whoConfirmedText({ confirmed }: { confirmed?: Parameters<typeof asConfirmed>[0] }): string {
+  return confirmed === undefined ? 'as the claim was written, which nobody has confirmed' : asConfirmed(confirmed);
 }
 
 function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: ReaffirmPrinter): void {

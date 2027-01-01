@@ -86,8 +86,8 @@ const addedByNoneThatIsThere = 'No record that is there says who added these, an
 export const forAgents = 'A person has to answer this. If you are an agent, stop and ask them to run it.';
 
 /** What the claim says, who wrote it and where it comes from. */
-export function printClaim(capability: string, claim: Claim, line: (line: string) => void): void {
-  line(`Claim ${claim.id} of ${documentPath('capability', capability)}: ${claim.text}`);
+export function printClaim(capability: string, claim: Claim, line: (line: string) => void, showText = true): void {
+  line(`Claim ${claim.id} of ${documentPath('capability', capability)}${showText ? `: ${claim.text}` : ':'}`);
   line(`  Kind: ${claim.kind}`);
   line(`  Audience: ${claim.audience}`);
   claim.alternatives?.forEach((alternative) => { line(`  Rejected: ${alternative}`); });

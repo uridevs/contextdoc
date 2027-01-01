@@ -2,6 +2,8 @@ import { asCommand, visible } from '../model/texts.js';
 
 export const why = "--reason '<why>'";
 export const reaffirmIt = (id: string, inStore = false): string => asCommand(`ctxdoc reaffirm ${id} ${why}`, inStore);
+export const replacementText = '<new text>';
+export const correctIt = (id: string, inStore = false): string => asCommand(`ctxdoc correct ${id} --text '${replacementText}' ${why}`, inStore);
 
 /**
  * The command that lets go of those, to be copied. Between single quotes a shell reads nothing but a single quote, so what cannot
