@@ -71,7 +71,9 @@ export function env(): Record<string, string | undefined> {
     GIT_CONFIG_GLOBAL: join(import.meta.dirname, 'no-such-config'),
     GIT_CONFIG_NOSYSTEM: '1',
     CLAUDE_CODE_CHILD_SESSION: undefined,
+    CLAUDECODE: undefined,
     CODEX_CI: undefined,
+    NO_COLOR: '1',
     // An interactive bash cuts and writes the history of whoever runs the tests, also with --norc.
     HISTFILE: '',
   };

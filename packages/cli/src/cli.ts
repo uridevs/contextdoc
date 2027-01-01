@@ -588,7 +588,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         line: out,
         code: (lines) => { environment.stdout(textOfLines(lines)); },
         columns: terminal.columns('stdout'),
-      });
+      }, terminal.colours?.('stdout'));
       if (!(await saidYes(terminal, reaffirmPrompt(question, found)))) {
         out(`Nothing was saved: ${claimId} is as it was.`);
         return;

@@ -25,6 +25,17 @@ export const ownTerminal: Terminal = {
     return isatty(0);
   },
   columns: (output) => (process[output].isTTY ? process[output].columns : undefined),
+  colours: (output) => {
+    const env = process.env;
+    // Node honours FORCE_COLOR ahead of NO_COLOR and can warn about the conflict.
+    if (env['NO_COLOR'] || env['NODE_DISABLE_COLORS'] || env['TERM'] === 'dumb' || env['CI'] !== undefined) return undefined;
+    // Windows consoles need not set TERM; Node uses the Windows version to choose a depth.
+    if (!env['TERM'] && process.platform !== 'win32') return undefined;
+    const stream = process[output];
+    if (!stream.isTTY) return undefined;
+    const depth = stream.getColorDepth(env);
+    return depth >= 8 ? 256 : depth === 4 ? 16 : undefined;
+  },
   ask,
 };
 

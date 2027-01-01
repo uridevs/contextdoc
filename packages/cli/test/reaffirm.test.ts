@@ -125,6 +125,97 @@ const reaffirm = (options?: Options): Promise<Run> => run(['reaffirm', id, '--re
 /** The question, with a no. */
 const ask = (): Promise<Run> => reaffirm({ answer: no });
 
+const palettes = {
+  16: ['\x1b[41m\x1b[K\x1b[97m', '\x1b[44m\x1b[K\x1b[97m'],
+  256: ['\x1b[48;5;124m\x1b[K\x1b[38;5;231m', '\x1b[48;5;23m\x1b[K\x1b[38;5;231m'],
+} as const;
+const reset = '\x1b[0m';
+const inColour = (depth: 16 | 256, columns = 80): Options => ({
+  answer: no, terminal: { columns: () => columns, colours: (output) => output === 'stdout' ? depth : undefined },
+});
+
+describe('colour in the reaffirm question', () => {
+  it('paints every marked row after wrapping, and leaves every other byte alone in both palettes', async () => {
+    const controls = '\x1b[31m\x1b]0;\u009b\u202e';
+    await edit(shop, '  return copies', `  // unchanged ${controls}\n\t// before ${controls} ${'long '.repeat(20)}\n  return copies`);
+    commit();
+    await link(price);
+    await confirm();
+    await edit(shop, '\t// before', '\t// now');
+    await changePrice();
+    const storedBefore = await stored();
+    for (const columns of [40, 80, 200]) {
+      const plain = await reaffirm({ answer: no, terminal: { columns: () => columns } });
+      for (const depth of [16, 256] as const) {
+        const [before, now] = palettes[depth];
+        const painted = (output: string): string => {
+          let paint: string = before;
+          return output.split('\n').map((row) => {
+            if (row === '  Now:') paint = now;
+            return row.startsWith('* ') ? paint + row + reset : row;
+          }).join('\n');
+        };
+        const expected = painted(plain.stdout);
+        const result = await reaffirm(inColour(depth, columns));
+        expect(result).toEqual({ code: 1, stderr: '', stdout: expected, asked: plain.asked.map(painted) });
+        for (const visible of ['{U+001B}', '{U+009B}', '{U+202E}']) {
+          expect(plain.stdout.replace(/\n[* ] +\| /g, '')).toContain(visible);
+        }
+        expect(plain.stdout).not.toContain('\x1b');
+        expect(expected).toContain(`${before}* `);
+        expect(expected).toContain(`${now}* `);
+        if (columns === 40) expect(expected).toContain(`${now}*      | `);
+      }
+    }
+    expect(await stored()).toEqual(storedBefore);
+  }, 20_000);
+
+  it.each(['added', 'removed'] as const)('paints an empty line only on the side where it was %s', async (kind) => {
+    if (kind === 'removed') {
+      await edit(shop, '  return copies', '\n  return copies');
+      commit();
+    }
+    await link(price);
+    await confirm();
+    await edit(shop, kind === 'added' ? '  return copies' : '\n\n  return copies', '\n  return copies');
+    // A blank line alone does not change the fingerprint; another edit makes both versions visible.
+    await changePrice();
+    const result = await reaffirm(inColour(16));
+    const [before, now] = palettes[16];
+    expect(result.stdout.split('\n').filter((row) => row.endsWith(` | ${reset}`))).toEqual([
+      `${kind === 'added' ? now : before}*    4 | ${reset}`,
+    ]);
+  }, 20_000);
+
+  it('paints all rows if nothing matches', async () => {
+    await writeFile(at(shop), 'export const one = 1;\nexport const two = 2;');
+    commit();
+    await link(shop);
+    await confirm();
+    await writeFile(at(shop), 'export const three = 3;\nexport const four = 4;');
+    const [before, now] = palettes[16];
+    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.includes('\x1b'))).toEqual([
+      `${before}*    1 | export const one = 1;${reset}`,
+      `${before}*    2 | export const two = 2;${reset}`,
+      `${now}*    1 | export const three = 3;${reset}`,
+      `${now}*    2 | export const four = 4;${reset}`,
+    ]);
+  }, 20_000);
+
+  it('has nothing to paint when no comparison is available', async () => {
+    await link(price);
+    await confirm();
+    expect(await reaffirm(inColour(16))).toEqual(await ask());
+    // The fingerprint at linking has no copy in git.
+    await edit(shop, 'Math.round(cents)', 'Math.floor(cents)');
+    await link(rounded);
+    await edit(shop, 'Math.floor(cents)', 'Math.ceil(cents)');
+    const plain = await ask();
+    expect(plain.stdout).toContain('git has no copy of the code as it was then.');
+    expect(await reaffirm(inColour(16))).toEqual(plain);
+  }, 20_000);
+});
+
 async function stored(): Promise<[string, string][]> {
   const entries = await readdir(at('.contextdoc'), { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).sort();
@@ -770,6 +861,11 @@ describe('the code that is shown', () => {
       '*    4 |   expect(price(5)).toBe(45);',
       '*    4 |   expect(price(5)).toBe(46);',
     ]);
+    const [old, now] = palettes[16];
+    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.includes('\x1b'))).toEqual([
+      `${old}*    4 |   expect(price(5)).toBe(45);${reset}`,
+      `${now}*    4 |   expect(price(5)).toBe(46);${reset}`,
+    ]);
     expect(await stored()).toEqual(before);
   }, 20_000);
 
@@ -1081,6 +1177,11 @@ describe('a tie that the claim lacks', () => {
     // Each tie has its command, whole and in a line of its own.
     expect(question(result)).toContain(`${cheaper}\n${orElse}\n${unlinkOf(rounded)}\n${unlinkOf(`--test '${cheaper}'`)}\n`);
     expect(prompt(result)).toContain(', put back 2 ties that the claim does not have');
+    const [old, now] = palettes[16];
+    expect((await reaffirm(inColour(16))).stdout.split('\n').filter((row) => row.includes('\x1b'))).toEqual([
+      `${old}*    8 |   return Math.round(cents);${reset}`,
+      `${now}*    8 |   return Math.floor(cents);${reset}`,
+    ]);
     expect(await stored()).toEqual(before);
 
     await endsWell();

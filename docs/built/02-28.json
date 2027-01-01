@@ -1,0 +1,19 @@
+{
+  "kind": "change",
+  "part": "Claims",
+  "summary": "When reaffirming a claim in a terminal, spot changed code by the background of each marked row.",
+  "can": [
+    "See a different background in the code of before and the code of now, even when a changed line wraps."
+  ],
+  "rules": [
+    "Only rows marked with a * have colour. When there is no version to compare, there are no marks or colours.",
+    "Set NO_COLOR to a non-empty value to turn colours off without losing the marks."
+  ],
+  "try": [
+    "In a colour-capable terminal, run this from the root of a built checkout to copy the sample into a temporary repository: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer' && git add . && git -c user.email=sample@example.com commit -qm 'Before the edit'`",
+    "Run `node \"$program\" people start` and then `node \"$program\" confirm clm-00000002`. Answer y to each.",
+    "In the sample price calculation, change `subtotalCents - discountCents + taxCents` to `taxCents + subtotalCents - discountCents`.",
+    "Run `node \"$program\" reaffirm clm-00000002 --reason 'The same sum in another order.'`. Look for one marked line in each version of the price calculation, with a different background for each. Press Enter to leave the claim as it was.",
+    "Run `NO_COLOR=1 node \"$program\" reaffirm clm-00000002 --reason 'The same sum in another order.'`. The two marks are still there without colour. Press Enter again."
+  ]
+}

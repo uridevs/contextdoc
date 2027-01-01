@@ -21,7 +21,8 @@ import {
   unlinkIt,
 } from '@contextdoc/core';
 import { changedLines } from './changed-lines.js';
-import { hiddenSpaces, linesOfCodeFor } from './lines.js';
+import { paintChangedRows, type Colours, type ComparedSide } from './colours.js';
+import { codeRowsFor, hiddenSpaces } from './lines.js';
 import { andStoresLost, linesOfLostRecords } from './lost-lines.js';
 import { answersAs, forAgents, modeNames, printClaim, promptOf, testsAccepted, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
 
@@ -46,6 +47,7 @@ interface Place {
 }
 
 interface ReaffirmPrinter extends QuestionPrinter {
+  colours: Colours | undefined;
   differences: (showSpaces: boolean) => void;
 }
 
@@ -180,7 +182,7 @@ function isNotConfirmed({ tie, confirmed, notAccepted }: TieBefore): boolean {
 }
 
 /** All that a person has to see before saying that a claim is still true. Nothing is cut, and as whom they answer comes last here too. */
-export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBefore, printer: QuestionPrinter): void {
+export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBefore, printer: QuestionPrinter, colours?: Colours): void {
   const { capability, claim, status, why, code, tests, letGo, putBack, reason, name, list } = question;
   const { line } = printer;
   const places = placesOf(question, found);
@@ -201,6 +203,7 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   const foundLines = { differences: false, showSpaces: false };
   const body: ReaffirmPrinter = {
     columns: printer.columns,
+    colours,
     line: (text) => { sections.push(text); },
     code: (lines) => { sections.push(lines); },
     differences: (showSpaces) => {
@@ -345,7 +348,7 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
   const notes = modeOf(before) === 'signature' ? ['  Only its signature is known to be the one of before. The rest may be another, that nobody confirmed.'] : [];
   const nowTitled = (title: string, its: readonly string[] = [], marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): void => {
     if (now === undefined) line(`  ${notNow}`);
-    else printPassages(title, now, printer, its, marked, showSpaces);
+    else printPassages(title, now, printer, its, 'now', marked, showSpaces);
   };
   if (is === 'same' || is === 'again') {
     const isNew = before.confirmed === undefined && before.notAccepted === undefined;
@@ -357,7 +360,7 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
     const marks = changedLines(found.passages, now);
     const spaces = hiddenSpaces(found.passages, now, marks);
     if (marks.before.size > 0 || marks.now.size > 0) printer.differences(spaces.before.size > 0 || spaces.now.size > 0);
-    printPassages(`  Before, ${asBefore(before)}:`, found.passages, printer, notes, marks.before, spaces.before);
+    printPassages(`  Before, ${asBefore(before)}:`, found.passages, printer, notes, 'before', marks.before, spaces.before);
     line('');
     nowTitled('  Now:', [], marks.now, spaces.now);
     return;
@@ -373,10 +376,11 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
   nowTitled('  Now:');
 }
 
-function printPassages(title: string, passages: readonly Passage[], { line, code, columns }: QuestionPrinter, notes: readonly string[] = [], marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): void {
+function printPassages(title: string, passages: readonly Passage[], { line, code, columns, colours }: ReaffirmPrinter, notes: readonly string[] = [], side: ComparedSide = 'before', marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): void {
   line(title);
   notes.forEach(line);
-  code(linesOfCodeFor(passages, columns, marked, showSpaces));
+  const rows = codeRowsFor(passages, columns, marked, showSpaces);
+  code(colours === undefined || marked === undefined ? rows.map(({ text }) => text) : paintChangedRows(rows, side, colours));
 }
 
 const dayOf = (recordedAt: string): string => recordedAt.slice(0, 10);
