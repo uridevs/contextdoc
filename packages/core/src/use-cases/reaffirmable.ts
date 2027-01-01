@@ -163,12 +163,11 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolea
   const said = (its: readonly CodeToMend[]): string[] => its.map(({ target, problem }) => `${target}: ${problem}`);
   const [notRead, notThere] = [those('cannot-be-read'), those('not-there')];
   const letGo = (its: readonly CodeToMend[]): string => unlinkIt(id, { code: its.map(({ target }) => target) }, inStore);
+  const link = inStore ? asCommand(`ctxdoc link ${id}`, true) : `ctxdoc link ${id}`;
   const steps = [
     // Until that is mended, unlink lets go of nothing else.
     ...(notRead.length === 0 ? [] : [{ its: notRead, step: `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ${letGo(notRead)}` }]),
-    ...(notThere.length === 0 ? [] : [{ its: notThere, step: inStore
-      ? `put back the missing code, or, if the claim is not about that code, let go of it: ${letGo(notThere)}`
-      : `tie the claim to where the code that is not there is now, with ctxdoc link ${id} and that code, and then let go of where it was: ${letGo(notThere)}` }]),
+    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `tie the claim to where the code that is not there is now, with ${link} and that code, and then let go of where it was: ${letGo(notThere)}` }]),
   ];
   return {
     message: `${id} cannot be reaffirmed, because some of its code is not there, or cannot be read or compared. Nothing was saved`,

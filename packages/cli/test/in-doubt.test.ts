@@ -272,7 +272,7 @@ describe('a claim that a person confirmed', () => {
 });
 
 describe('a claim of which a tie was let go while it was in doubt', () => {
-  it.each(['reaffirm', 'unlink', 'missing code'])('prints a command for the store being checked: %s', async (action) => {
+  it.each(['reaffirm', 'unlink', 'missing code', 'moved code'])('prints a command for the store being checked: %s', async (action) => {
     const path = "another store's files";
     await rename(at('.contextdoc'), at(path));
     const name = 'Pedro Example';
@@ -303,6 +303,14 @@ describe('a claim of which a tie was let go while it was in doubt', () => {
       return { code, stdout, stderr };
     }
 
+    const oldTarget = 'dispatch.ts#dispatch';
+    const movedTarget = 'shipping.ts#dispatch';
+    if (action === 'moved code') {
+      await writeFile(at('dispatch.ts'), 'export function dispatch() { return 1; }\n');
+      expect((await cli(['--store', path, 'link', bulk, oldTarget])).code).toBe(0);
+      await rename(at('dispatch.ts'), at('shipping.ts'));
+    }
+
     const check = () => cli(['--store', path, 'check']);
     const lint = await cli(['--store', path, 'lint']);
     expect(lint.code).toBe(1);
@@ -310,12 +318,29 @@ describe('a claim of which a tie was let go while it was in doubt', () => {
     expect(lint.stdout).not.toMatch(/^ {4}ctxdoc .* (reaffirm|unlink) /m);
     const printed = await check();
     expect(printed).toMatchObject({ code: 1, stderr: '' });
-    async function follow(stdout: string, operation: string): Promise<void> {
-      const line = stdout.split('\n').find((one) => one.startsWith('    ctxdoc --store=') && one.includes(` ${operation} ${bulk} ${operation === 'unlink' ? target : '--reason'}`));
+    function commandFrom(stdout: string, operation: string, arg = operation === 'unlink' ? target : '--reason'): string {
+      const line = stdout.split('\n').find((one) => one.startsWith('    ctxdoc --store=') && one.includes(` ${operation} ${bulk}${arg === '' ? '' : ` ${arg}`}`));
       expect(line).toBeDefined();
-      const command = (line ?? '').trim().replace(/^ctxdoc /, '').replace("'<why>'", "'Reviewed the rule.'");
+      return (line ?? '').trim().replace(/^ctxdoc /, '').replace("'<why>'", "'Reviewed the rule.'");
+    }
+    async function followCommand(command: string): Promise<void> {
       const argv = execFileSync('bash', ['-c', `set -- ${command}; printf '%s\\0' "$@"`], { env, encoding: 'utf8' }).split('\0').slice(0, -1);
       expect(await cli(argv, true)).toMatchObject({ code: 0, stderr: '' });
+    }
+    const follow = (stdout: string, operation: string): Promise<void> => followCommand(commandFrom(stdout, operation));
+    if (action === 'moved code') {
+      const inQuestion = await cli(['--store', path, 'reaffirm', bulk, '--reason', 'Reviewed the rule.']);
+      expect(inQuestion.code).toBe(2);
+      const finish = commandFrom(inQuestion.stderr, 'reaffirm');
+      await followCommand(`${commandFrom(printed.stdout, 'link', '')} ${movedTarget}`);
+      await followCommand(commandFrom(printed.stdout, 'unlink', oldTarget));
+      await followCommand(finish);
+      expect((await check()).code).toBe(0);
+      await edit('shipping.ts', 'return 1', 'return 2');
+      const changed = await check();
+      expect(changed.code).toBe(1);
+      expect(changed.stdout.replace(/\n {6}/g, '')).toContain(`Code: ${movedTarget}: has changed`);
+      return;
     }
     await follow(printed.stdout, action === 'reaffirm' ? action : 'unlink');
     const after = await check();

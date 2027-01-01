@@ -302,6 +302,24 @@ it('keeps a review open when another answer only lets go of ties', async () => {
   expect((await shown()).why?.records.map(unmarked)).toEqual([canUnlink(notice, answer)]);
 });
 
+it('distinguishes keeping a tie from confirming it', async () => {
+  await link([price, whole]);
+  await confirm();
+  await link([notice]);
+  const before = await claimNow();
+  await letGo({ targets: [whole] });
+  await letGo({ targets: [notice] });
+  await link([notice]);
+  let answer = '';
+  await leftOut(async () => {
+    await editClaim(() => before);
+    code.set(notice, 'once');
+    answer = await letGo({ targets: [notice] });
+  });
+  code.set(notice, 'twice');
+  expect((await shown()).why?.records.map(unmarked)).toEqual([canUnlink(notice, answer)]);
+});
+
 it('names a test of the claim as well as a piece of code', async () => {
   await link([price]);
   await confirm();
