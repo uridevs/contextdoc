@@ -23,7 +23,7 @@ import {
 import { changedLines } from './changed-lines.js';
 import { codeFor, type Colours, type ComparedSide } from './colours.js';
 import { hiddenSpaces } from './lines.js';
-import { andStoresLost, linesOfLostCorrections, linesOfLostRecords, lostCorrectionCount, textBeside } from './lost-lines.js';
+import { andStoresLost, compareClaimTexts, linesOfLostCorrections, linesOfLostRecords, lookalikeTexts, lostCorrectionCount } from './lost-lines.js';
 import { answersAs, forAgents, modeNames, printClaim, promptOf, testsAccepted, whatIsAccepted, whatItProves, type QuestionPrinter } from './question.js';
 
 // The question of reaffirm (ADR-0025, "What an answer does" and "The code of before"). Whether something changed is said against what the
@@ -187,6 +187,8 @@ function isNotConfirmed({ tie, confirmed, notAccepted }: TieBefore): boolean {
 /** All that a person has to see before saying that a claim is still true. Nothing is cut, and as whom they answer comes last here too. */
 export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBefore, printer: QuestionPrinter, colours?: Colours): void {
   const { capability, claim, status, why, code, tests, letGo, putBack, reason, name, list, newText, corrections } = question;
+  const before = question.text;
+  const { show, lookalikes } = compareClaimTexts([claim.text, newText, before !== undefined && 'text' in before ? before.text : undefined, ...(corrections ?? []).map(({ text }) => text)], corrections !== undefined);
   const { line } = printer;
   const places = placesOf(question, found);
   const isIn = (its: { before: TieBefore }): Place => {
@@ -196,10 +198,13 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   };
   line(forAgents);
   line('');
-  printClaim(capability, claim, line, newText === undefined);
+  printClaim(capability, { ...claim, text: show(claim.text) }, line, newText === undefined);
   line(`  Status now: ${statusInWords({ status, ...(isNotTied(claim) && { notTied: true }) })}`);
   why.forEach((one) => { line(`  ${one}`); });
-  if (corrections === undefined) linesOfText(question).forEach(line);
+  if (corrections === undefined) {
+    linesOfText(question, show).forEach(line);
+    if (newText === undefined && lookalikes) line(lookalikeTexts);
+  }
   line('');
   // Choose the notes from what the question actually shows.
   const sections: (string | readonly string[])[] = [];
@@ -254,12 +259,14 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   oneInEachLine(list).forEach(line);
   if (newText !== undefined || corrections !== undefined) {
     line('');
-    line(newText === undefined ? 'Texts to compare:' : 'Correction:');
     if (corrections !== undefined) {
-      linesOfLostCorrections(corrections, claim.text, newText).forEach(line);
-      if (newText === undefined) line(`  Text in the claim now: ${textBeside(claim.text, corrections.map(({ text }) => text))}`);
+      linesOfLostCorrections(corrections, show).forEach(line);
+      if (newText === undefined) line(`  Text in the claim now: ${show(claim.text)}`);
+      else line('');
     }
-    linesOfText(question).forEach(line);
+    if (newText !== undefined) line('Correction:');
+    linesOfText(question, show).forEach(line);
+    if (lookalikes) line(lookalikeTexts);
     if (newText !== undefined) line(`  Reason: ${reason}`);
     line('');
   }
@@ -272,18 +279,18 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   line(answersAs(name));
 }
 
-function linesOfText({ text, newText, claim, corrections }: ReaffirmQuestion): string[] {
+function linesOfText({ text, newText, claim, corrections }: ReaffirmQuestion, show: (text: string) => string): string[] {
   if (newText !== undefined) {
     const before = text !== undefined && 'text' in text ? text : undefined;
     return [
-      before !== undefined ? `  Text before: ${before.text} (${whoConfirmedText(before)})` : `  Text before: unknown${text !== undefined && 'because' in text ? `, because ${whyNoCode[text.because]}` : ''}.`,
-      ...(before?.text === claim.text && corrections === undefined ? [] : [`  Text in the claim now: ${textBeside(claim.text, corrections?.map(({ text }) => text) ?? [])}`]),
-      `  New text: ${textBeside(newText, corrections?.map(({ text }) => text) ?? [])}`,
+      before !== undefined ? `  Text before: ${show(before.text)} (${whoConfirmedText(before)})` : `  Text before: unknown${text !== undefined && 'because' in text ? `, because ${whyNoCode[text.because]}` : ''}.`,
+      ...(before?.text === claim.text && corrections === undefined ? [] : [`  Text in the claim now: ${show(claim.text)}`]),
+      `  New text: ${show(newText)}`,
     ];
   }
   if (text === undefined) return [];
   if ('because' in text) return [`  Nobody knows whether the text of the claim is the one of before, because ${whyNoCode[text.because]}. A yes takes it as it is now.`];
-  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${whoConfirmedText(text)}, it was:`, `    ${text.text}`];
+  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${whoConfirmedText(text)}, it was:`, `    ${show(text.text)}`];
 }
 
 function whoConfirmedText({ confirmed }: { confirmed?: Parameters<typeof asConfirmed>[0] }): string {

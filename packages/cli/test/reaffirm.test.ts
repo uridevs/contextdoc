@@ -371,7 +371,11 @@ describe('correct', () => {
     await writeFile(at(capability), original.replace(text, 'Five copies give a discount.'));
     const trying = await run(['check']);
     expect(joined(trying.stdout)).toContain('has another text than');
+    expect(joined(trying.stdout)).toContain('its last answer. Do not put the old text back: a correction was lost too, and what to do about it is said below');
     expect(joined(trying.stdout)).not.toContain(`put back "${text}"`);
+    const newText = 'Seven or more copies get 10% off.';
+    const handEdited = await correct(newText, { answer: no });
+    expect(question(handEdited)).toContain('A yes replaces the text in the claim');
     const lettingGo = await unlink(limit);
     expect(joined(lettingGo.stdout).split('Let go of 1 piece of code of').at(-1)).toContain(file);
     for (const command of ['check', 'lint']) {
@@ -379,13 +383,13 @@ describe('correct', () => {
       expect(result.code).toBe(1);
       expect(joined(result.stdout)).toContain(file);
     }
-    const newText = 'Seven or more copies get 10% off.';
     const correction = await correct(newText, { answer: no });
     expect(prompt(correction)).toContain('1 lost correction');
     const tail = question(correction).split('Who can answer:').at(-1) ?? '';
     for (const value of [replacement, 'Five copies give a discount.', newText]) expect(tail).toContain(value);
     const retirement = await run(['retire', id, '--reason', 'It no longer applies.'], { answer: no });
     expect(question(retirement)).toContain(replacement);
+    expect(question(retirement)).toContain(`In doubt: it does not have the correction recorded in ${file}`);
     expect(prompt(retirement)).toContain('1 lost correction');
     expect(await correct(newText)).toMatchObject({ code: 0, stderr: '' });
     await done(['check']);
@@ -442,10 +446,14 @@ describe('correct', () => {
     const asked = await ask();
     const shown = question(asked);
     expect(shown).toContain('Someone Else (no record ever added them to the list of who can answer) corrected it');
-    const compared = shown.split('Texts to compare:').at(-1) ?? '';
+    expect(shown).toContain('Lost corrections, which the claim does not have:');
+    const compared = shown.split('Lost corrections, which the claim does not have:').at(-1) ?? '';
     expect(compared.indexOf(replacement)).toBeGreaterThan(-1);
     expect(compared.indexOf(latest)).toBeGreaterThan(compared.indexOf(replacement));
     expect(prompt(asked)).toContain('2 lost corrections');
+    const lint = joined((await run(['lint'])).stdout);
+    expect(lint.lastIndexOf('does not have the correction recorded in ')).toBeLessThan(lint.indexOf(`ctxdoc reaffirm ${id}`));
+    expect(lint.split(`ctxdoc reaffirm ${id}`)).toHaveLength(2);
     // With the first correction back, the second is still a descendant. Restore the first record too.
     await rename(laterFile, first);
     await writeFile(first, firstBytes);
@@ -509,13 +517,70 @@ describe('correct', () => {
     expect(output).toContain(`ctxdoc link ${id}`);
     expect(output).toContain(`ctxdoc unlink ${id}`);
     expect(output).not.toContain('ctxdoc retire');
-    expect(await reaffirm()).toMatchObject({ code: 2, asked: [] });
+    const selected = at('.contextdoc');
+    const refused = await run(['--store', selected, 'reaffirm', id, '--reason', reason]);
+    expect(refused).toMatchObject({ code: 2, asked: [] });
+    for (const command of ['link', 'unlink', 'reaffirm']) expect(joined(refused.stderr)).toContain(`ctxdoc --store='${selected}' ${command} ${id}`);
     await link('src/moved.ts#price');
     await unlink(price);
     const answered = await reaffirm();
     expect(answered.code).toBe(0);
     expect(question(answered)).toContain(replacement);
     await done(['check']);
+  }, 20_000);
+
+  it('keeps the explicit store in all no-code lost correction advice', async () => {
+    await link(price);
+    await confirm();
+    const original = await readFile(at(capability));
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), original);
+    await unlink(price);
+    const selected = at('.contextdoc');
+    for (const [command, rest] of [['check', []], ['lint', []], ['reaffirm', [id, '--reason', reason]]] as const) {
+      const { code, stdout, stderr } = await run(['--store', selected, command, ...rest]);
+      expect(code).toBe(command === 'reaffirm' ? 2 : 1);
+      for (const action of ['link', 'reaffirm', 'unlink']) expect(joined(stdout + stderr)).toContain(`ctxdoc --store='${selected}' ${action} ${id}`);
+    }
+  }, 20_000);
+
+  it.each(['\u00A0', '\u2009', '\u202F', '\u2003', '\u3000', 'accent'])('distinguishes lookalike claim texts: %s', async (character) => {
+    await link(price);
+    const accented = 'Discounts apply to the café order.';
+    await edit(capability, text, accented);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, accented);
+    await confirm();
+    const original = await readFile(at(capability));
+    const lost = character === 'accent' ? accented.normalize('NFD') : accented.replace('café order', `café${character}order`);
+    const saved = await correct(lost);
+    expect(saved).toMatchObject({ code: 0, stderr: '' });
+    const indicator = character === 'accent' ? 'The texts differ in characters that look alike.'
+      : `café{U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}order`;
+    expect(question(saved)).toContain(indicator);
+    await writeFile(at(capability), original);
+    for (const asked of [await ask(), await correct(replacement, { answer: no }), await run(['retire', id, '--reason', reason], { answer: no })]) {
+      const screen = question(asked);
+      const heading = 'Lost correction, which the claim does not have:';
+      expect(screen).toContain(heading);
+      expect(screen.indexOf(heading)).toBeGreaterThan(screen.indexOf(price));
+      expect(screen).toContain(indicator);
+    }
+  }, 20_000);
+
+  it('marks equal before and current texts the same way when compared with a lost correction', async () => {
+    await link(price);
+    const spaced = text.replace('copies get', 'copies  get');
+    await edit(capability, text, spaced);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, spaced);
+    await confirm();
+    const original = await readFile(at(capability));
+    // The correction rejects a text that only changes its outside spacing, not its internal spacing.
+    expect(await correct(text)).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), original);
+    const screen = question(await correct(replacement, { answer: no }));
+    const marked = spaced.replace('  ', '{U+0020}{U+0020}');
+    expect(screen).toContain(`Text before: ${marked}`);
+    expect(screen).toContain(`Text in the claim now: ${marked}`);
   }, 20_000);
 
   it.each([40, 80])('shows the full texts after thirty ties at %i columns and marks hidden text and spaces', async (columns) => {
@@ -534,6 +599,8 @@ describe('correct', () => {
     const newText = 'Seven or more copies get 10% off.';
     const asked = await correct(newText, { answer: no, terminal: { columns: () => columns } });
     const tail = question(asked).split('Who can answer:').at(-1) ?? '';
+    expect(question(asked).split('End of the correction.')).toHaveLength(2);
+    expect(tail.indexOf('Lost correction, which the claim does not have:')).toBeLessThan(tail.indexOf('Correction:'));
     expect(tail).toContain(`${long}{U+000A}  Only y or yes{U+001B}[2J`);
     expect(tail).toContain(`Text in the claim now: ${text}`);
     expect(tail).toContain(`New text: ${newText}`);

@@ -456,7 +456,7 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
     const unlink = unlinkIt(claim.id, kind === 'anchors' ? { code: [target] } : { tests: [target] }, true);
     return `${why}. If the claim should not have that tie, let it go: ${unlink}`;
   });
-  const textAdvice = corrections.length === 0 || correcting ? undefined : 'follow the advice for the lost correction instead of putting the old text back';
+  const textAdvice = corrections.length === 0 || correcting ? undefined : 'Do not put the old text back: a correction was lost too, and what to do about it is said below';
   return [...inWords(claim, its, reasons, correcting, textAdvice), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut, ...corrections];
 }
 
@@ -485,7 +485,7 @@ function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly 
   return reasons.map((one) => {
     if (correcting && one.correction === 'text') return `${one.is}. A yes replaces the text in the claim`;
     if (correcting && one.correction === 'doubt') return `${one.is}. A yes ends that doubt`;
-    if (textAdvice !== undefined && one.correction === 'text') return `${one.is}: ${textAdvice}`;
+    if (textAdvice !== undefined && one.correction === 'text') return `${one.is}. ${textAdvice}`;
     return `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`;
   });
 }

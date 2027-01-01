@@ -34,7 +34,13 @@ it('follows after and lost, but cannot follow a missing intermediate answer', ()
   expect(named(correction, [correction, middle, first])).toEqual([]);
   const retirement = answer('retire', 'retirement', 'first');
   expect(named(retirement, [retirement, middle, correction, first])).toEqual([]);
-  expect(correctionsLeftBehind({ ...claim, status: 'retired' }, { added: [], linked: [], answers: [correction, middle, first] })).toEqual([]);
+});
+
+it('does not inspect corrections of a claim that says retired, even with no answer', () => {
+  const correction = answer('correct', 'correction', undefined);
+  const records = { added: [], linked: [], answers: [correction] };
+  expect(correctionsLeftBehind(claim, records)).toEqual([correction]);
+  expect(correctionsLeftBehind({ ...claim, status: 'retired' }, records)).toEqual([]);
 });
 
 it('matches a record-free oracle in 2,000 seeded histories with joins', () => {

@@ -19,7 +19,7 @@ import {
 } from '@contextdoc/core';
 import { codeFor, type Colours } from './colours.js';
 import type { Line } from './lines.js';
-import { andStoresLost, linesOfLost, linesOfLostCorrections, linesOfLostRecords, lostCorrectionCount, textBeside } from './lost-lines.js';
+import { andStoresLost, compareClaimTexts, linesOfLost, linesOfLostCorrections, linesOfLostRecords, lookalikeTexts, lostCorrectionCount } from './lost-lines.js';
 
 /** What counts of the code that a claim is tied to (ADR-0022). */
 export const modeNames: Readonly<Record<AnchorMode, string>> = { body: 'whole piece', signature: 'signature', file: 'whole file' };
@@ -146,6 +146,7 @@ export const retirementIsFinal = 'Retiring cannot be undone. If it was a mistake
 
 export function printRetireQuestion(question: RetireQuestion, line: (line: string) => void): void {
   const { capability, claim, statusWords, why, code, tests, confirmed, textBefore, reason, name, corrections } = question;
+  const { show, lookalikes } = compareClaimTexts([claim.text, textBefore?.text, ...(corrections ?? []).map(({ text }) => text)], corrections !== undefined);
   const aboutTies = (cause: string): boolean => /^In doubt: it is (?:not )?tied /.test(cause);
   const recordTies = why.filter(aboutTies);
   const state = (is: RetireQuestion['code'][number]['is']): string =>
@@ -165,9 +166,9 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
   line('');
   if (textBefore !== undefined) {
     line('The text in the claim is not the text that was confirmed:');
-    line(`  Confirmed text: ${textBefore.text}`);
+    line(`  Confirmed text: ${show(textBefore.text)}`);
   }
-  line(`Claim text: ${textBeside(claim.text, corrections?.map(({ text }) => text) ?? [])}`);
+  line(`Claim text: ${show(claim.text)}`);
   line(`Status now: ${statusWords}`);
   const ties = [...code, ...tests];
   const changed = ties.filter(({ is }) => is === 'changed' || is === 'not-there').length;
@@ -182,7 +183,8 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
     line(`  Its records${also} disagree about its ties: see above.`);
   }
   otherReasons.forEach((one) => { line(`  ${one}`); });
-  if (corrections !== undefined) linesOfLostCorrections(corrections, claim.text).forEach(line);
+  if (corrections !== undefined) linesOfLostCorrections(corrections, show).forEach(line);
+  if (lookalikes) line(lookalikeTexts);
   line(`Reason: ${reason}`);
   line('A yes takes this claim out of show, and out of the views the next time ctxdoc render runs. check no longer looks at its code. It stays in the list of retired claims.');
   line(retirementIsFinal);

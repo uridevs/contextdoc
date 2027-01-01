@@ -194,11 +194,12 @@ function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded, c
   const its = recorded.byClaim.get(id);
   const isInDoubt = status === 'in-doubt' || whyNotWhatIsRecorded(claim, recorded).length > 0;
   if (anchors.length > 0 || !isInDoubt) return undefined;
+  const correctionLost = correctionsLeftBehind(claim, its).length > 0;
   // While any answer on the way back is not there, link takes only a value that a record has.
-  const withLink = `with ${linkForReview(id, correcting)}${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
+  const withLink = `with ${linkForReview(id, correcting || correctionLost)}${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
   // A claim that is about no code has to have some to be compared with, until somebody has answered.
-  const unlink = correcting ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `ctxdoc unlink ${id}, that code and ${why}`;
-  const andThen = `Then, ${reviewNext(id, correcting)}. If the claim is about no code, let go of that code after that, with ${unlink}`;
+  const unlink = correcting || correctionLost ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `ctxdoc unlink ${id}, that code and ${why}`;
+  const andThen = `Then, ${reviewNext(id, correcting, correctionLost)}. If the claim is about no code, let go of that code after that, with ${unlink}`;
   if (answeredIn !== undefined && lastAnswersOf(claim, its).length === 0) {
     const notKnown = lostRecordsOf(claim, recorded).find(({ change }) => change === answeredIn);
     const putBack = notKnown?.putBack ?? 'put the claim back from git as it was';

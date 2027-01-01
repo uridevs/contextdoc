@@ -181,7 +181,7 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
       const say = whole === undefined ? undefined : await waysToSay(whole, recorded, asked);
       const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
       const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
-      const [correction] = sendsToCheck && whole !== undefined ? correctionsLeftBehind(whole, its) : [];
+      const correction = sendsToCheck && whole !== undefined ? correctionsLeftBehind(whole, its).at(-1) : undefined;
       why.forEach((reason) => {
         const next = correction === undefined || reason !== correctionWasLeftBehind(correction.file) || whole === undefined ? undefined : whatToDoAbout(whole, recorded, []);
         const advice = next !== undefined ? `. To see whether its code needs mending first, run: ${asCommand('ctxdoc check', true)}. ${next}` : checkSays && reason.endsWith(untilAnswered) ? ', and ctxdoc check says what to do' : '';

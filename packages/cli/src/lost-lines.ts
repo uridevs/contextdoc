@@ -1,4 +1,4 @@
-import type { LostOfTheList, LostRecord, ReaffirmQuestion } from '@contextdoc/core';
+import { visible, type LostOfTheList, type LostRecord, type ReaffirmQuestion } from '@contextdoc/core';
 import type { Line } from './lines.js';
 import { chosen, gitAt } from './way-out-lines.js';
 
@@ -42,18 +42,34 @@ export function lostCorrectionCount(count: number): string {
   return `${String(count)} lost correction${count === 1 ? '' : 's'}`;
 }
 
-/** When only spacing differs, show the spacing that could otherwise go unnoticed. */
-export function textBeside(text: string, others: readonly string[]): string {
-  const apart = (value: string): string => value.trim().replace(/\s+/gu, ' ');
-  if (!others.some((other) => text !== other && apart(text) === apart(other))) return text;
-  return text.replace(/^ +| {2,}| +$/g, (spaces) => '{U+0020}'.repeat(spaces.length));
+export const lookalikeTexts = 'The texts differ in characters that look alike.';
+
+/** Give each text one spelling on screen, even if it is printed under more than one label. */
+export function compareClaimTexts(values: readonly (string | undefined)[], hasLostCorrection: boolean): { show: (text: string) => string; lookalikes: boolean } {
+  const texts = [...new Set(values.filter((value) => value !== undefined))];
+  const withoutSpacing = (text: string): string => text.normalize().trim().replace(/\s+/gu, ' ');
+  const spaces = (text: string): string[] | null => text.normalize().match(/\s+/gu);
+  const otherSpace = /[^\S ]/u;
+  const shown = new Map(texts.map((text) => {
+    const differentSpaces = texts.some((other) => text !== other && withoutSpacing(text) === withoutSpacing(other) &&
+      JSON.stringify(spaces(text)) !== JSON.stringify(spaces(other)) && (hasLostCorrection || otherSpace.test(text) || otherSpace.test(other)));
+    if (!differentSpaces) return [text, text];
+    const marked = text.replace(/\p{Zs}/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`)
+      .replace(/^ +| {2,}| +$/g, (run) => '{U+0020}'.repeat(run.length));
+    return [text, marked];
+  }));
+  const onScreen = [...shown.values()].map((text) => visible(text).normalize());
+  return { show: (text) => shown.get(text) ?? text, lookalikes: new Set(onScreen).size < texts.length };
 }
 
-export function linesOfLostCorrections(corrections: NonNullable<ReaffirmQuestion['corrections']>, current: string, replacement?: string): string[] {
-  return corrections.flatMap(({ file, name, recordedAt, text, everAdded }) => [
-    `  ${file} says that ${name}${everAdded ? '' : ' (no record ever added them to the list of who can answer)'} corrected it on ${recordedAt.slice(0, 10)} to:`,
-    `    ${textBeside(text, [current, ...(replacement === undefined ? [] : [replacement])])}`,
-  ]);
+export function linesOfLostCorrections(corrections: NonNullable<ReaffirmQuestion['corrections']>, show: (text: string) => string): string[] {
+  return [
+    corrections.length === 1 ? 'Lost correction, which the claim does not have:' : 'Lost corrections, which the claim does not have:',
+    ...corrections.flatMap(({ file, name, recordedAt, text, everAdded }) => [
+      `  ${file} says that ${name}${everAdded ? '' : ' (no record ever added them to the list of who can answer)'} corrected it on ${recordedAt.slice(0, 10)} to:`,
+      `    ${show(text)}`,
+    ]),
+  ];
 }
 
 /**
