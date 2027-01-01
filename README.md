@@ -178,9 +178,9 @@ When a claim needs different words, run this in the same kind of terminal as for
 ctxdoc correct clm-00000002 --text "Six or more copies of the same title get 10% off that title." --reason "The discount starts at six."
 ```
 
-The question shows the text before, the new text, and the reason. If the claim file was edited by hand, it also shows the text in the file. It shows the same code, tests and other changes as `reaffirm`. Only `y` or `yes` confirms the claim with the new text. The new answer records the text it replaced, and any earlier confirmation keeps its text and author.
+The question shows the text before, the new text, and the reason. If the text in the claim file was edited by hand, it also shows that text. It shows the same code, tests and other changes as `reaffirm`. Only `y` or `yes` confirms the claim with the new text. The new answer records the text it replaced, and any earlier confirmation keeps its text and author.
 
-The new text must have visible content on one line, with no control characters. To keep the current text, use `confirm` for a claim shown as inferred, or `reaffirm` for one shown as confirmed or in doubt. The reason is required and must not contain anything that looks like an e-mail. As with `reaffirm`, a yes saves nothing if what was shown changes while the question is open.
+The new text must have visible content on one line, with no control characters. Spaces at its ends are ignored: adding only spaces does not change the text. To keep the current text, use `confirm` for a claim shown as inferred, or `reaffirm` for one shown as confirmed or in doubt. The reason is required and must not contain anything that looks like an e-mail. As with `reaffirm`, a yes saves nothing if what was shown changes while the question is open.
 
 ### A tie that is not there
 

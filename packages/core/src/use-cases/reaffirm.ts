@@ -158,7 +158,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason, newText }: 
     await fileByFile(anchors.stay.map((anchor) => ({ target: anchor.target, ask: () => codeToReaffirm(anchoring, anchor, beforeOf(anchor)) }))),
     await fileByFile(tests.stay.map((test) => ({ target: test.target, ask: async () => ({ test, its: await testToReaffirm(anchoring, test, beforeOf(test)) }) }))),
   ];
-  if (newText !== undefined) assertCorrection(newText, claim, shown.status);
+  const replacement = newText === undefined ? undefined : correctionText(newText, claim, shown.status);
   const question: ReaffirmQuestion = {
     ...{ capability: capability.id, claim, status: shown.status, why: linesOfReasons(shown) },
     code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, whole.anchors), ...notInClaim(its.target, 'anchors') })),
@@ -170,7 +170,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason, newText }: 
     })),
     letGo: await fileByFile(before.filter(({ isTied }) => !isTied).map((one) => ({ target: one.target, ask: () => letGoSince(anchoring, one) }))),
     ...((newText !== undefined || 'because' in text || text.text !== claim.text) && { text }),
-    ...(newText !== undefined && { newText }),
+    ...(replacement !== undefined && { newText: replacement }),
     twice: [...anchors.twice, ...tests.twice],
     putBack: whatGoesBack(claim, recorded.byClaim.get(id)),
     ...{ lost, reason, name, list: recorded.people.list },
@@ -209,16 +209,18 @@ function assertCanBeReviewed({ status: stored }: Claim, shown: ShownClaim, corre
   }
 }
 
-function assertCorrection(newText: string, { id, text }: Claim, status: ShownStatus): void {
+function correctionText(newText: string, { id, text }: Claim, status: ShownStatus): string {
   const problems = problemsOfNewTexts({ text: newText });
   if (problems.length > 0) throw new CommandError('the new text is not valid. Nothing was saved', problems);
   const written = withoutNotSeen(newText).trim();
   if (written === '') throw new CommandError('a new text is needed. Nothing was saved');
   if (written === replacementText) throw new CommandError(`write the new text in the place of ${replacementText}. Nothing was saved`);
-  if (newText === text) {
+  const trimmed = newText.trim();
+  if (trimmed === text.trim()) {
     const command = status === 'inferred' ? asCommand(`ctxdoc confirm ${id}`, true) : reaffirmIt(id, true);
     throw new CommandError('the new text is the same as the text in the claim. Nothing was saved', [`To keep it: ${command}`]);
   }
+  return trimmed;
 }
 
 async function codeToReaffirm(anchoring: Anchoring & CodeText, anchor: Anchor, before: TieBefore): Promise<CodeToReaffirm> {

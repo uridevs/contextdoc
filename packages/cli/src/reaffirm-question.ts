@@ -253,8 +253,9 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   oneInEachLine(list).forEach(line);
   if (newText !== undefined) {
     line('');
+    line('Correction:');
     linesOfText(question).forEach(line);
-    line(`Reason: ${reason}`);
+    line(`  Reason: ${reason}`);
     line('');
   }
   const withText = newText === undefined
@@ -268,17 +269,20 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
 
 function linesOfText({ text, newText, claim }: ReaffirmQuestion): string[] {
   if (newText !== undefined) {
-    const before = text !== undefined && 'text' in text ? text.text : undefined;
+    const before = text !== undefined && 'text' in text ? text : undefined;
     return [
-      before !== undefined ? `  Text before: ${before}` : `  Text before: unknown${text !== undefined && 'because' in text ? `, because ${whyNoCode[text.because]}` : ''}.`,
-      ...(before === claim.text ? [] : [`  Text in the claim now: ${claim.text}`]),
+      before !== undefined ? `  Text before: ${before.text} (${whoConfirmedText(before)})` : `  Text before: unknown${text !== undefined && 'because' in text ? `, because ${whyNoCode[text.because]}` : ''}.`,
+      ...(before?.text === claim.text ? [] : [`  Text in the claim now: ${claim.text}`]),
       `  New text: ${newText}`,
     ];
   }
   if (text === undefined) return [];
   if ('because' in text) return [`  Nobody knows whether the text of the claim is the one of before, because ${whyNoCode[text.because]}. A yes takes it as it is now.`];
-  const who = text.confirmed === undefined ? 'as the claim was written, which nobody has confirmed' : asConfirmed(text.confirmed);
-  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${who}, it was:`, `    ${text.text}`];
+  return [`  The text of the claim is not the one of before. A yes takes it as it is now. Before, ${whoConfirmedText(text)}, it was:`, `    ${text.text}`];
+}
+
+function whoConfirmedText({ confirmed }: { confirmed?: Parameters<typeof asConfirmed>[0] }): string {
+  return confirmed === undefined ? 'as the claim was written, which nobody has confirmed' : asConfirmed(confirmed);
 }
 
 function printCode(its: CodeToReaffirm, place: Place, { twice }: ReaffirmQuestion, printer: ReaffirmPrinter): void {

@@ -7,7 +7,7 @@
     "See the mark on every part of a line that wraps, and when saving the terminal output."
   ],
   "rules": [
-    "Comments and layout were not compared with what was confirmed: they may have changed in any of the code that the question shows, also under \"Before\".",
+    "Comments and layout were not compared with what was confirmed or first tied: they may have changed in any of the code that the question shows, also under \"Before\".",
     "A line added is marked only in the code of now, and a line removed only in the code of before.",
     "If only one version can be shown, or both versions have the same lines in the same order, no lines are marked."
   ],

@@ -380,6 +380,7 @@ export function saysInDoubt(claim: Claim, its: ClaimRecords | undefined): boolea
 interface Difference {
   is: string;
   mend: string;
+  correction?: 'text' | 'doubt';
   /** When what to do takes something out of the claim. */
   takesOut?: true;
   /** What to do in its place when it would lead out of a doubt. If not given, to put the claim back from git. */
@@ -396,7 +397,7 @@ interface Difference {
  * ties that link added. What no answer changes is always the one of the record that brought it.
  * `notThere`: the ties that are said not to be there, of those that tiesNotThere gives. `wayBack`: what to say of having one back.
  */
-export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can'): string[] {
+export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], linked: [], answers: [] }, notThere: readonly TieNotThere[] = [], wayBack: WayBack = 'by-hand', letGo: LetGoNow = 'can', correcting = false): string[] {
   const leftOut = doubtsLeftOut(claim, its).map(({ target, kind, file }) => {
     const why = `is tied to ${target}, and ${file} left the claim in doubt and names that tie`;
     if (wayBack === 'check-says' || letGo === 'check-says') return `${why}. To see what to do, run: ${asCommand('ctxdoc check', true)}`;
@@ -404,7 +405,7 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
     const unlink = unlinkIt(claim.id, kind === 'anchors' ? { code: [target] } : { tests: [target] }, true);
     return `${why}. If the claim should not have that tie, let it go: ${unlink}`;
   });
-  return [...inWords(claim, its, differences(claim, its, letGo)), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut];
+  return [...inWords(claim, its, differences(claim, its, letGo), correcting), ...whyNotTiedToAll(claim, its, notThere, wayBack), ...leftOut];
 }
 
 /**
@@ -412,7 +413,7 @@ export function whyNotAsRecorded(claim: Claim, its: ClaimRecords = { added: [], 
  * and what to do with the claim says what comes first; the code was not looked at, and check does; or no answer takes the claim.
  * The last two are of a reaffirm that is refused now, as unlink says it: whether its yes lets go of all that stops it.
  */
-export type WayBack = 'a-yes' | 'what-to-do' | 'check-says' | 'by-hand' | 'after-this-yes' | 'not-after-this-yes';
+export type WayBack = 'a-yes' | 'correct-yes' | 'what-to-do' | 'check-says' | 'by-hand' | 'after-this-yes' | 'not-after-this-yes';
 
 /**
  * Whether unlink can let go of a tie, as far as whoever says it knows. While some code of the claim cannot be read or compared,
@@ -425,11 +426,15 @@ export function whyNotTiedToAll(claim: Claim, its: ClaimRecords | undefined, not
   return inWords(claim, its, notThere.map((one) => isNotThere(one, wayBack)));
 }
 
-function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[]): string[] {
+function inWords(claim: Claim, its: ClaimRecords | undefined, reasons: readonly Difference[], correcting = false): string[] {
   const [inDoubt, saysSo] = [claim.status === 'in-doubt' || isLeftInDoubt(its), saysInDoubt(claim, its)];
   // To mend the claim piece by piece would lead out of a doubt that it no longer says, and so would taking out what an answer left.
   const leadsOut = ({ takesOut, notByGit }: Difference): boolean => inDoubt && notByGit !== true && (!saysSo || takesOut === true);
-  return reasons.map((one) => `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`);
+  return reasons.map((one) => {
+    if (correcting && one.correction === 'text') return `${one.is}. A yes replaces the text in the claim`;
+    if (correcting && one.correction === 'doubt') return `${one.is}. A yes ends that doubt`;
+    return `${one.is}: ${leadsOut(one) ? (one.inDoubt ?? putBackTheClaim(claim)) : one.mend}`;
+  });
 }
 
 function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, wayBack: WayBack): Difference {
@@ -441,6 +446,7 @@ function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, way
     // Where a yes to reaffirm puts the tie back, nobody has to do it by hand.
     mend: {
       'a-yes': 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
+      'correct-yes': 'A yes puts that tie back',
       'what-to-do': 'ctxdoc reaffirm cannot be done yet, and what to do with this claim says what comes first',
       'check-says': 'ctxdoc check says what to do',
       // Said by unlink, whose screen has nothing of what to do with the claim.
@@ -466,7 +472,7 @@ function differences(claim: Claim, its: ClaimRecords, letGo: LetGoNow): Differen
   if (claim.answeredIn === undefined) {
     // Only an answer stores that. Which one, nobody knows, so nothing else of the claim can be compared.
     if (claim.status === 'in-doubt' && added.every((one) => one.claim.status !== 'in-doubt')) {
-      return [{ is: 'is in doubt and names no answer, and only an answer leaves a claim so', mend: putBackTheClaim(claim) }];
+      return [{ is: 'is in doubt and names no answer, and only an answer leaves a claim so', mend: putBackTheClaim(claim), correction: 'doubt' }];
     }
     return [
       ...fewestOf(added.map((one) => [...whyNotTheSame(claim, one, ['text', 'kind', 'audience', 'status']), ...whyNotTheSameLists(claim, one), ...whyAnotherWroteIt(claim, one)])),
@@ -512,7 +518,7 @@ type Brought = ClaimRecords['added'][number];
 function whyNotTheSame(claim: Claim, { file, claim: before }: Brought, fields: readonly ('text' | 'kind' | 'audience' | 'status')[]): Difference[] {
   return fields
     .filter((field) => claim[field] !== before[field])
-    .map((field) => ({ is: `has another ${field} than ${file}, which brought it`, mend: `put back "${before[field]}"` }));
+    .map((field) => ({ is: `has another ${field} than ${file}, which brought it`, mend: `put back "${before[field]}"`, ...(field === 'text' && { correction: 'text' as const }) }));
 }
 
 function whyNotTheSameLists(claim: Claim, { file, claim: before }: Brought): Difference[] {
@@ -592,19 +598,20 @@ function whyAnotherText({ text }: Claim, { file, answer }: RecordedAnswer, { ans
     ? (answers.at(-1) ?? []).map((one) => ({ file: one.file, text: one.answer.text, what: 'which confirmed it' }))
     : added.map((one) => ({ file: one.file, text: one.claim.text, what: 'which brought it' }));
   if (good.some((one) => one.text === text)) return [];
-  if (confirms({ answer }) || good.some((one) => one.text === answer.text)) return [{ is: `has another text than ${file}, its last answer`, mend: `put back "${answer.text}"` }];
+  const last = `has another text than ${file}, its last answer`;
+  if (confirms({ answer }) || good.some((one) => one.text === answer.text)) return [{ is: last, mend: `put back "${answer.text}"`, correction: 'text' }];
   const [first] = good;
   return [
     first === undefined
-      ? { is: `has another text than ${file}, its last answer`, mend: 'put the claim back from git as it was' }
-      : { is: `has another text than ${first.file}, ${first.what}`, mend: `put back "${first.text}"` },
+      ? { is: last, mend: 'put the claim back from git as it was', correction: 'text' }
+      : { is: `has another text than ${first.file}, ${first.what}`, mend: `put back "${first.text}"`, correction: 'text' },
   ];
 }
 
 function whyAnotherStatus(claim: Claim, { file, answer }: RecordedAnswer): Difference[] {
   const { status } = claim;
   if (status === answer.status) return [];
-  if (status === 'in-doubt') return [{ is: `is in doubt, and ${file}, its last answer, did not leave it so`, mend: putBackTheClaim(claim) }];
+  if (status === 'in-doubt') return [{ is: `is in doubt, and ${file}, its last answer, did not leave it so`, mend: putBackTheClaim(claim), correction: 'doubt' }];
   return [{ is: `has another status than ${file}, its last answer`, mend: `put back "${answer.status}"` }];
 }
 

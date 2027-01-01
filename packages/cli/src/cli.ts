@@ -575,14 +575,27 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   const correct = program
     .command('correct')
-    .description('replace a claim’s text and confirm it with its code and tests, after asking a person on the list of who can answer. Shows the text before and the new text. A yes saves the new text and the reason; the previous answer stays in the history. Who can answer and the exit codes are the same as for reaffirm')
+    .description("replace a claim's text and confirm it with its code and tests, after asking a person on the list of who can answer. Shows the text before and the new text. A yes saves the new text and the reason; the previous answer stays in the history. Use reaffirm if the claim is confirmed or in doubt and its text is still true. Who can answer and the exit codes are the same as for reaffirm")
     .argument('<claim>', 'the claim id, as show prints it')
-    .requiredOption('--text <text>', 'the new text of the claim, in one line')
-    .requiredOption('--reason <text>', 'why it changed, in one line and without an e-mail or anything that looks like one')
+    .requiredOption('--text <text>', 'the new text of the claim, in one line. It is needed', correctValue('--text'))
+    .requiredOption('--reason <text>', 'why it changed, in one line and without an e-mail or anything that looks like one. It is needed', correctValue('--reason'))
     .configureOutput({ outputError: correctUsageError });
 
-  function correctUsageError(): void {
-    outError('ctxdoc: give one claim id and put the new text and reason between quotes. Nothing was saved. To see the options, run:', { command: 'ctxdoc correct --help' });
+  function correctUsageError(message = ''): void {
+    const printed = message.trimEnd();
+    const missing = /^error: required option '(--text|--reason) <text>' not specified$/.exec(printed)?.[1];
+    const missingValue = /^error: option '(--text|--reason) <text>' argument missing$/.exec(printed)?.[1];
+    const advice = missing !== undefined ? `give ${missing}` : missingValue !== undefined ? `give a value for ${missingValue}` : 'give one claim id and put the new text and reason between quotes';
+    outError(`ctxdoc: ${advice}. Nothing was saved. To see the options, run:`, { command: 'ctxdoc correct --help' });
+  }
+
+  function correctValue(flag: '--text' | '--reason'): (value: string) => string {
+    return (value) => {
+      if (/^(?:--text|--reason|--help)(?:=|$)|^-h$/.test(value)) {
+        throw new CommandError(`give a value for ${flag}. Nothing was saved: put the new text and reason between quotes`);
+      }
+      return value;
+    };
   }
 
   reaffirm.action((claimId: string, { reason }: { reason: string }) => reviewClaim('reaffirm', claimId, reason));

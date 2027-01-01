@@ -8,7 +8,7 @@
   "rules": [
     "Only a person on the list of who can answer can save a correction, in a terminal.",
     "The question shows the text before, the new text and the reason, plus the current text if it differs from the text before.",
-    "A new text that is empty, invisible or the same as the current text is refused.",
+    "Spaces at the ends of the new text are ignored. A new text that is empty, invisible or the same as the current text is refused.",
     "A correction records the text it replaced, without changing who confirmed the text before."
   ],
   "try": [

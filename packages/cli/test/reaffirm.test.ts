@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
@@ -420,7 +420,7 @@ describe('correct', () => {
     expect(plain.asked[0]).toContain('{U+001B}[2J');
     expect(joined(plain.asked[0] ?? '').split(newText)).toHaveLength(3);
     const afterCode = (plain.asked[0] ?? '').split('Who can answer:').at(-1);
-    expect(joined(afterCode ?? '')).toContain(`Text before: ${text}\n  New text: ${newText}`);
+    expect(joined(afterCode ?? '')).toMatch(new RegExp(`Text before: ${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(as Pedro Example confirmed it on [^)]+\\)\n  New text:`));
     expect(joined(afterCode ?? '')).toContain('Reason: The discount starts at six.');
     for (const depth of [16, 256] as const) {
       const painted = await correct(newText, inColour(depth, columns));
@@ -456,6 +456,148 @@ describe('correct', () => {
     git('add', capability);
     git('commit', '-qm', 'Keep one complete answer');
     expect(git('rev-list', '--parents', '-1', 'HEAD').trim().split(' ')).toHaveLength(3);
+  }, 20_000);
+});
+
+describe('correct round two', () => {
+  it('refuses surrounding spaces on the same text and trims a different text before showing and saving it', async () => {
+    const before = await stored();
+    for (const padded of [` ${text}`, `${text} `, `  ${text}  `]) {
+      const result = await correct(padded);
+      expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+      expect(joined(result.stderr)).toContain('the new text is the same as the text in the claim');
+      expect(await stored()).toEqual(before);
+    }
+    const saved = await correct(`  ${replacement}  `);
+    expect(saved).toMatchObject({ code: 0, stderr: '' });
+    expect(saved.asked[0]).toContain(`New text: ${replacement}\n`);
+    expect(await readFile(await recordOf('correct'), 'utf8')).toContain(`text: ${replacement}\n`);
+    expect(await readFile(at(capability), 'utf8')).toContain(`text: ${replacement}\n`);
+  }, 20_000);
+
+  it('separates the correction from the list and says exactly what it saves', async () => {
+    const result = await correct();
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const screen = joined(result.asked[0] ?? '');
+    expect(screen).toContain(`Claim ${id} of capabilities/prices.yaml:\n`);
+    expect(screen).toContain('as the claim was written, which nobody has confirmed');
+    expect(screen).toContain('Who can answer:\n  Ada Example\n  Pedro Example\n\nCorrection:\n');
+    expect(screen).toContain(`\n  New text: ${replacement}\n  Reason: The discount starts at six.\n\n`);
+    expect(screen).toMatch(/^A yes confirms this claim with the new text,/m);
+    expect(await readFile(await recordOf('correct'), 'utf8')).toContain(`intent: Correct ${id} of prices.`);
+  }, 20_000);
+
+  it('attributes the text before to its confirmer after a hand edit and an unlink', async () => {
+    await link(price, rounded);
+    git('config', 'user.name', 'Ada Example');
+    await confirm();
+    git('config', 'user.name', 'Pedro Example');
+    await edit(capability, text, 'Hand-edited text.');
+    await unlink(rounded);
+    const result = await correct(replacement, { answer: no });
+    const screen = joined(result.asked[0] ?? '');
+    expect(result.code).toBe(1);
+    expect(screen).toContain(`Text before: ${text} (as Ada Example confirmed it on`);
+    expect(screen).toContain('Text in the claim now: Hand-edited text.');
+    expect(screen).not.toContain(`put back "${text}"`);
+  }, 20_000);
+
+  it.each(['--reason', '--text'])('names the specific missing %s without asking or saving', async (flag) => {
+    const other = flag === '--reason' ? ['--text', replacement] : ['--reason', 'The threshold changed.'];
+    const before = await stored();
+    for (const args of [other, [...other, flag], [flag, ...other]]) {
+      const result = await run(['correct', id, ...args]);
+      expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+      expect(joined(result.stderr)).toMatch(new RegExp(`(?:give|value for) ${flag}(?:[ .]|$)`));
+      expect(await stored()).toEqual(before);
+    }
+  }, 20_000);
+
+  it('explains both required options and when to reaffirm in the help', async () => {
+    const result = await run(['correct', '--help']);
+    expect(result).toMatchObject({ code: 0, stderr: '', asked: [] });
+    expect(result.stdout).toMatch(/--text <text>[^]*?It is needed/);
+    expect(result.stdout).toMatch(/--reason <text>[^]*?It is needed/);
+    expect(result.stdout).toContain('Use reaffirm if the claim is confirmed or in doubt');
+    expect(result.stdout).not.toContain('’');
+  });
+
+  it.each(['missing', 'unreadable', 'newer', 'no code'] as const)('prints a correction that works after mending %s', async (problem) => {
+    await link(price);
+    const original = await readFile(at(shop));
+    const originalClaim = await readFile(at(capability));
+    if (problem === 'missing') await rm(at(shop));
+    if (problem === 'unreadable') await writeFile(at(shop), 'export function price(');
+    if (problem === 'newer') await edit(capability, /fingerprint: \S+:/, 'fingerprint: v999:');
+    if (problem === 'no code') {
+      await changePrice();
+      await unlink(price);
+    }
+    const before = await stored();
+    const refused = await correct();
+    expect(refused).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(joined(refused.stderr)).not.toContain('ctxdoc reaffirm');
+    expect(joined(refused.stderr)).toContain(`ctxdoc correct ${id} --text '<new text>' --reason '<why>'`);
+    expect(await stored()).toEqual(before);
+    if (problem === 'newer') await writeFile(at(capability), originalClaim);
+    if (problem === 'missing' || problem === 'unreadable') await writeFile(at(shop), original);
+    if (problem === 'no code') await link(price);
+    if (problem === 'missing') expect(await reaffirm()).toMatchObject({ code: 2, asked: [] });
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    await done(['check']);
+    await done(['lint']);
+  }, 20_000);
+
+  it('can link to moved code and unlink the old tie before correcting', async () => {
+    await link(price);
+    await edit(shop, 'function price(', 'function movedPrice(');
+    const refused = await correct();
+    expect(refused).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(refused.stderr).toContain(`ctxdoc link ${id}`);
+    expect(refused.stderr).toContain(`ctxdoc unlink ${id} ${price}`);
+    expect(refused.stderr).toContain(`ctxdoc correct ${id}`);
+    await link(`${shop}#movedPrice`);
+    await unlink(price);
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    await done(['check']);
+    await done(['lint']);
+  }, 20_000);
+
+  it.each(['manual text', 'missing record', 'manual doubt', 'missing tie', 'stored doubt'] as const)('describes this yes for %s', async (issue) => {
+    await link(price, rounded);
+    await confirm();
+    if (issue === 'manual text') await edit(capability, text, 'Hand-edited text.');
+    if (issue === 'missing record') await rm(await recordOf('confirm'));
+    if (issue === 'manual doubt') await edit(capability, 'status: confirmed', 'status: in-doubt');
+    if (issue === 'missing tie') await edit(capability, / +- target: src\/shop\.ts#rounded\n[^\n]*\n[^\n]*\n/, '');
+    if (issue === 'stored doubt') {
+      await changePrice();
+      await unlink(rounded);
+    }
+    const result = await correct(replacement, { answer: no });
+    expect(result.code).toBe(1);
+    const screen = joined(result.asked[0] ?? '');
+    expect(screen).not.toMatch(/put back "|still true|ctxdoc reaffirm/);
+    expect(screen).toContain({
+      'manual text': 'A yes replaces the text in the claim',
+      'missing record': 'A yes records the missing answer as lost',
+      'manual doubt': 'A yes ends that doubt',
+      'missing tie': 'A yes puts that tie back',
+      'stored doubt': 'also if everything goes back to what it was. A yes ends that doubt',
+    }[issue]);
+  }, 20_000);
+
+  it('prints both options for a doubt at the same level with the selected store', async () => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    const store = 'alternate store';
+    await rename(at('.contextdoc'), at(store));
+    const result = await run(['--store', store, 'check']);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(`    ctxdoc --store='${store}' reaffirm ${id} --reason '<why>'\n`);
+    expect(result.stdout).toContain(`\n  If the text needs to change: \n    ctxdoc --store='${store}' correct ${id} --text '<new text>' --reason '<why>'\n`);
+    expect(await run(['--store', store, 'correct', id, '--text', replacement, '--reason', 'The threshold changed.'])).toMatchObject({ code: 0, stderr: '' });
   }, 20_000);
 });
 

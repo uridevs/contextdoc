@@ -42,7 +42,9 @@ export function linesFor(line: Line, columns: number | undefined, saysHowToFillI
     if (index % 2 === 1) return [`    ${part}`];
     if (index === 0) return part.trim() === '' ? [] : cut(part, '');
     const rest = part.replace(/^\.?\s*/, '');
-    return rest === '' ? [] : cut(rest, goesOn);
+    // The correction is a second choice, not a continuation of the reaffirm command.
+    const indent = rest === 'If the text needs to change: ' ? /^ */.exec(whole)?.[0] ?? '' : goesOn;
+    return rest === '' ? [] : cut(rest, indent);
   });
   return saysHowToFillIn && hasToFillIn(line) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
 }

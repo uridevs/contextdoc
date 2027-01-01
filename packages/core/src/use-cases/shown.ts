@@ -159,8 +159,9 @@ interface Asking {
 }
 
 /** How a tie that is lacking comes back, as that question can say it. */
-function wayBackAsAsked(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined, { lettingGo }: Asking): WayBack {
+function wayBackAsAsked(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined, { lettingGo, reviewing }: Asking): WayBack {
   const wayBack = wayBackOfATie(claim, recorded, toMend);
+  if (wayBack === 'a-yes' && reviewing === 'correct') return 'correct-yes';
   if (wayBack !== 'what-to-do' || lettingGo === undefined || toMend === undefined) return wayBack;
   const isAllLetGo = toMend.length > 0 && toMend.every(({ target }) => lettingGo.includes(target)) && whatComesFirst(claim, recorded, []) === undefined;
   return isAllLetGo ? 'after-this-yes' : 'not-after-this-yes';
@@ -171,7 +172,8 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
   // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
   const ifNobody = asking.reviewing === undefined ? ifNobodyHasTheRecord(claim, recorded, toMend, true) : '';
-  const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackAsAsked(claim, recorded, toMend, asking), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend) });
+  const correcting = asking.reviewing === 'correct' && claim.status !== 'proposed';
+  const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackAsAsked(claim, recorded, toMend, asking), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend), correcting });
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
   const tied = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
@@ -195,8 +197,10 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
 }
 
 function letGoInDoubt(file: string, correcting = false): string {
-  const answer = correcting ? 'confirms it again' : 'says that it is still true';
-  return `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer ${answer}, also if everything goes back to what it was`;
+  const why = `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared`;
+  return correcting
+    ? `${why}: it stays in doubt also if everything goes back to what it was. A yes ends that doubt`
+    : `${why}: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was`;
 }
 
 /** What there is now where a claim is tied. The words are not chosen here. */
