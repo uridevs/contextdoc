@@ -3,7 +3,7 @@
   "part": "Command line",
   "summary": "Commands in messages keep the store you named with --store.",
   "can": [
-    "Copy a command printed on its own line and run it in the same terminal without adding the store by hand."
+    "Copy a command that a message gives you, fill in what the message asks for, and run it in the same terminal without adding the store by hand."
   ],
   "rules": [
     "If you did not type --store, the commands in messages stay as they were.",
