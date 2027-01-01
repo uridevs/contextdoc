@@ -169,7 +169,7 @@ export function withItsTies(claim: Claim, recorded: Recorded): Claim {
 }
 
 /** Whatever its status is: one that is in doubt for some of its code can have other code that is not there. */
-function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolean, correcting: boolean): ComesFirst | undefined {
+function codeFirst({ id, status }: Claim, toMend: readonly CodeToMend[], inStore: boolean, correcting: boolean): ComesFirst | undefined {
   if (toMend.length === 0) return undefined;
   const those = (which: CodeToMend['is']): CodeToMend[] => toMend.filter(({ is, target }, index) => is === which && toMend.findIndex((one) => one.target === target) === index);
   const said = (its: readonly CodeToMend[]): string[] => its.map(({ target, problem }) => `${target}: ${problem}`);
@@ -181,9 +181,16 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolea
     ...(notRead.length === 0 ? [] : [{ its: notRead, step: correcting ? 'mend what cannot be read and use a version of ContextDoc that can compare the code' : `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ${letGo(notRead)}` }]),
     ...(notThere.length === 0 ? [] : [{ its: notThere, step: `${correcting ? 'restore the missing code or ' : ''}tie the claim to where the code that is not there is now, with ${link}${correcting ? '. Then let go' : ', and then let go'} of where it was: ${letGo(notThere)}` }]),
   ];
+  const after = !correcting && status === 'inferred' && notRead.length > 0
+    ? [
+      `After that, see what check says about ${id}: ${asCommand('ctxdoc check', true)}`,
+      'If it says that the claim is in doubt, do what it says there.',
+      `If it does not, and the claim is true, confirm it: ${asCommand(`ctxdoc confirm ${id}`, true)}`,
+    ]
+    : [`After that, ${reviewNext(id, correcting, inStore)}`];
   return {
     message: `${id} cannot be ${correcting ? 'corrected' : 'reaffirmed'}, because some of its code is not there, or cannot be read or compared. Nothing was saved`,
-    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), `After that, ${reviewNext(id, correcting, inStore)}`],
+    lines: [...steps.flatMap(({ its, step }, index) => [...said(its), `${index === 0 ? 'What to do:' : 'Then'} ${step}`]), ...after],
     whatToDo: steps.map(({ step }) => step).join('. Then '),
   };
 }

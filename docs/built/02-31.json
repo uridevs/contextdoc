@@ -1,0 +1,19 @@
+{
+  "kind": "fix",
+  "part": "Command line",
+  "summary": "When reaffirming a claim nobody confirmed is refused because its code cannot be read, the message sends you to check after you mend the code.",
+  "can": [
+    "Follow check's advice for a claim that is in doubt, or confirm the claim if it is not in doubt and is true."
+  ],
+  "rules": [
+    "Reaffirming still saves nothing while any of the claim's code cannot be read or compared."
+  ],
+  "try": [
+    "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer'`.",
+    "Define `ctxdoc() { node \"$program\" \"$@\"; }` and run `ctxdoc people start`. Answer y.",
+    "Set the code aside and give the demo a file it cannot compare: `p=fixtures/sample-app/src/pricing.ts; cp \"$p\" pricing-original.ts && printf '%s\\n' 'export function priceOrder(' > \"$p\"`.",
+    "Run `ctxdoc reaffirm clm-00000002 --reason 'The discount rule was reviewed.'`. It refuses and says to run check after mending the code.",
+    "Restore the code with `cp pricing-original.ts \"$p\"` and copy `ctxdoc check` from the message. The claim is not in doubt.",
+    "Copy `ctxdoc confirm clm-00000002` from the message. It shows the claim and asks whether it is true. Answer n to leave it as it was."
+  ]
+}
