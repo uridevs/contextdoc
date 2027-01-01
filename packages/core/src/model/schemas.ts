@@ -296,6 +296,7 @@ export const changeRecord = changeRecordFields
   .refine((record) => !isAnswer(record) || record.actor.type === 'human', { error: 'only a person answers for a claim', path: ['actor', 'type'] })
   .refine((record) => !isAnswer(record) || record.origin === 'manual', { error: 'must be manual in the record of an answer', path: ['origin'] })
   .refine((record) => !isAnswer(record) || record.delta.length === 1, { error: 'must have only the answer', path: ['delta'] })
+  .refine((record) => record.status !== 'discarded' || !record.delta.some(({ op }) => op === 'correct'), { error: 'a correction cannot be discarded', path: ['status'] })
   .refine((record) => !isOfPeople(record) || record.actor.type === 'human', { error: 'only a person changes the list of who can answer', path: ['actor', 'type'] })
   .refine((record) => !isOfPeople(record) || record.origin === 'manual', { error: 'must be manual in a record of the list of who can answer', path: ['origin'] })
   .refine((record) => !isOfPeople(record) || record.delta.length === 1, { error: 'must have only the change of the list', path: ['delta'] })

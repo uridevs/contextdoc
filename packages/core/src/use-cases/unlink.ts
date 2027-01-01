@@ -4,7 +4,7 @@ import { asCommand, problemsOfNewTexts, withoutNotSeen } from '../model/texts.js
 import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
-import { filesOfTie, tiesNotTold, type KindOfTie, type TieNotThere } from './as-recorded.js';
+import { correctionsLeftBehind, filesOfTie, tiesNotTold, type KindOfTie, type TieNotThere } from './as-recorded.js';
 import { assertClaimId, findClaim } from './link.js';
 import { assertRetirementAllows, readWithRecords, type Recorded } from './lint.js';
 import { idOfNoneBefore, joined, recordedWith, tiesLacking, whatToDoAbout, withRetirementAdvice, type CodeToMend } from './reaffirmable.js';
@@ -51,6 +51,8 @@ export interface UnlinkQuestion {
     noCode: boolean;
     /** What to do then about that doubt. Not there when the reasons of now already say it. */
     whatToDo?: string;
+    /** Correction records that the claim still does not have. */
+    corrections?: readonly string[];
   };
   /** As whom the person answers. */
   name: string;
@@ -164,7 +166,8 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
     ...{ name, list: recorded.people.list },
   };
   const whatToDo = question.leaves.inDoubt ? whatToDoAfter(question, notThere, recorded, toMend) : undefined;
-  return { capability, question: { ...question, leaves: { ...question.leaves, ...(whatToDo !== undefined && { whatToDo }) } }, notThere };
+  const corrections = correctionsLeftBehind(claim, recorded.byClaim.get(id)).map(({ file }) => file);
+  return { capability, question: { ...question, leaves: { ...question.leaves, ...(whatToDo !== undefined && { whatToDo }), ...(corrections.length > 0 && { corrections }) } }, notThere };
 }
 
 /** What to do about the claim once those ties are let go. */

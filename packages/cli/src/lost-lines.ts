@@ -1,4 +1,4 @@
-import type { LostOfTheList, LostRecord } from '@contextdoc/core';
+import { visible, type LostOfTheList, type LostRecord, type ReaffirmQuestion } from '@contextdoc/core';
 import type { Line } from './lines.js';
 import { chosen, gitAt } from './way-out-lines.js';
 
@@ -36,6 +36,68 @@ export function linesOfLostRecords(lost: readonly LostRecord[]): string[] {
 /** The end of the last line of a question, which says all that a yes does. */
 export function andStoresLost(lost: readonly unknown[]): string[] {
   return lost.length === 0 ? [] : [`store that ${String(lost.length)} of its records ${lost.length === 1 ? 'is' : 'are'} lost`];
+}
+
+export function lostCorrectionCount(count: number, others = false): string {
+  return `${String(count)}${others ? ' other' : ''} lost correction${count === 1 ? '' : 's'}`;
+}
+
+export const lookalikeTexts = 'The texts differ in characters that look alike.';
+
+// Only these letters have the same form as their Latin counterparts. Keep accents in the comparison.
+const sameForm = new Map(Array.from('аеорсхіјѕАВЕКМНОРСТХІЈЅοΑΒΕΖΗΙΚΜΝΟΡΤΥΧ', (letter, index) =>
+  [letter, 'aeopcxijsABEKMHOPCTXIJSoABEZHIKMNOPTYX'.charAt(index)] as const,
+));
+
+export interface ClaimTextComparison {
+  show: (text: string) => string;
+  lookalikes: boolean;
+  looksAlike: (first: string, second: string) => boolean;
+}
+
+/** Give each text one spelling on screen, even if it is printed under more than one label. */
+export function compareClaimTexts(values: readonly (string | undefined)[], hasLostCorrection: boolean): ClaimTextComparison {
+  const texts = [...new Set(values.filter((value) => value !== undefined))];
+  const withoutSpacing = (text: string): string => text.normalize().trim().replace(/\s+/gu, ' ');
+  const spaces = (text: string): string[] | null => text.normalize().match(/\s+/gu);
+  const otherSpace = /[^\S ]/u;
+  const shown = new Map(texts.map((text) => {
+    const differentSpaces = texts.some((other) => text !== other && withoutSpacing(text) === withoutSpacing(other) &&
+      JSON.stringify(spaces(text)) !== JSON.stringify(spaces(other)) && (hasLostCorrection || otherSpace.test(text) || otherSpace.test(other)));
+    if (!differentSpaces) return [text, text];
+    const marked = text.replace(/\p{Zs}/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`)
+      .replace(/^ +| {2,}| +$/g, (run) => '{U+0020}'.repeat(run.length));
+    return [text, marked];
+  }));
+  const onScreen = new Map([...shown].map(([text, marked]) => {
+    const printed = visible(marked);
+    const key = hasLostCorrection
+      ? printed.normalize('NFD').replace(/[\p{Script=Cyrillic}\p{Script=Greek}]/gu, (letter) => sameForm.get(letter) ?? letter)
+      : printed.normalize();
+    return [text, key];
+  }));
+  return {
+    show: (text) => shown.get(text) ?? text,
+    lookalikes: new Set(onScreen.values()).size < texts.length,
+    looksAlike: (first, second) => first !== second && onScreen.has(first) && onScreen.get(first) === onScreen.get(second),
+  };
+}
+
+export function linesOfLostCorrections(
+  corrections: NonNullable<ReaffirmQuestion['corrections']>,
+  { show, looksAlike }: ClaimTextComparison,
+  others: readonly { label: string; text: string }[],
+): string[] {
+  return [
+    corrections.length === 1 ? 'Lost correction, which the claim does not have:' : 'Lost corrections, which the claim does not have:',
+    ...corrections.flatMap(({ file, name, recordedAt, text, everAdded }, index) => [
+      `  ${file} says that ${name}${everAdded ? '' : ' (no record ever added them to the list of who can answer)'} corrected it on ${recordedAt.slice(0, 10)} to:`,
+      `    ${show(text)}`,
+      ...[...others, ...corrections.slice(index + 1).map((other) => ({ label: 'another lost correction', text: other.text }))]
+        .filter((other) => looksAlike(text, other.text))
+        .map(({ label }) => `    This lost correction and ${label} look the same, but some of their characters are different.`),
+    ]),
+  ];
 }
 
 /**

@@ -2,7 +2,7 @@ import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from
 import { asCommand } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
 import { correctIt, reaffirmIt, retireIt, unlinkIt, why } from './answer-commands.js';
-import { answersBack, doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
+import { answersBack, correctionsLeftBehind, doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { whereToSeeWhoAnswers } from './people.js';
@@ -71,7 +71,7 @@ export function withRetirementAdvice(next: string | undefined, claim: Claim, rec
 /** Whether the claim is still being reviewed for an answer left out, even after letting a tie go. */
 function inReview(claim: Claim, recorded: Recorded): boolean {
   const its = recorded.byClaim.get(claim.id);
-  if (doubtsLeftOut(claim, its).length > 0) return true;
+  if (doubtsLeftOut(claim, its).length > 0 || correctionsLeftBehind(claim, its).length > 0) return true;
   if (claim.status !== 'in-doubt' || its === undefined) return false;
   const { answers } = answersBack(claim, its);
   const later = new Set<string>();
@@ -194,11 +194,12 @@ function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded, c
   const its = recorded.byClaim.get(id);
   const isInDoubt = status === 'in-doubt' || whyNotWhatIsRecorded(claim, recorded).length > 0;
   if (anchors.length > 0 || !isInDoubt) return undefined;
+  const correctionLost = correctionsLeftBehind(claim, its).length > 0;
   // While any answer on the way back is not there, link takes only a value that a record has.
-  const withLink = `with ${linkForReview(id, correcting)}${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
+  const withLink = `with ${linkForReview(id, correcting || correctionLost)}${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
   // A claim that is about no code has to have some to be compared with, until somebody has answered.
-  const unlink = correcting ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `ctxdoc unlink ${id}, that code and ${why}`;
-  const andThen = `Then, ${reviewNext(id, correcting)}. If the claim is about no code, let go of that code after that, with ${unlink}`;
+  const unlink = correcting || correctionLost ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `ctxdoc unlink ${id}, that code and ${why}`;
+  const andThen = `Then, ${reviewNext(id, correcting, correctionLost)}. If the claim is about no code, let go of that code after that, with ${unlink}`;
   if (answeredIn !== undefined && lastAnswersOf(claim, its).length === 0) {
     const notKnown = lostRecordsOf(claim, recorded).find(({ change }) => change === answeredIn);
     const putBack = notKnown?.putBack ?? 'put the claim back from git as it was';

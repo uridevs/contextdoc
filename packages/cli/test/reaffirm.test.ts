@@ -326,15 +326,430 @@ describe('correct', () => {
     await done(['lint']);
   }, 20_000);
 
-  it('does not report a left-behind correction when the old claim is restored with the same code', async () => {
+  it('reports a left-behind correction when the old claim is restored with the same code', async () => {
+    await link(price);
+    await confirm();
+    const original = await readFile(at(capability), 'utf8');
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const file = `changes/${basename(await recordOf('correct'))}`;
+    await writeFile(at(capability), original);
+    for (const command of ['check', 'lint']) {
+      const { code, stdout, stderr } = await run([command]);
+      expect({ code, stderr }).toEqual({ code: 1, stderr: '' });
+      expect(joined(stdout)).toContain(file);
+      expect(joined(stdout)).toContain(id);
+      expect(joined(stdout)).toContain(`ctxdoc reaffirm ${id}`);
+      expect(stdout).not.toContain(replacement);
+    }
+    for (const args of [['show', 'prices'], ['show', '--file', shop], ['show', 'prices', '--json'], ['show', '--file', shop, '--json']]) {
+      const { stdout } = await done(args);
+      expect(joined(stdout)).toContain(file);
+      expect(stdout).not.toContain(replacement);
+    }
+    await done(['render']);
+    const view = await readFile(at('.contextdoc/views/prices.product.md'), 'utf8');
+    expect(view).toContain(file);
+    expect(view).not.toContain(replacement);
+    const refused = await run(['confirm', id]);
+    expect(refused).toMatchObject({ code: 2, asked: [] });
+    expect(joined(refused.stderr)).toContain(`ctxdoc reaffirm ${id}`);
+    const answer = await reaffirm();
+    expect(answer.code).toBe(0);
+    expect(question(answer)).toContain(`${file} says that Pedro Example corrected it on that day to:`);
+    expect(question(answer)).toContain(replacement);
+    expect(prompt(answer)).toContain('1 lost correction');
+    await done(['check']);
+  }, 20_000);
+
+  it('keeps naming a correction after unlink and shows it before correcting or retiring', async () => {
+    await link(price);
+    await link(limit);
+    await confirm();
+    const original = await readFile(at(capability), 'utf8');
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const file = `changes/${basename(await recordOf('correct'))}`;
+    await writeFile(at(capability), original.replace(text, 'Five copies give a discount.'));
+    const trying = await run(['check']);
+    expect(joined(trying.stdout)).toContain('has another text than');
+    expect(joined(trying.stdout)).toContain('its last answer. Do not put the old text back: a correction was lost too, and what to do about it is said below');
+    expect(joined(trying.stdout)).not.toContain(`put back "${text}"`);
+    const newText = 'Seven or more copies get 10% off.';
+    const handEdited = await correct(newText, { answer: no });
+    expect(question(handEdited)).toContain('A yes replaces the text in the claim');
+    const lettingGo = await unlink(limit);
+    expect(joined(lettingGo.stdout).split('Let go of 1 piece of code of').at(-1)).toContain(file);
+    for (const command of ['check', 'lint']) {
+      const result = await run([command]);
+      expect(result.code).toBe(1);
+      expect(joined(result.stdout)).toContain(file);
+    }
+    const correction = await correct(newText, { answer: no });
+    expect(prompt(correction)).toContain('1 lost correction');
+    const tail = question(correction).split('Who can answer:').at(-1) ?? '';
+    for (const value of [replacement, 'Five copies give a discount.', newText]) expect(tail).toContain(value);
+    const retirement = await run(['retire', id, '--reason', 'It no longer applies.'], { answer: no });
+    expect(question(retirement)).toContain(replacement);
+    expect(question(retirement)).toContain(`In doubt: it does not have the correction recorded in ${file}`);
+    expect(prompt(retirement)).toContain('1 lost correction');
+    expect(await correct(newText)).toMatchObject({ code: 0, stderr: '' });
+    await done(['check']);
+  }, 20_000);
+
+  it.each(['change', 'remove', 'add'])('does not save a yes when a left-behind record can %s during the question', async (action) => {
+    await link(price);
+    await confirm();
+    const original = await readFile(at(capability), 'utf8');
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const file = await recordOf('correct');
+    const old = await readFile(file, 'utf8');
+    await writeFile(at(capability), original);
+    const result = await reaffirm({ answer: async () => {
+      if (action === 'change') await writeFile(file, old.replace('why: The discount starts at six.', 'why: A different reason.'));
+      if (action === 'remove') await rm(file);
+      if (action === 'add') {
+        expect(await correct('Seven or more copies get 10% off.')).toMatchObject({ code: 0, stderr: '' });
+        await writeFile(at(capability), original);
+      }
+      return yes;
+    } });
+    expect(result.code).toBe(2);
+    expect(joined(result.stderr)).toContain('start again');
+    expect(await readFile(at(capability), 'utf8')).toBe(original);
+    expect(await recordOf('reaffirm')).toBe('');
+  }, 20_000);
+
+  it('counts both corrections before any answer, then only the second behind the first', async () => {
+    await link(price);
+    const inferred = await readFile(at(capability));
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const first = await recordOf('correct');
+    const firstBytes = await readFile(first, 'utf8');
+    const six = await readFile(at(capability));
+    const latest = 'Seven or more copies get 10% off.';
+    expect(await correct(latest)).toMatchObject({ code: 0, stderr: '' });
+    const [second] = (await stored()).filter(([file, body]) => file !== first && body.includes('op: correct'));
+    if (second === undefined) throw new Error('Second correction was not saved');
+    const [other] = second;
+    // The correction that came first sorts last by file, and the list no longer says who gave it.
+    const laterDay = '2099-12-30';
+    const date = basename(first).slice(0, 10);
+    const laterFile = join(at('.contextdoc/changes'), basename(first).replace(date, laterDay));
+    await rename(first, laterFile);
+    await writeFile(laterFile, firstBytes.replaceAll(date, laterDay).replace('name: Pedro Example', 'name: Someone Else'));
+    await writeFile(at(capability), inferred);
+    const check = await run(['check']);
+    expect(check.code).toBe(1);
+    for (const file of [laterFile, other]) expect(joined(check.stdout).split(basename(file))).toHaveLength(2);
+    const refused = await run(['confirm', id]);
+    expect(refused.code).toBe(2);
+    expect(joined(refused.stderr)).toContain(`ctxdoc reaffirm ${id}`);
+    const asked = await ask();
+    const shown = question(asked);
+    expect(shown).toContain('Someone Else (no record ever added them to the list of who can answer) corrected it');
+    expect(shown).toContain('Lost corrections, which the claim does not have:');
+    const compared = shown.split('Lost corrections, which the claim does not have:').at(-1) ?? '';
+    expect(compared.indexOf(replacement)).toBeGreaterThan(-1);
+    expect(compared.indexOf(latest)).toBeGreaterThan(compared.indexOf(replacement));
+    expect(prompt(asked)).toContain('2 lost corrections');
+    const lint = joined((await run(['lint'])).stdout);
+    expect(lint.lastIndexOf('does not have the correction recorded in ')).toBeLessThan(lint.indexOf(`ctxdoc reaffirm ${id}`));
+    expect(lint.split(`ctxdoc reaffirm ${id}`)).toHaveLength(2);
+    // With the first correction back, the second is still a descendant. Restore the first record too.
+    await rename(laterFile, first);
+    await writeFile(first, firstBytes);
+    await writeFile(at(capability), six);
+    const behindOne = await ask();
+    expect(prompt(behindOne)).toContain('1 lost correction');
+    expect(question(behindOne)).not.toContain(basename(first));
+    expect(question(behindOne)).toContain(basename(other));
+    expect(await reaffirm()).toMatchObject({ code: 0, stderr: '' });
+    await done(['check']);
+  }, 20_000);
+
+  it.each(['type: agent', 'status: discarded'])('does not let anyone answer when a correction record has %s', async (tamper) => {
+    await link(price);
+    const inferred = await readFile(at(capability));
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const file = await recordOf('correct');
+    const raw = await readFile(file, 'utf8');
+    await writeFile(file, raw.replace(tamper === 'type: agent' ? 'type: human' : 'status: applied', tamper));
+    await writeFile(at(capability), inferred);
+    const lint = await run(['lint']);
+    expect(lint.code).toBe(1);
+    expect(joined(lint.stdout)).toContain(basename(file));
+    const refused = await reaffirm();
+    expect(refused).toMatchObject({ code: 2, asked: [] });
+    expect(joined(refused.stderr)).toContain(basename(file));
+  }, 20_000);
+
+  it('still shows a correction if the record that added its author was deleted', async () => {
+    await link(price);
+    await confirm();
+    const before = await readFile(at(capability));
+    await done(['people', 'add', 'Marta Example']);
+    const members = (await stored()).find(([, contents]) => contents.includes('op: people') && contents.includes('Marta Example'));
+    if (members === undefined) throw new Error('Membership record not saved');
+    git('config', 'user.name', 'Marta Example');
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const file = await recordOf('correct');
+    await rm(members[0]);
+    await writeFile(at(capability), before);
+    git('config', 'user.name', 'Pedro Example');
+    const checked = await run(['check']);
+    expect(checked.code).toBe(1);
+    expect(joined(checked.stdout)).toContain(basename(file));
+    expect(joined(checked.stdout)).not.toContain('Marta Example');
+    expect(question(await ask())).toContain('Marta Example (no record ever added them to the list of who can answer) corrected it');
+  }, 20_000);
+
+  it('keeps code repair ahead of answering and does not offer retirement for the lost correction', async () => {
+    await link(price);
+    await confirm();
+    const original = await readFile(at(capability));
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    const file = await recordOf('correct');
+    await writeFile(at(capability), original);
+    await rename(at(shop), at('src/moved.ts'));
+    const checked = await run(['check']);
+    expect(checked.code).toBe(1);
+    const output = joined(checked.stdout);
+    expect(output).toContain(basename(file));
+    expect(output).toContain(`ctxdoc link ${id}`);
+    expect(output).toContain(`ctxdoc unlink ${id}`);
+    expect(output).not.toContain('ctxdoc retire');
+    const selected = at('.contextdoc');
+    const refused = await run(['--store', selected, 'reaffirm', id, '--reason', reason]);
+    expect(refused).toMatchObject({ code: 2, asked: [] });
+    for (const command of ['link', 'unlink', 'reaffirm']) expect(joined(refused.stderr)).toContain(`ctxdoc --store='${selected}' ${command} ${id}`);
+    await link('src/moved.ts#price');
+    await unlink(price);
+    const answered = await reaffirm();
+    expect(answered.code).toBe(0);
+    expect(question(answered)).toContain(replacement);
+    await done(['check']);
+  }, 20_000);
+
+  it('keeps the explicit store in all no-code lost correction advice', async () => {
     await link(price);
     await confirm();
     const original = await readFile(at(capability));
     expect(await correct()).toMatchObject({ code: 0, stderr: '' });
     await writeFile(at(capability), original);
-    await done(['check']);
-    await done(['lint']);
-    expect((await done(['show', 'prices'])).stdout).toContain(text);
+    await unlink(price);
+    const selected = at('.contextdoc');
+    for (const [command, rest] of [['check', []], ['lint', []], ['reaffirm', [id, '--reason', reason]]] as const) {
+      const { code, stdout, stderr } = await run(['--store', selected, command, ...rest]);
+      expect(code).toBe(command === 'reaffirm' ? 2 : 1);
+      for (const action of ['link', 'reaffirm', 'unlink']) expect(joined(stdout + stderr)).toContain(`ctxdoc --store='${selected}' ${action} ${id}`);
+    }
+  }, 20_000);
+
+  it.each(['\u00A0', '\u2009', '\u202F', '\u2003', '\u3000', 'accent'])('distinguishes lookalike claim texts: %s', async (character) => {
+    await link(price);
+    const accented = 'Discounts apply to the café order.';
+    await edit(capability, text, accented);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, accented);
+    await confirm();
+    const original = await readFile(at(capability));
+    const lost = character === 'accent' ? accented.normalize('NFD') : accented.replace('café order', `café${character}order`);
+    const saved = await correct(lost);
+    expect(saved).toMatchObject({ code: 0, stderr: '' });
+    const indicator = character === 'accent' ? 'The texts differ in characters that look alike.'
+      : `café{U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}order`;
+    expect(question(saved)).toContain(indicator);
+    await writeFile(at(capability), original);
+    for (const asked of [await ask(), await correct(replacement, { answer: no }), await run(['retire', id, '--reason', reason], { answer: no })]) {
+      const screen = question(asked);
+      const heading = 'Lost correction, which the claim does not have:';
+      expect(screen).toContain(heading);
+      expect(screen.indexOf(heading)).toBeGreaterThan(screen.indexOf(price));
+      expect(screen).toContain(character === 'accent'
+        ? 'This lost correction and the text in the claim now look the same, but some of their characters are different.'
+        : indicator);
+    }
+  }, 20_000);
+
+  it.each([true, false])('ends the hand-edited text cause at the fact only in reaffirm (previous confirmation: %s)', async (confirmed) => {
+    await link(price);
+    if (confirmed) await confirm();
+    const original = await readFile(at(capability), 'utf8');
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), original.replace(text, 'An edited rule.'));
+    const fact = new RegExp(`has another text than changes/[^\\n]+, ${confirmed ? 'its last answer' : 'which brought it'}`);
+    const advice = 'Do not put the old text back: a correction was lost too, and what to do about it is said below';
+    const screen = question(await ask());
+    expect(screen).toMatch(new RegExp(`${fact.source}\\n`));
+    expect(screen).not.toContain(advice);
+    for (const command of [['check'], ['lint'], ['show', 'prices'], ['confirm', id]]) {
+      const { stdout, stderr } = await run(command);
+      expect(joined(stdout + stderr)).toContain(advice);
+    }
+    expect(question(await run(['unlink', id, price, '--reason', reason], { answer: no }))).toContain(advice);
+    expect(question(await correct('A fresh rule.', { answer: no }))).toContain('A yes replaces the text in the claim');
+    expect(question(await run(['retire', id, '--reason', reason], { answer: no }))).not.toContain(advice);
+  }, 20_000);
+
+  it.each(['one lost', 'two lost', 'two matching', 'two others', 'changed code', 'one new place', 'thirty new places', 'record missing', 'no ties'])(
+    'does not count the recovered text as left out: %s', async (scenario) => {
+      const tied = scenario !== 'no ties';
+      if (tied) {
+        await link(price);
+        await linkTest(cheaper);
+      }
+      await confirm();
+      const previous = await readFile(at(capability));
+      const confirmFile = await recordOf('confirm');
+      expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+      if (scenario === 'two lost' || scenario === 'two others') {
+        expect(await correct('Seven or more copies get 10% off.')).toMatchObject({ code: 0, stderr: '' });
+      }
+      if (scenario === 'two others') expect(await correct('Eight or more copies get 10% off.')).toMatchObject({ code: 0, stderr: '' });
+      await writeFile(at(capability), previous);
+      if (scenario === 'two matching') {
+        expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+        await writeFile(at(capability), previous);
+      }
+      if (scenario === 'changed code') await changePrice();
+      const extra = scenario === 'one new place' ? 1 : scenario === 'thirty new places' ? 30 : 0;
+      if (extra > 0) {
+        const symbols = Array.from({ length: extra }, (_, index) => `extra${String(index)}`);
+        await writeFile(at('src/extra.ts'), symbols.map((name) => `export const ${name} = 5;\n`).join(''));
+        await link(...symbols.map((name) => `src/extra.ts#${name}`));
+      }
+      if (scenario === 'record missing') await rm(confirmFile);
+      const asked = await correct(replacement, { answer: no });
+      expect(asked.code).toBe(1);
+      const end = prompt(asked);
+      expect(end).toContain(`Confirm ${id} with the new text (the same as a lost correction)${tied ? ' and the code of now' : ''}`);
+      if (scenario === 'two lost') expect(end).toContain('leave out 1 other lost correction');
+      else if (scenario === 'two others') expect(end).toContain('leave out 2 other lost corrections');
+      else expect(end).not.toContain('leave out');
+      if (scenario === 'one lost' || scenario === 'two matching') expect(end).toContain('and accept its test? Only y or yes does both:');
+      if (extra > 0) expect(end).toContain(`${String(extra)} place${extra === 1 ? '' : 's'} that nobody had confirmed`);
+      if (scenario === 'changed code') expect(end).toContain('which changed in 1 place');
+      if (scenario === 'record missing') expect(end).toContain('store that 1 of its records is lost');
+      if (scenario === 'no ties') expect(end).not.toContain('the code of now');
+    }, 20_000,
+  );
+
+  it('names each lookalike pair next to the lost text and separates the current text', async () => {
+    await link(price);
+    const before = 'Café copies get a discount.';
+    await edit(capability, text, before);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, before);
+    await confirm();
+    const original = await readFile(at(capability), 'utf8');
+    const current = before.normalize('NFD');
+    const cyrillic = before.replace('copies', 'cоpies');
+    const greek = before.replace('copies', 'cοpies');
+    const newText = cyrillic.normalize('NFD');
+    expect(await correct(cyrillic)).toMatchObject({ code: 0, stderr: '' });
+    expect(await correct(greek)).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), original.replace(before, current));
+    for (const [command, label, asked] of [
+      ['reaffirm', 'the text of before', await ask()],
+      ['correct', 'the text before', await correct(newText, { answer: no })],
+      ['retire', 'the confirmed text', await run(['retire', id, '--reason', reason], { answer: no })],
+    ] as const) {
+      const screen = question(asked);
+      const lineFor = (other: string): string => `    This lost correction and ${other} look the same, but some of their characters are different.`;
+      expect(screen.split(lineFor('another lost correction'))).toHaveLength(2);
+      for (const other of [label, 'the text in the claim now']) expect(screen.split(lineFor(other))).toHaveLength(3);
+      expect(screen).not.toContain('The texts differ in characters that look alike.');
+      if (command === 'correct') {
+        expect(screen.split(lineFor('the new text'))).toHaveLength(3);
+        expect(screen).toContain(`  New text: ${newText}\n    The new text and the text in the claim now look the same, but some of their characters are different.`);
+        expect(screen.indexOf(lineFor('the new text'))).toBeLessThan(screen.indexOf('\nCorrection:'));
+      }
+      if (command === 'reaffirm') expect(screen).toContain(`\n\nText in the claim now: ${current}`);
+    }
+    const visiblyDifferent = question(await correct('Café cоpies get a refund.', { answer: no }));
+    expect(visiblyDifferent).not.toContain('and the new text look the same');
+    expect(visiblyDifferent).not.toContain('The new text and the text in the claim now look the same');
+  }, 20_000);
+
+  it.each(['к', 'у', 'ν', 'υ'])('does not treat a visibly different letter as a lookalike: %s', async (letter) => {
+    await link(price);
+    const latin = { к: 'k', у: 'y', ν: 'v', υ: 'u' }[letter] ?? '';
+    const nearby = `${text} Mark ${latin}.`;
+    await edit(capability, text, nearby);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, nearby);
+    const previous = await readFile(at(capability));
+    expect(await correct(`${text} Mark ${letter}.`)).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), previous);
+    expect(question(await ask())).not.toContain('look the same');
+  }, 20_000);
+
+  it('uses the short alphabet list only when a correction is lost', async () => {
+    await link(price);
+    const latin = 'aeopcxijs ABEKMHOPCTXIJS o ABEZHIKMNOPTYX';
+    const otherScripts = 'аеорсхіјѕ АВЕКМНОРСТХІЈЅ ο ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ';
+    await edit(capability, text, latin);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, latin);
+    const previous = await readFile(at(capability));
+    const first = await correct(otherScripts);
+    expect(first.code).toBe(0);
+    expect(question(first)).not.toContain('look alike');
+    expect(question(first)).not.toContain('look the same');
+    await writeFile(at(capability), previous);
+    expect(question(await ask())).toContain('This lost correction and the text in the claim now look the same, but some of their characters are different.');
+  }, 20_000);
+
+  it('puts the current text outside the lost correction block in reaffirm', async () => {
+    await link(price);
+    await confirm();
+    const previous = await readFile(at(capability));
+    expect(await correct()).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), previous);
+    expect(question(await ask())).toContain(`    ${replacement}\n\nText in the claim now: ${text}\n`);
+  }, 20_000);
+
+  it('marks equal before and current texts the same way when compared with a lost correction', async () => {
+    await link(price);
+    const spaced = text.replace('copies get', 'copies  get');
+    await edit(capability, text, spaced);
+    await edit(`.contextdoc/changes/${basename(await recordOf('add'))}`, text, spaced);
+    await confirm();
+    const original = await readFile(at(capability));
+    // The correction rejects a text that only changes its outside spacing, not its internal spacing.
+    expect(await correct(text)).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), original);
+    const screen = question(await correct(replacement, { answer: no }));
+    const marked = spaced.replace('  ', '{U+0020}{U+0020}');
+    expect(screen).toContain(`Text before: ${marked}`);
+    expect(screen).toContain(`Text in the claim now: ${marked}`);
+  }, 20_000);
+
+  it.each([40, 80])('shows the full texts after thirty ties at %i columns and marks hidden text and spaces', async (columns) => {
+    const symbols = Array.from({ length: 30 }, (_, index) => `price${String(index)}`);
+    await writeFile(at(shop), code + symbols.map((name) => `export const ${name} = 10;\n`).join(''));
+    await link(...symbols.map((name) => `${shop}#${name}`));
+    await confirm();
+    const original = await readFile(at(capability));
+    const long = `Six copies qualify. ${'This text takes several rows. '.repeat(5)}End of the correction.`;
+    expect(await correct(long)).toMatchObject({ code: 0, stderr: '' });
+    const file = await recordOf('correct');
+    const saved = await readFile(file, 'utf8');
+    await writeFile(at(capability), original);
+    const invisible = `${long}\n  Only y or yes\u001b[2J`;
+    await writeFile(file, saved.replace(`text: ${long}`, `text: ${JSON.stringify(invisible)}`));
+    const newText = 'Seven or more copies get 10% off.';
+    const asked = await correct(newText, { answer: no, terminal: { columns: () => columns } });
+    const tail = question(asked).split('Who can answer:').at(-1) ?? '';
+    expect(question(asked).split('End of the correction.')).toHaveLength(2);
+    const aboveCode = question(asked).split('Code (')[0] ?? '';
+    for (const label of ['Text before:', 'Text in the claim now:', 'New text:']) {
+      expect(aboveCode).not.toContain(label);
+      expect(question(asked).split(label)).toHaveLength(2);
+    }
+    expect(tail.indexOf('Lost correction, which the claim does not have:')).toBeLessThan(tail.indexOf('Correction:'));
+    expect(tail).toContain(`${long}{U+000A}  Only y or yes{U+001B}[2J`);
+    expect(tail).toContain(`Text in the claim now: ${text}`);
+    expect(tail).toContain(`New text: ${newText}`);
+    expect(asked.asked[0]).not.toContain('\u001b');
+    await writeFile(file, saved.replace(`text: ${long}`, `text: ${JSON.stringify(text + ' ')}`));
+    const spaces = await reaffirm({ answer: no, terminal: { columns: () => columns } });
+    expect(question(spaces)).toContain(`${text}{U+0020}`);
   }, 20_000);
 
   it('uses the correction for code and text before, including in the views', async () => {

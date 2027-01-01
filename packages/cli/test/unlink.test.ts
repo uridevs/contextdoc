@@ -325,6 +325,10 @@ describe('retirement through the answer terminal', () => {
       const lint = await run(['lint']);
       expect.soft(lint.code).toBe(1);
       expect.soft(joined(lint.stdout)).toContain(repair);
+      if (kind === 'missing record') {
+        expect.soft(joined(lint.stdout)).toContain('If it was meant to be retired, retire it:');
+        expect.soft(joined(lint.stdout)).not.toContain('Then retire it again');
+      }
       const listed = await run(['show', 'order-pricing', '--retired']);
       expect.soft(listed).toMatchObject({ code: 0 });
       expect.soft(listed.stdout).toContain('Retired claims: none');

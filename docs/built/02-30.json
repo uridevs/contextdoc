@@ -1,0 +1,21 @@
+{
+  "kind": "fix",
+  "part": "Claims",
+  "summary": "Warn when a claim goes back to an earlier answer and leaves a correction behind.",
+  "can": [
+    "Find the record of a lost correction in check and lint, and see why the claim is in doubt.",
+    "Read the text and author of each lost correction before reaffirming, correcting or retiring the claim."
+  ],
+  "rules": [
+    "Letting go of a tie does not clear the warning. Reaffirming, correcting or retiring the claim does.",
+    "If a record needed to connect the correction to the earlier answer is missing, the correction may go unnamed."
+  ],
+  "try": [
+    "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer' && git add . && git -c user.email=sample@example.com commit -qm 'Sample store'`.",
+    "Run `node \"$program\" people start` and `node \"$program\" confirm clm-00000002`. Answer y to each.",
+    "Save the claim as it is now: `cp .contextdoc/capabilities/order-pricing.yaml before.yaml`.",
+    "Run `node \"$program\" correct clm-00000002 --text 'Six or more copies of the same title get 10% off that title.' --reason 'The discount rule was reviewed.'`. Answer y.",
+    "Run `cp before.yaml .contextdoc/capabilities/order-pricing.yaml` and then `node \"$program\" check`. The claim is in doubt and check names the correction record.",
+    "Run `node \"$program\" reaffirm clm-00000002 --reason 'The five-copy discount still applies.'`. Compare the texts and answer y. Run `node \"$program\" check` again: the warning is gone."
+  ]
+}
