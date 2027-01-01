@@ -90,6 +90,14 @@ export interface Passage {
   /** The line of the first one. */
   line: number;
   text: string;
+  /** Optional, ordered UTF-16 ranges relative to text. Only for display. */
+  parts?: readonly CodePart[];
+}
+
+export interface CodePart {
+  start: number;
+  end: number;
+  kind: 'keyword' | 'string' | 'number' | 'comment';
 }
 
 export type TextResolution = { ok: true; passages: readonly Passage[] } | Unresolved;

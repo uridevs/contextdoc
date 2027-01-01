@@ -33,7 +33,7 @@ Option 1.
 | Taking out what a signature leaves out, and the other tests | Which pieces are the inside of a declaration (ADR-0022); what is a test, a group, a hook and a declaration beside them, and which words stop a test (ADR-0021) |
 | The hash, and the check that no text was lost | The text cut in pieces, and the comments |
 
-The core, the store and the commands see only a target, a value and a sentence that says why there is none. No language is named there.
+The core, the store and the commands see only a target, a value and a sentence that says why there is none. No language is named there. To show code, they also get its lines and, when the reader can tell, which parts are words of the language, texts, numbers and comments. Those parts are only for colour: they are in no value, and a reader without them is good.
 
 A reader gets the text of **one file** and nothing else: no disk, no project, no configuration, and it never runs the code. It is loaded the first time a file needs it. An extension belongs to one reader. `.h` and `.sql` could belong to several, and neither the path nor the text says which: they stay out until the project can say it.
 

@@ -6,7 +6,7 @@
     "See a different background in the code of before and the code of now, even when a changed line wraps."
   ],
   "rules": [
-    "Only rows marked with a * have colour. When there is no version to compare, there are no marks or colours.",
+    "Without a version to compare, there are no marks. In a terminal with colour, marked rows have a different background from unmarked code.",
     "Set NO_COLOR to a non-empty value to turn colours off without losing the marks."
   ],
   "try": [

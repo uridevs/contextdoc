@@ -1,4 +1,4 @@
-import type { AnchorPiece } from '@contextdoc/core';
+import type { AnchorPiece, CodePart } from '@contextdoc/core';
 
 // What each language brings, and the words it is said in (ADR-0023). No reader writes here the name
 // that its parser gives to something: a stored value is made of this, and has to outlive the parser.
@@ -69,6 +69,8 @@ export interface Reading {
   /** In the order of the text. */
   tokens: readonly Token[];
   comments: readonly Stretch[];
+  /** Display ranges in the whole file, not used to make a value. */
+  parts?(): readonly CodePart[];
   /** Looks for what the text after the # names. */
   find(symbol: string): NameSearch;
   /** Looks for the tests with a title. Undefined when there is none. */

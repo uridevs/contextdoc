@@ -24,6 +24,7 @@ const env = (): Record<string, string | undefined> => ({
   GIT_CONFIG_GLOBAL: join(workspace, 'no-such-config'),
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CEILING_DIRECTORIES: tmpdir(),
+  CLAUDECODE: undefined,
   CLAUDE_CODE_CHILD_SESSION: undefined,
   CODEX_CI: undefined,
 });
@@ -116,6 +117,18 @@ async function addRule(text: string, source: string): Promise<string> {
 }
 
 describe('the question', () => {
+  it('uses the editor palette for code and tests, then saves a yes to the same question', async () => {
+    const before = await stored();
+    const result = await confirm({ terminal: { colours: (output) => output === 'stdout' ? 256 : undefined } });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const screen = result.asked[0] ?? '';
+    expect(screen.split('\n').some((row) =>
+      row.startsWith('\x1b[48;5;234m\x1b[K\x1b[38;5;252m') && row.includes(' | \x1b[38;5;117mexport'),
+    )).toBe(true);
+    expect(screen).toContain("\x1b[38;5;222m'takes 10 % off from five copies of the same title'");
+    expect(await stored()).toHaveLength(before.length + 1);
+  }, 20_000);
+
   it('starts by asking an agent to stop, has all of the claim, and ends with as whom one answers and what is asked', async () => {
     await listed('Marta Example', 'Pedro Example');
     const result = await confirm({ answer: { is: 'ended' } });

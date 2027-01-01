@@ -16,7 +16,7 @@ describe('the code of a version that is given', () => {
     expect(await given.resolveSignature({ path, symbol: 'price' })).toEqual(await here.resolveSignature({ path, symbol: 'price' }));
     expect(await given.resolveFile(path)).toEqual(await here.resolveFile(path));
     expect(await given.resolveTest({ path, title: 'five' })).toEqual(await here.resolveTest({ path, title: 'five' }));
-    expect(await given.textOf(path, 'price')).toEqual({ ok: true, passages: [{ line: 2, text: 'export function price(copies: number): number {\n  return copies * 10;\n}' }] });
+    expect(await given.textOf(path, 'price')).toMatchObject({ ok: true, passages: [{ line: 2, text: 'export function price(copies: number): number {\n  return copies * 10;\n}' }] });
     expect(await given.textOf(path)).toEqual(await here.textOf(path));
     expect(await given.textOfTest(path, 'five')).toEqual(await here.textOfTest(path, 'five'));
   });

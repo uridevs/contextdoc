@@ -2,6 +2,7 @@ import type ts from 'typescript';
 import type { Reader, Token, Unreadable } from '../reader.js';
 import { findName, topDeclarations, type TopDeclaration } from './names.js';
 import { lineAt, parse } from './parse.js';
+import { partsOf } from './parts.js';
 import { findTest } from './tests.js';
 import { commentsBetween, cut } from './tokens.js';
 
@@ -13,10 +14,12 @@ export const reader: Reader = {
     const pieces = cut(file);
     const { tokens } = pieces;
     let declarations: readonly TopDeclaration[] | undefined;
+    let parts: ReturnType<typeof partsOf> | undefined;
     return (
       oldComment(file, tokens) ?? {
         tokens,
         comments: commentsBetween(tokens, source),
+        parts: () => (parts ??= partsOf(file)),
         find: (symbol) => findName((declarations ??= topDeclarations(file, pieces)), file, pieces, symbol),
         findTest: (title) => findTest(file, pieces, title),
       }

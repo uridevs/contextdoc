@@ -66,16 +66,16 @@ function anchoringIn(sourceAt: (path: string) => Promise<Source>): Anchoring & C
 
     textOf: (path, symbol) =>
       ask(path, undefined, symbol === undefined ? path : `${symbol} in ${path}`, (reading, language, written): TextResolution => {
-        if (symbol === undefined) return { ok: true, passages: linesWithout(written, []) };
+        if (symbol === undefined) return { ok: true, passages: linesWithout(written, [], reading) };
         const search = reading.find(symbol);
         if (!search.found) return notFound(search, path, symbol, language);
-        return { ok: true, passages: linesIn(written, stretchesOf(reading, search.declarations.flatMap(({ spans }) => spans))) };
+        return { ok: true, passages: linesIn(written, stretchesOf(reading, search.declarations.flatMap(({ spans }) => spans)), reading) };
       }),
 
     textOfTest: (path, title) =>
       ask(path, undefined, `"${title}" in ${path}`, (reading, _language, written): TextResolution => {
         const test = reading.findTest(title);
-        return test === undefined ? noTest(path, title) : { ok: true, passages: linesWithout(written, stretchesOf(reading, test.leftOut)) };
+        return test === undefined ? noTest(path, title) : { ok: true, passages: linesWithout(written, stretchesOf(reading, test.leftOut), reading) };
       }),
   };
 }

@@ -258,7 +258,7 @@ export function isIdentifier(text: string): boolean {
 }
 
 /** The comments, which are what the language calls so in what is between two tokens. */
-export function commentsBetween(tokens: readonly Token[], source: string): Stretch[] {
+export function commentsBetween(tokens: readonly Stretch[], source: string): Stretch[] {
   const comments = new Map<number, Stretch>();
   let from = 0;
   for (const { start, end } of [...tokens, { start: source.length, end: source.length }]) {

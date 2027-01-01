@@ -1,4 +1,4 @@
-import { partsAroundCommands, visible, visibleCode, type Passage } from '@contextdoc/core';
+import { partsAroundCommands, visible, visibleCode, type CodePart, type Passage } from '@contextdoc/core';
 
 // In a terminal, a line that is longer than it goes on at the left edge, where a text could look like another line of the
 // tool. So the tool cuts the lines itself, and what follows goes further in than any line of its own starts. For a file
@@ -65,32 +65,88 @@ export function linesOfCodeFor(passages: readonly Passage[], columns: number | u
 export interface CodeRow {
   text: string;
   changed: boolean;
+  parts?: readonly CodePart[];
 }
 
 /** The same wrapped rows, keeping the mark separately for the final painting step. */
-export function codeRowsFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): CodeRow[] {
+export function codeRowsFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>, keepParts = false): CodeRow[] {
   const numbered = sourceLines(passages);
+  const partsByLine = keepParts ? passages.flatMap(lineParts) : undefined;
   const width = numberWidth(numbered);
   const room = columns === undefined ? Infinity : roomIn(columns, width + 5);
   return numbered.flatMap(({ number, text }, index) => {
     const changed = marked?.has(index) === true;
+    const show = changed && showSpaces?.has(index) === true;
     const written = changed ? visibleEscapeText(text) : text;
-    const code = visibleCode(changed && showSpaces?.has(index) === true ? spacesAsCodes(written) : written);
-    return partsOf(code, room, room).map((part, index) => ({
-      changed,
-      text: `${changed ? '*' : ' '} ${(index === 0 ? number : '').padStart(width)} | ${part}`,
-    }));
+    const code = visibleCode(show ? spacesAsCodes(written) : written);
+    const visibleParts = projectParts(text, partsByLine?.[index] ?? [], changed, show, code);
+    let start = 0;
+    let next = 0;
+    return partsOf(code, room, room).map((part, index) => {
+      const margin = `${changed ? '*' : ' '} ${(index === 0 ? number : '').padStart(width)} | `;
+      const end = start + part.length;
+      const runs: CodePart[] = [];
+      for (let range = visibleParts[next]; range !== undefined && range.start < end; range = visibleParts[next]) {
+        runs.push({ start: margin.length + Math.max(range.start - start, 0), end: margin.length + Math.min(range.end, end) - start, kind: range.kind });
+        if (range.end > end) break;
+        next++;
+      }
+      start = end;
+      return { changed, text: margin + part, ...(runs.length === 0 ? {} : { parts: runs }) };
+    });
   });
+}
+
+/** Clip passage offsets to their lines, without losing a range that spans several lines. */
+function lineParts({ text, parts = [] }: Passage): CodePart[][] {
+  let start = 0;
+  let next = 0;
+  return text.split('\n').map((line) => {
+    const end = start + line.length;
+    const ranges: CodePart[] = [];
+    for (let part = parts[next]; part !== undefined && part.start < end; part = parts[next]) {
+      if (part.end > start && end > start) ranges.push({
+        start: Math.max(part.start - start, 0), end: Math.min(part.end, end) - start, kind: part.kind,
+      });
+      if (part.end > end) break;
+      next++;
+    }
+    start = end + 1;
+    return ranges;
+  });
+}
+
+/** Project ranges through the same visibility rules as the row. The original rendered text always wins. */
+function projectParts(text: string, parts: readonly CodePart[], changed: boolean, spaces: boolean, code: string): CodePart[] {
+  if (parts.length === 0) return [];
+  const trailing = spaces ? text.search(/ *$/) : text.length;
+  const shown = (from: number, to: number): string => {
+    const raw = text.slice(from, to);
+    const escaped = changed ? visibleEscapeText(raw, text.slice(to, to + 9)) : raw;
+    return visibleCode(spaces ? spacesAsCodes(escaped, to >= trailing) : escaped);
+  };
+  let at = 0;
+  let rendered = '';
+  const ranges = parts.map(({ start, end, kind }) => {
+    rendered += shown(at, start);
+    const from = rendered.length;
+    rendered += shown(start, end);
+    at = end;
+    return { start: from, end: rendered.length, kind };
+  });
+  return rendered + shown(at, text.length) === code ? ranges.filter(({ start, end }) => start < end) : [];
 }
 
 const numberWidth = (lines: readonly { number: string }[]): number => lines.reduce((most, { number }) => Math.max(most, number.length), 4);
 
 // Keep a typed escape distinct from an invisible character printed as that escape.
-const visibleEscapeText = (text: string): string => text.replace(/\{(?=U\+[0-9A-F]{4,6}\})/g, '{U+007B}');
+const visibleEscapeText = (text: string, following = ''): string =>
+  (text + following).replace(/\{(?=U\+[0-9A-F]{4,6}\})/g, (brace: string, index: number) => index < text.length ? '{U+007B}' : brace)
+    .slice(0, following === '' ? undefined : -following.length);
 
-function spacesAsCodes(text: string): string {
-  return text.replace(/[\t\p{Zs}]/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`)
-    .replace(/ +$/, (spaces) => '{U+0020}'.repeat(spaces.length));
+function spacesAsCodes(text: string, trailing = true): string {
+  const visible = text.replace(/[\t\p{Zs}]/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`);
+  return trailing ? visible.replace(/ +$/, (spaces) => '{U+0020}'.repeat(spaces.length)) : visible;
 }
 
 /** Unmatched lines that would look like a different, unmatched line in the other version without showing their whitespace. */

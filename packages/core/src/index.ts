@@ -25,6 +25,7 @@ export type {
   CodeText,
   FileResolution,
   Passage,
+  CodePart,
   SignatureResolution,
   TestResolution,
   TestTarget,
