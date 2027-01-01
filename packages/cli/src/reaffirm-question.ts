@@ -47,7 +47,6 @@ interface Place {
 
 interface ReaffirmPrinter extends QuestionPrinter {
   differences: (showSpaces: boolean) => void;
-  singleAsBefore: () => void;
 }
 
 const inWords: Readonly<Record<Place['is'], string>> = {
@@ -197,9 +196,9 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
   why.forEach((one) => { line(`  ${one}`); });
   linesOfText(question).forEach(line);
   line('');
-  // Choose the note from what the question actually shows, including ties that only show one version.
+  // Choose the notes from what the question actually shows.
   const sections: (string | readonly string[])[] = [];
-  const foundLines = { differences: false, showSpaces: false, singleAsBefore: false };
+  const foundLines = { differences: false, showSpaces: false };
   const body: ReaffirmPrinter = {
     columns: printer.columns,
     line: (text) => { sections.push(text); },
@@ -208,7 +207,6 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
       foundLines.differences = true;
       foundLines.showSpaces ||= showSpaces;
     },
-    singleAsBefore: () => { foundLines.singleAsBefore = true; },
   };
   if (code.length === 0) body.line('Code: none');
   code.forEach((its) => {
@@ -225,9 +223,9 @@ export function printReaffirmQuestion(question: ReaffirmQuestion, found: FoundBe
     body.line('');
   });
   if (foundLines.differences) {
-    line('Where both versions are shown, a * marks a line that differs between before and now.');
-    if (foundLines.showSpaces) line('Character codes such as {U+0009} for a tab show differences in whitespace that would look the same.');
-    if (foundLines.singleAsBefore) line('Where a piece is shown as before, its comments and layout may have changed without being compared.');
+    line('Comments and layout were not compared with what was confirmed: they may have changed in any of the code below, also under "Before".');
+    line('Where a piece is shown before and now, a * marks each line that differs between the two, also in comments and layout.');
+    if (foundLines.showSpaces) line('Character codes such as {U+0009} for a tab and {U+0020} for a space show differences in whitespace that would look the same.');
     line('');
   } else if (places.some((place) => place.found?.found === true || isAsItWas(place))) {
     line('Comments and layout are never compared: they may have changed, also in code that has not.');
@@ -350,7 +348,6 @@ function printBeforeAndNow({ is, before, found }: Place, now: readonly Passage[]
     else printPassages(title, now, printer, its, marked, showSpaces);
   };
   if (is === 'same' || is === 'again') {
-    if (now !== undefined) printer.singleAsBefore();
     const isNew = before.confirmed === undefined && before.notAccepted === undefined;
     const title = is === 'again' ? '  It changed after it was linked, and now it is again' : isNew ? '  Nobody has confirmed it yet. Now,' : '  Now,';
     nowTitled(`${title} ${is !== 'again' && isNew ? 'as it was first tied' : asBefore(before)}:`, notes);
