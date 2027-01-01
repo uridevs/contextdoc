@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import {
   addCapability, addClaim, askToConfirm, askToReaffirm, askToRetire, askToUnlink, checkClaims, confirmClaim, createMemoryStore,
-  encodeId, initStore, linkClaim, lintStore, parseDocument, readCapability, retireClaim, serializeDocument, showCapability, textBefore,
+  encodeId, initStore, linkClaim, lintStore, parseDocument, readCapability, reaffirmClaim, retireClaim, serializeDocument, showCapability, showRetired, textBefore,
   readRecorded, type Anchoring, type Claim, type ConfirmContext, type Unresolved,
 } from '../../src/index.js';
 import { peopleRecord } from '../../src/testing/index.js';
@@ -68,6 +68,27 @@ it('records retirement after the last answer without becoming the confirmation',
   expect(saved.claim).toEqual({ ...confirmed.claim, status: 'retired', answeredIn: saved.changeRecord.id });
   expect(saved.changeRecord.delta[0]).toMatchObject({ op: 'retire', after: confirmed.changeRecord.id });
   expect(textBefore(saved.claim, await readRecorded(context.store))).toMatchObject({ text, file: confirmed.changeFile });
+});
+
+it.each(['cannot-be-read', 'cannot-be-compared'] as const)('retires a claim even if its code and test %s', async (unresolved) => {
+  current = { ok: false, reason: unresolved, problem: 'The current value cannot be checked' };
+  const question = await askToRetire(context, { claim, reason });
+  expect(question).toMatchObject({ status: 'not-checked', code: [{ target, is: 'cannot-be-read' }], tests: [{ target: testTarget, is: 'cannot-be-read' }] });
+  const saved = await retireClaim(context, question);
+  expect(saved.claim).toEqual({ ...question.claim, status: 'retired', answeredIn: saved.changeRecord.id });
+  expect(await lintStore(context.store)).toEqual([]);
+  expect(await checkClaims(context)).toMatchObject({ checked: 0, toReview: [], problems: [] });
+});
+
+it('retires a claim with no ties, but refuses a proposal without writing anything', async () => {
+  await editClaim({ status: 'proposed', anchors: [], tests: [] });
+  const before = await Promise.all((['change', 'capability'] as const).map((kind) => context.store.files(kind)));
+  await expect(askToRetire(context, { claim, reason })).rejects.toThrow('is proposed');
+  expect([await context.store.files('change'), await context.store.files('capability')]).toEqual(before);
+  await editClaim({ status: 'inferred' });
+  const question = await askToRetire(context, { claim, reason });
+  expect(question).toMatchObject({ code: [], tests: [] });
+  expect((await retireClaim(context, question)).claim.status).toBe('retired');
 });
 
 it('refuses a change in tie state, but not a second change to code already shown as changed', async () => {
@@ -151,6 +172,24 @@ it('treats a changed text or tie on a properly retired claim as a lint note, not
   expect(notes).toContain('has different text');
   expect(notes).toContain(target);
   expect(await checkClaims(context)).toMatchObject({ checked: 0, problems: [], toReview: [] });
+  expect((await showRetired(context, capability)).claims).toEqual([
+    { id: claim, text: 'Edited after retirement.', retiredText: text, retiredBy: name, recordedAt: '2026-12-17T10:00:00Z', why: reason },
+  ]);
+});
+
+it('turns the loss of claim add behind a reaffirm and retirement into a note', async () => {
+  await confirmClaim(context, await askToConfirm(context, claim));
+  await reaffirmClaim(context, await askToReaffirm(context, { claim, reason: 'The discount still applies.' }));
+  const saved = await retireClaim(context, await askToRetire(context, { claim, reason }));
+  const added = saved.claim.provenance.changeId;
+  const source = context.store;
+  const store = { ...source, files: async (kind: Parameters<typeof source.files>[0]) =>
+    (await source.files(kind)).filter(({ name }) => kind !== 'change' || !name.endsWith(`-${added}.yaml`)) };
+  const problems = await lintStore(store);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatchObject({ note: true });
+  expect(problems[0]?.problem).toContain(`change ${added}, which has no change record`);
+  expect(await checkClaims({ ...context, store })).toMatchObject({ checked: 0, problems: [], toReview: [] });
 });
 
 it.each(['missing', 'discarded', 'off-list'] as const)('reports a %s retirement record without treating it as confirmation', async (kind) => {
