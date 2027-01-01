@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CommandError, encodeId, type FileHistory, type VersionInGit } from '@contextdoc/core';
 import type { CliEnvironment, GitReader } from './environment.js';
@@ -228,8 +228,7 @@ export async function inheritedStoreConflict(
     if (await hasDotGit(at)) crossed.push(at);
   }
   if (crossed.length === 0) return undefined;
-  const ceilings = await Promise.all((env['GIT_CEILING_DIRECTORIES'] ?? '').split(delimiter).filter(isAbsolute).map(realOf));
-  const marker = await dotGitAbove(place, ceilings);
+  const marker = await dotGitAbove(place);
   if (marker === undefined) return undefined;
 
   const without = Object.fromEntries(Object.entries(env).filter(([name]) => !saysWhichRepository.includes(name.toUpperCase())));
@@ -240,7 +239,10 @@ export async function inheritedStoreConflict(
     const [inside, own, common, prefix, ...rest] = stdout.split(/\r?\n/);
     if (inside === 'false') return undefined;
     // A nonempty prefix means Git skipped this .git and answered for a repository above.
-    if (inside !== 'true' || !own || !common || prefix !== '' || rest.length !== 1 || rest[0] !== '') {
+    if (prefix !== undefined && prefix !== '') {
+      throw new CommandError(`Git cannot use "${shownPath(cwd, join(at, '.git'))}" as a repository.`);
+    }
+    if (inside !== 'true' || !own || !common || prefix === undefined || rest.length !== 1 || rest[0] !== '') {
       throw new CommandError(`Git did not identify a worktree at ${shownPath(cwd, at)}.`);
     }
     return { own: await realpath(resolve(at, own)), common: await realpath(resolve(at, common)) };
@@ -256,8 +258,10 @@ export async function inheritedStoreConflict(
     return undefined;
   } catch (error) {
     const reason = firstLineOf(exitOf(error).stderr, cwd);
-    return { why: error instanceof CommandError ? error.message
-      : reason === '' ? gitProblem('the worktree', error, cwd).message : `Git says: ${reason}` };
+    if (error instanceof CommandError) return { why: error.message };
+    if (reason !== '') return { why: `Git says: ${reason}` };
+    const message = gitProblem('the worktree', error, cwd).message;
+    return { why: message.replace(/^./, (first) => first.toUpperCase()) };
   }
 }
 
@@ -285,11 +289,10 @@ async function repositoryEnv(folder: string, cwd: string, env: CliEnvironment['e
 }
 
 /** The .git of the folder or of the nearest one above it that has any, whatever is in it. */
-async function dotGitAbove(folder: string, ceilings: readonly string[] = []): Promise<string | undefined> {
+async function dotGitAbove(folder: string): Promise<string | undefined> {
   for (let at = await realOf(folder); ; at = dirname(at)) {
     if (await hasDotGit(at)) return join(at, '.git');
-    const above = dirname(at);
-    if (above === at || ceilings.some((ceiling) => relative(ceiling, above) === '')) return undefined;
+    if (dirname(at) === at) return undefined;
   }
 }
 

@@ -151,6 +151,35 @@ it('refuses before inspecting even missing settings, from below a worktree and w
   });
 }, limit);
 
+it('does not let a Git ceiling hide the worktree that holds the store', async () => {
+  const place = join(project, 'pkg');
+  await mkdir(place);
+  await rename(store, join(place, '.contextdoc'));
+  store = join(place, '.contextdoc');
+  inner = join(place, 'old');
+  git(project, 'worktree', 'add', '-q', '--detach', inner, 'old');
+  const ceiling = { GIT_CEILING_DIRECTORIES: project };
+
+  const baseline = await run(inner, ['--store', store, 'journal'], ceiling);
+  expect(baseline.code).toBe(0);
+  const originalRefusal = await refused(inner);
+  expect(await refused(inner, note, ceiling)).toBe(originalRefusal);
+  const result = await run(inner, ['journal'], ceiling);
+  expect(result).toMatchObject({
+    code: baseline.code, stdout: baseline.stdout,
+    stderr: `ctxdoc: Warning: ${relative(inner, store).split('\\').join('/')} belongs to another worktree of this project.\n${baseline.stderr}`,
+  });
+  expect(result.events[0]).toBe('stderr');
+}, limit);
+
+it('does not accept an answer from the worktree above an empty .git', async () => {
+  const marker = join(inner, '.git');
+  await rm(marker);
+  await mkdir(marker);
+  const stderr = await refused(inner, note, {}, /cannot tell whether .* another worktree/);
+  expect(stderr).toContain('Git cannot use ".git" as a repository.');
+}, limit);
+
 it.each([
   ['journal'], ['show'], ['show', 'pricing', '--json'], ['show', '--file', 'prices.txt', '--json'],
   ['people', '--json'], ['check'], ['lint', '--json'],
@@ -177,7 +206,7 @@ it('refuses when git cannot run and still reads with a warning', async () => {
   const result = await run(inner, ['journal'], extra);
   expect(result).toMatchObject({ code: baseline.code, stdout: baseline.stdout });
   expect(result.stderr).toMatch(/^ctxdoc: Warning: cannot tell whether .*another worktree.*\n/);
-  expect(result.stderr).toContain('the git command was not found');
+  expect(result.stderr).toContain('this project. Cannot read git: the git command was not found');
 }, limit);
 
 it('uses an explicitly chosen store, even with no git and with a space in its path', async () => {
@@ -232,9 +261,16 @@ it('does not ask git in the same worktree, in a worktree with its own store, or 
   await succeeds(outside, capability);
   await mkdir(join(outside, 'src'));
   await succeeds(join(outside, 'src'), note, extra);
-  git(outside, 'clone', '-q', '-b', 'old', project, 'clone');
-  await succeeds(join(outside, 'clone'), note, extra);
   await expect(lstat(called)).rejects.toMatchObject({ code: 'ENOENT' });
+}, limit);
+
+it('saves in a store outside any repository, above a clone (8b)', async () => {
+  const outside = join(scratch, 'outside');
+  await mkdir(outside);
+  await succeeds(outside, ['init']);
+  await succeeds(outside, capability);
+  git(outside, 'clone', '-q', '-b', 'old', project, 'clone');
+  await succeeds(join(outside, 'clone'), note, deadGit(join(scratch, 'missing-git')));
 }, limit);
 
 it('does not find the store from a worktree outside the project', async () => {
@@ -283,17 +319,20 @@ it('distinguishes a bare repository from two nested worktrees of it', async () =
   await succeeds(bare, capability);
   await succeeds(join(bare, 'one'), note);
 
-  const bareRoot = join(bare, '.bare');
-  git(bareRoot, 'worktree', 'add', '-q', '--detach', 'three', 'old');
-  await succeeds(bareRoot, ['init']);
-  await succeeds(bareRoot, capability);
-  await succeeds(join(bareRoot, 'three'), note);
-
   git(bare, 'worktree', 'add', '-q', 'two', 'main');
   project = join(bare, 'two');
   store = join(project, '.contextdoc');
   git(project, 'worktree', 'add', '-q', '--detach', 'another', 'old');
   await refused(join(project, 'another'));
+}, limit);
+
+it('saves in a store in the bare repository itself (7d)', async () => {
+  const bare = join(scratch, 'bare.git');
+  git(scratch, 'clone', '-q', '--bare', project, bare);
+  git(bare, 'worktree', 'add', '-q', '--detach', 'old', 'old');
+  await succeeds(bare, ['init']);
+  await succeeds(bare, capability);
+  await succeeds(join(bare, 'old'), note);
 }, limit);
 
 it('refuses when Git rejects ownership or a crossed .git is broken', async () => {
