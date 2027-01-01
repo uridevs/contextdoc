@@ -140,7 +140,7 @@ it('reports a retired status with no retirement record and directs the reader to
   expect(lint[0]?.problem).toContain(`claim ${claim} is retired, but no record that counts says who retired it`);
   expect(lint[0]?.problem).toContain(confirmed.changeFile);
   expect(lint[0]?.problem).toContain('put back "confirmed"');
-  expect(checked).toMatchObject({ checked: 0, toReview: [], problems: lint });
+  expect(checked).toMatchObject({ checked: 1, toReview: [{ claim, status: 'in-doubt' }], problems: lint });
 });
 
 it('reports a retirement left out of the claim as the only reason for doubt and lets retire repair it', async () => {

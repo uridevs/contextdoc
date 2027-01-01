@@ -2,7 +2,7 @@ import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
-import { inDoubtSince, isAsConfirmed, type WayBack } from './as-recorded.js';
+import { inDoubtSince, isAsConfirmed, retiredBy, type WayBack } from './as-recorded.js';
 import { retirementProblem, whyNotWhatIsRecorded, type Recorded } from './lint.js';
 import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow, whatComesFirst, withRetirementAdvice } from './reaffirmable.js';
 
@@ -42,10 +42,9 @@ export interface ShownClaim extends Omit<Claim, 'status'> {
   why?: Why;
 }
 
-/** ADR-0025: for display the stored status is enough, even when lint reports a missing retirement. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Callers supply records for the pending policy choice.
-export function isShownRetired({ status }: Claim, recorded: Pick<Recorded, 'byClaim' | 'people'>): boolean {
-  return status === 'retired';
+/** ADR-0025: only a claim with both the stored status and a counted retirement is shown as retired. */
+export function isShownRetired(claim: Claim, { byClaim, people }: Pick<Recorded, 'byClaim' | 'people'>): boolean {
+  return claim.status === 'retired' && retiredBy(claim, byClaim.get(claim.id), people) !== undefined;
 }
 
 /** The status as a person reads it, with the mark of a claim that is tied to no code. */
