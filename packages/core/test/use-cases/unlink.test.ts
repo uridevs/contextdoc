@@ -200,7 +200,7 @@ describe('the question', () => {
         tests: [{ target: taxTest, strength: 'runs-only', is: 'same', now: 'v1:9360' }],
       },
       reason: why,
-      leaves: { inDoubt: true, noCode: false, whatToDo: `if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. If the text needs to change: ctxdoc correct ${rule} --text '<new text>' --reason '<why>'` },
+      leaves: { inDoubt: true, noCode: false, whatToDo: `if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. If the text needs to change: ctxdoc correct ${rule} --text '<new text>' --reason '<why>'. Only if the application no longer does this, a person on the list can retire it. It cannot be undone: ctxdoc retire ${rule} --reason '<why>'` },
       name: ada,
       list: [ada, pedro],
     } satisfies UnlinkQuestion);
@@ -1092,7 +1092,7 @@ describe('what is refused, with nothing saved', () => {
 
   it('a retired claim, saying so', async () => {
     for (const [kind, id] of [['capability', pricing], ['change', added]] as const) await edit(kind, id, 'status: inferred', 'status: retired');
-    expect(await refused(() => ask({ targets: [notice] }))).toBe(`${rule} is retired, so nothing that it is tied to counts any more. Nothing was saved`);
+    expect(await refused(() => ask({ targets: [notice] }))).toContain(`${rule} is retired, but no retirement record counts`);
   });
 
   it('any claim while a change record cannot be read', async () => {

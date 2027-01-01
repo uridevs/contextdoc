@@ -6,8 +6,8 @@ import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { filesOfTie, tiesNotTold, type KindOfTie, type TieNotThere } from './as-recorded.js';
 import { assertClaimId, findClaim } from './link.js';
-import { readWithRecords, type Recorded } from './lint.js';
-import { idOfNoneBefore, joined, recordedWith, tiesLacking, whatToDoAbout, type CodeToMend } from './reaffirmable.js';
+import { assertRetirementAllows, readWithRecords, type Recorded } from './lint.js';
+import { idOfNoneBefore, joined, recordedWith, tiesLacking, whatToDoAbout, withRetirementAdvice, type CodeToMend } from './reaffirmable.js';
 import { saveAnswer, type AnswerGiven, type SavedAnswer } from './save-answer.js';
 import { linesOfReasons, shownWithItsTies, type ShownStatus, type TieNow } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer, type AnswerContext } from './two-steps.js';
@@ -125,7 +125,7 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
-  if (claim.status === 'retired') throw new CommandError(`${id} is retired, so nothing that it is tied to counts any more. Nothing was saved`);
+  assertRetirementAllows(claim, recorded);
   // Also each one that link takes no new value for: letting go of it is the way to one.
   const lacks = joined(tiesLacking(claim, recorded), tiesNotTold(claim, recorded.byClaim.get(id)));
   assertCanLetGo(capability, claim, lacks, { targets, tests: testTargets, reason });
@@ -171,7 +171,9 @@ async function prepare(context: UnlinkContext, { claim: id, targets, tests: test
 function whatToDoAfter(question: UnlinkQuestion, notThere: Required<Ties>, recorded: Recorded, toMend: readonly CodeToMend[]): string | undefined {
   const after = asLetGo(question, notThere, idOfNoneBefore, question.claim.provenance.recordedAt);
   const gone = targetsOf(question.goes.code);
-  return whatToDoAbout(after.claim, recordedWith(recorded, after), toMend.filter(({ target }) => !gone.includes(target)));
+  const records = recordedWith(recorded, after);
+  const next = whatToDoAbout(after.claim, records, toMend.filter(({ target }) => !gone.includes(target)));
+  return withRetirementAdvice(next, after.claim, records, question.stays.code.some(({ is }) => is === 'changed' || is === 'not-there'));
 }
 
 type Ties = Pick<Claim, 'anchors' | 'tests'>;

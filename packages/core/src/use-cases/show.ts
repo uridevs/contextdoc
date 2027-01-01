@@ -2,9 +2,10 @@ import type { Capability } from '../model/schemas.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readCapability, readListedCapability } from './capabilities.js';
+import { retiredBy } from './as-recorded.js';
 import { readWithRecords } from './lint.js';
 import { notesOf, type ShownNote } from './notes.js';
-import { shownClaims, type ShownClaim, type ShownStatus } from './shown.js';
+import { isShownRetired, shownClaims, type ShownClaim, type ShownStatus } from './shown.js';
 
 export interface ShowContext {
   store: Store;
@@ -15,6 +16,7 @@ export interface ShowContext {
 /** A capability with what is shown of each of its claims. */
 export interface ShownCapability extends Omit<Capability, 'claims'> {
   claims: ShownClaim[];
+  retiredCount?: number;
   notes?: ShownNote[];
 }
 
@@ -28,7 +30,33 @@ export interface CapabilitySummary {
 export async function showCapability(context: ShowContext, id: string): Promise<ShownCapability> {
   const [shown] = await shownIn(context, async () => [await readCapability(context.store, id)], true);
   if (shown === undefined) throw new Error('what was read is not shown');
-  return shown;
+  const claims = shown.claims.filter((claim) => !isShownRetired(claim));
+  const retiredCount = shown.claims.length - claims.length;
+  return { ...shown, claims, ...(retiredCount > 0 && { retiredCount }) };
+}
+
+export async function showRetired({ store }: ShowContext, id: string): Promise<{ id: string; title: string; claims: RetiredClaim[] }> {
+  const { found, recorded } = await readWithRecords(store, () => readCapability(store, id), (capability) => [capability]);
+  const claims = found.claims.filter(isShownRetired).map((claim): RetiredClaim => {
+    const retired = retiredBy(claim, recorded.byClaim.get(claim.id), recorded.people);
+    if (retired === undefined) return { id: claim.id, text: claim.text };
+    const { actor, answer } = retired;
+    return {
+      id: claim.id, text: claim.text, retiredBy: actor.name, recordedAt: answer.recordedAt, why: answer.why,
+      ...(answer.text !== claim.text && { retiredText: answer.text }),
+    };
+  });
+  return { id: found.id, title: found.title, claims };
+}
+
+interface RetiredClaim {
+  id: string;
+  text: string;
+  /** Absent when no retirement record counts. */
+  retiredBy?: string;
+  recordedAt?: string;
+  why?: string;
+  retiredText?: string;
 }
 
 export async function listCapabilities(context: ShowContext): Promise<CapabilitySummary[]> {

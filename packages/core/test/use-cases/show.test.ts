@@ -228,9 +228,9 @@ describe('what is shown of a claim', () => {
     await edit('capability', 'order-pricing', 'status: inferred', 'status: retired');
     code.set(quantity, '6');
     asked = [];
-    expect(await shown(bulk)).toEqual({ status: 'retired', why: undefined });
+    expect(await showCapability(context, 'order-pricing')).toMatchObject({ retiredCount: 1 });
     expect(asked).not.toContain('src/notice.ts');
-    expect((await showCapability({ store }, 'order-pricing')).claims[0]?.status).toBe('retired');
+    expect((await showCapability({ store }, 'order-pricing')).claims.map(({ id }) => id)).not.toContain(bulk);
   });
 
   it('is in doubt when that is stored, whatever its code says', async () => {

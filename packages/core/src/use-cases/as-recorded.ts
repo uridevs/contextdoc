@@ -2,6 +2,7 @@ import type { Actor, Anchor, AnswerOp, ChangeRecord, Claim, TestRef } from '../m
 import { asCommand } from '../model/texts.js';
 import { unlinkIt } from './answer-commands.js';
 import { lostIn } from './lost.js';
+import { wasEverAdded, type People } from './people.js';
 
 /** A change record that counts, with the file that it is in. */
 export interface KeptRecord {
@@ -24,7 +25,7 @@ export interface RecordedAnswer {
   answer: AnswerOp;
 }
 
-/** Whether an answer says that the claim is true, with the values that it has. One that only lets go of ties does not. */
+/** Whether an answer says that the claim is true, with the values that it has. Unlink and retire do not. */
 export function confirms({ answer: { op } }: Pick<RecordedAnswer, 'answer'>): boolean {
   return op === 'confirm' || op === 'reaffirm' || op === 'correct';
 }
@@ -66,6 +67,7 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
         case 'reaffirm':
         case 'correct':
         case 'unlink':
+        case 'retire':
           of(operation.claim).answers.push({ file, change: record.id, actor: record.actor, answer: operation });
           break;
         case 'people':
@@ -80,6 +82,18 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
 /** The last answer about a claim, which the claim names. More than one only as said in ClaimRecords. */
 export function lastAnswersOf({ answeredIn }: Claim, its: ClaimRecords | undefined): RecordedAnswer[] {
   return answeredIn === undefined ? [] : (its?.answers ?? []).filter(({ change }) => change === answeredIn);
+}
+
+type Retirement = RecordedAnswer & { answer: Extract<AnswerOp, { op: 'retire' }> };
+
+/** recordsByClaim has already left discarded records out. An older author still counts if ever added. */
+export function retiredBy(claim: Pick<Claim, 'answeredIn'>, its: ClaimRecords | undefined, people: People): Retirement | undefined {
+  const retirements = (its?.answers ?? []).filter((one): one is Retirement =>
+    one.answer.op === 'retire' && wasEverAdded(people, one.actor.name));
+  const named = retirements.find(({ change }) => change === claim.answeredIn);
+  if (named !== undefined) return named;
+  const last = lastByOrder(retirements);
+  return retirements.find(({ change }) => change === last?.change);
 }
 
 /** The answers of a claim, from its last one back by `after`. An answer that only lets go of ties does not say who confirmed it. */
@@ -446,7 +460,7 @@ function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, way
     // Where a yes to reaffirm puts the tie back, nobody has to do it by hand.
     mend: {
       'a-yes': 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
-      'correct-yes': 'A yes puts that tie back',
+      'correct-yes': 'a yes puts that tie back',
       'what-to-do': 'ctxdoc reaffirm cannot be done yet, and what to do with this claim says what comes first',
       'check-says': 'ctxdoc check says what to do',
       // Said by unlink, whose screen has nothing of what to do with the claim.

@@ -1,7 +1,7 @@
 import type { Claim, SourceRef } from '../model/schemas.js';
 import { visible } from '../model/texts.js';
 import type { ShownCapability } from '../use-cases/show.js';
-import { linesOfWhy, statusInWords, type ShownClaim } from '../use-cases/shown.js';
+import { isShownRetired, linesOfWhy, statusInWords, type ShownClaim } from '../use-cases/shown.js';
 
 export interface RenderedView {
   id: string;
@@ -81,7 +81,7 @@ function renderView(capability: ShownCapability, audience: Audience, { codeLooke
     '',
     `Owners: ${owners === '' ? 'none' : owners}`,
   ];
-  const shown = capability.claims.filter((item) => isFor(item, audience));
+  const shown = capability.claims.filter((item) => !isShownRetired(item) && isFor(item, audience));
   // Why it was not is for who runs the command: the view is read later, and somewhere else.
   if (!codeLookedAt && shown.length > 0) lines.push('', `${codeNotLookedAt}.`);
   for (const group of GROUPS) {

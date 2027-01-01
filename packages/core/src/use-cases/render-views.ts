@@ -1,6 +1,7 @@
 import { renderCapabilityViews } from '../views/render.js';
 import { readCapability } from './capabilities.js';
 import { everyCapability, shownIn, type ShowContext } from './show.js';
+import { isShownRetired } from './shown.js';
 
 export interface WrittenViews {
   /** The ids of the views, in the order in which they were written. */
@@ -23,5 +24,5 @@ async function writeViews(context: ShowContext, capability: string | undefined):
     await store.write('view', view.id, view.text);
     views.push(view.id);
   }
-  return { views, claims: capabilities.reduce((sum, { claims }) => sum + claims.length, 0) };
+  return { views, claims: capabilities.reduce((sum, { claims }) => sum + claims.filter((claim) => !isShownRetired(claim)).length, 0) };
 }

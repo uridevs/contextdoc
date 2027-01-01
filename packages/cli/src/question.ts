@@ -9,6 +9,7 @@ import {
   type Claim,
   type ConfirmQuestion,
   type LostOfTheList,
+  type RetireQuestion,
   type StartPeopleQuestion,
   type TestInQuestion,
   type TestStrength,
@@ -136,6 +137,38 @@ const nowInWords: Readonly<Record<TieNow['is'], string>> = {
   'not-there': 'is not there',
   'cannot-be-read': 'cannot be read or compared',
 };
+
+export function retirePrompt({ claim: { id } }: RetireQuestion): string {
+  return `Retire ${id}? Only y or yes retires it: `;
+}
+
+export function printRetireQuestion(question: RetireQuestion, line: (line: string) => void): void {
+  const { capability, claim, statusWords, why, code, tests, confirmed, textBefore, reason, name } = question;
+  const state = (is: RetireQuestion['code'][number]['is']): string =>
+    is === 'not-looked-at' ? 'not checked: no repository' : nowInWords[is];
+  line(forAgents);
+  line('');
+  printClaim(capability, claim, line, false);
+  if (confirmed !== undefined) line(`  Last confirmed by ${confirmed.name}${confirmed.date === undefined ? '' : ` on ${confirmed.date}`}`);
+  line('');
+  line(`What it is tied to:${code.length + tests.length === 0 ? ' nothing' : ''}`);
+  code.forEach(({ target, mode, is }) => { line(`  Code (${modeNames[mode]}, ${state(is)}): ${target}`); });
+  tests.forEach(({ target, is }) => { line(`  Test (${state(is)}): ${target}`); });
+  if (code.length > 0 && code.every(({ is }) => is === 'same')) {
+    line(code.some(({ mode }) => mode === 'signature') ? 'The tied code is there and what the ties cover has not changed.' : 'Its code is there and has not changed.');
+  }
+  line('');
+  if (textBefore !== undefined) {
+    line('The text in the claim is not the text that was confirmed:');
+    line(`  Confirmed text: ${textBefore.text}`);
+  }
+  line(`Claim text: ${claim.text}`);
+  line(`Status now: ${statusWords}`);
+  why.forEach((one) => { line(`  ${one}`); });
+  line(`Reason: ${reason}`);
+  line('It cannot be undone. If retiring this claim is a mistake, write a new claim.');
+  line(answersAs(name));
+}
 
 /** All that a person has to see before letting go of what a claim is tied to (ADR-0025, "Changing a tie does not clear a doubt"). As whom they answer comes last here too. */
 export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: string) => void): void {

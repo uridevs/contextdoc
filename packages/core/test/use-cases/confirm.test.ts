@@ -507,7 +507,8 @@ describe('a claim that is not shown as inferred', () => {
     expect(why).toContain(`In doubt: ${price}: has changed since it was linked`);
     expect(why).toContain(`What to do: if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${bulk} --reason '<why>'`);
     expect(why).toContain(`If the text needs to change: ctxdoc correct ${bulk} --text '<new text>' --reason '<why>'`);
-    expect(why).not.toMatch(/retire|stays in doubt/);
+    expect(why).toContain(`ctxdoc retire ${bulk} --reason '<why>'`);
+    expect(why).not.toContain('stays in doubt');
   });
 
   it('is refused not checked, with the code and why', async () => {
@@ -523,7 +524,9 @@ describe('a claim that is not shown as inferred', () => {
     for (const status of ['retired', 'proposed']) {
       await edit('capability', pricing, 'status: inferred', `status: ${status}`);
       await edit('change', '2026-12-17-chg-00000003', 'status: inferred', `status: ${status}`);
-      expect(await refused(() => askToConfirm(context, choice))).toContain(`${choice} is ${status}, and only a claim that is inferred can be confirmed`);
+      expect(await refused(() => askToConfirm(context, choice))).toContain(status === 'retired'
+        ? `${choice} is retired, but no retirement record counts`
+        : `${choice} is proposed, and only a claim that is inferred can be confirmed`);
       await edit('capability', pricing, `status: ${status}`, 'status: inferred');
       await edit('change', '2026-12-17-chg-00000003', `status: ${status}`, 'status: inferred');
     }

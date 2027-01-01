@@ -563,6 +563,47 @@ describe('correct round two', () => {
     await done(['lint']);
   }, 20_000);
 
+  it('prints all three copyable commands for a missing tie with the selected store', async () => {
+    await link(price);
+    await edit(shop, 'function price(', 'function movedPrice(');
+    const store = 'alternate store';
+    await rename(at('.contextdoc'), at(store));
+    const result = await run(['--store', store, 'correct', id, '--text', replacement, '--reason', reason]);
+    expect(result).toMatchObject({ code: 2, asked: [] });
+    const say = joined(result.stderr);
+    expect(say).toContain(`ctxdoc --store='${store}' link ${id} '<that code>'`);
+    expect(say).toContain(`ctxdoc --store='${store}' unlink ${id} ${price} --reason '<why>'`);
+    expect(say).toContain(`ctxdoc --store='${store}' correct ${id} --text '<new text>' --reason '<why>'`);
+    expect(say).not.toMatch(/^\s*, and then/m);
+  }, 20_000);
+
+  it.each([false, true])('prints the last unlink when the claim has no code (last answer lost: %s)', async (lost) => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    await unlink(price);
+    if (lost) {
+      for (const op of ['unlink', 'confirm', 'link']) await rm(await recordOf(op));
+    }
+    const store = 'alternate store';
+    await rename(at('.contextdoc'), at(store));
+    const result = await run(['--store', store, 'correct', id, '--text', replacement, '--reason', reason]);
+    expect(result).toMatchObject({ code: 2, asked: [] });
+    const say = joined(result.stderr);
+    expect(say).toContain(`ctxdoc --store='${store}' correct ${id} --text '<new text>' --reason '<why>'`);
+    expect(say).toContain(`ctxdoc --store='${store}' unlink ${id} '<that code>' --reason '<why>'`);
+    if (lost) expect(say).toContain('its last answer');
+  }, 20_000);
+
+  it('points to readable and comparable code before a correction, not to an unlink', async () => {
+    await link(price);
+    await writeFile(at(shop), 'export function price(');
+    const result = await correct();
+    expect(result).toMatchObject({ code: 2, asked: [] });
+    expect(joined(result.stderr)).toContain('mend what cannot be read and use a version of ContextDoc that can compare the code');
+    expect(result.stderr).not.toContain('ctxdoc unlink');
+  }, 20_000);
+
   it.each(['manual text', 'missing record', 'manual doubt', 'missing tie', 'stored doubt'] as const)('describes this yes for %s', async (issue) => {
     await link(price, rounded);
     await confirm();
@@ -582,7 +623,7 @@ describe('correct round two', () => {
       'manual text': 'A yes replaces the text in the claim',
       'missing record': 'A yes records the missing answer as lost',
       'manual doubt': 'A yes ends that doubt',
-      'missing tie': 'A yes puts that tie back',
+      'missing tie': 'a yes puts that tie back',
       'stored doubt': 'also if everything goes back to what it was. A yes ends that doubt',
     }[issue]);
   }, 20_000);

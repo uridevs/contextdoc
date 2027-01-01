@@ -28,6 +28,7 @@ const env = (): Record<string, string | undefined> => ({
   GIT_CONFIG_GLOBAL: join(workspace, 'no-such-config'),
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CEILING_DIRECTORIES: tmpdir(),
+  CLAUDECODE: undefined,
   CLAUDE_CODE_CHILD_SESSION: undefined,
   CODEX_CI: undefined,
 });
@@ -111,6 +112,136 @@ const joined = (printed: string): string => printed.replace(/\n {6}/g, '');
 const whole = ({ asked }: Run): string => joined(asked[0] ?? '');
 const prompt = (result: Run): string => whole(result).split('\n').at(-1) ?? '';
 
+describe('retirement through the answer terminal', () => {
+  const reason = 'The discount is no longer offered.';
+  const args = ['retire', bulk, '--reason', reason];
+
+  it('shows the ties and the irreversible choice before asking, and saves nothing on no', async () => {
+    const before = await stored();
+    const result = await run(args, { answer: no });
+    expect(result).toMatchObject({ code: 1, stderr: '' });
+    expect(result.asked).toHaveLength(1);
+    const question = whole(result);
+    expect(question).toContain(`has not changed): ${order}`);
+    expect(question).toContain('Its code is there and has not changed.');
+    expect(question).toContain(`Reason: ${reason}`);
+    expect(question.indexOf('It cannot be undone')).toBeLessThan(question.indexOf(`Retire ${bulk}?`));
+    expect(question.indexOf('It cannot be undone')).toBeGreaterThan(question.indexOf(order));
+    expect(await stored()).toEqual(before);
+  });
+
+  it('refuses an agent, an off-list name, an empty reason and e-mail arguments without a question or write', async () => {
+    const before = await stored();
+    const email = 'reader@example.test';
+    const refused = [
+      await run(args, { extra: { CODEX_CI: '1' } }),
+      await run(['retire', bulk, '--reason', '']),
+      await run(['retire', bulk, '--reason', email]),
+      await run(['retire', bulk, '--reason', 'Some', email]),
+      await run(['retire', bulk, '--reason', 'Some', `--${email}`]),
+      await run(['retire', email, '--reason', reason]),
+    ];
+    git('config', 'user.name', 'Marta Example');
+    refused.push(await run(args));
+    for (const result of refused) {
+      expect(result).toMatchObject({ code: 2, asked: [] });
+      expect(result.stdout + result.stderr).not.toContain(email);
+    }
+    expect(await stored()).toEqual(before);
+  });
+
+  it('keeps retired claims out of active show output and views, and lists the recorded retirement', async () => {
+    expect(await run(args)).toMatchObject({ code: 0, stderr: '' });
+    const active = await run(['show', 'order-pricing']);
+    expect(active.stdout).not.toContain(bulk);
+    expect(active.stdout).toContain('Retired claims: 1');
+    expect(active.stdout).toContain('ctxdoc show order-pricing --retired');
+    const activeJson = await run(['show', 'order-pricing', '--json']);
+    expect(activeJson.stdout).not.toContain(bulk);
+    expect(JSON.parse(activeJson.stdout)).toMatchObject({ retiredCount: 1, retiredCommand: 'ctxdoc show order-pricing --retired' });
+    for (const json of [[], ['--json']]) {
+      expect((await run(['show', '--file', pricing, ...json])).stdout).not.toContain(bulk);
+    }
+    const rendered = await run(['render', 'order-pricing']);
+    expect(rendered.code).toBe(0);
+    for (const audience of ['product', 'technical']) {
+      expect(await readFile(at(`.contextdoc/views/order-pricing.${audience}.md`), 'utf8')).not.toContain(bulk);
+    }
+    const checked = await run(['check']);
+    expect(checked.code).toBe(0);
+    expect(checked.stdout).not.toContain(bulk);
+    const retired = await run(['show', 'order-pricing', '--retired', '--json']);
+    expect(retired).toMatchObject({ code: 0, stderr: '' });
+    const listing = JSON.parse(retired.stdout) as { claims: { text: string; recordedAt: string }[] };
+    expect(listing).toMatchObject({ claims: [{ id: bulk, retiredBy: 'Pedro Example', why: reason }] });
+    expect(listing.claims[0]?.text).toContain('10% off');
+    expect(listing.claims[0]?.recordedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+  });
+
+  it.each(['confirm', 'reaffirm', 'correct', 'unlink', 'retire'] as const)('reports and repairs a retirement left out of a Git merge with %s', async (other) => {
+    if (other === 'reaffirm' || other === 'correct' || other === 'unlink') expect((await run(['confirm', bulk])).code).toBe(0);
+    git('add', '.');
+    git('commit', '-qm', 'Before the answers');
+    git('branch', 'story/retired-side');
+    const otherArgs = {
+      confirm: ['confirm', bulk],
+      reaffirm: ['reaffirm', bulk, '--reason', reason],
+      correct: ['correct', bulk, '--text', 'The discount applies to a bulk order.', '--reason', reason],
+      unlink: ['unlink', bulk, percent, '--reason', reason],
+      retire: ['retire', bulk, '--reason', 'A different retirement reason.'],
+    }[other];
+    expect(await run(otherArgs)).toMatchObject({ code: 0, stderr: '' });
+    const otherClaim = await readFile(at(capability));
+    git('add', '.');
+    git('commit', '-qm', 'Other answer');
+    git('branch', 'story/other-side');
+    git('switch', '--quiet', 'story/retired-side');
+    const retired = await run(args);
+    expect(retired).toMatchObject({ code: 0, stderr: '' });
+    const record = /changes\/[^\s]+\.yaml/.exec(joined(retired.stdout))?.[0] ?? '';
+    expect(record).toMatch(/^changes\//);
+    git('add', '.');
+    git('commit', '-qm', 'Retirement');
+    expect(() => git('merge', '--no-edit', 'story/other-side')).toThrow();
+    expect(String(git('diff', '--name-only', '--diff-filter=U'))).toContain(capability);
+    git('checkout', '--ours', '--', capability);
+    git('add', capability);
+    git('commit', '-qm', 'Keep the retired claim');
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
+    await writeFile(at(capability), otherClaim);
+    if (other === 'retire') {
+      expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
+      return;
+    }
+    const lint = await run(['lint']);
+    expect(lint.code).toBe(1);
+    expect(joined(lint.stdout)).toContain(record);
+    expect(await run(['check'])).toMatchObject({ code: 1, stderr: '' });
+    expect(await run(args)).toMatchObject({ code: 0, stderr: '' });
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
+  }, 20_000);
+
+  it('keeps a retirement when Git merges a link made on another branch', async () => {
+    git('add', '.');
+    git('commit', '-qm', 'Before the changes');
+    git('branch', 'story/retired-side');
+    const newTarget = `${money}#divideRoundingHalfUp`;
+    expect(await run(['link', bulk, newTarget])).toMatchObject({ code: 0, stderr: '' });
+    git('add', '.');
+    git('commit', '-qm', 'Additional tie');
+    git('branch', 'story/linked-side');
+    git('switch', '--quiet', 'story/retired-side');
+    expect(await run(args)).toMatchObject({ code: 0, stderr: '' });
+    git('add', '.');
+    git('commit', '-qm', 'Retirement');
+    git('merge', '--no-edit', 'story/linked-side');
+    expect(await run(['check'])).toMatchObject({ code: 0, stderr: '' });
+    const lint = await run(['lint']);
+    expect(lint).toMatchObject({ code: 0, stderr: '' });
+    expect(joined(lint.stdout)).toContain(`has a different tie to ${newTarget}`);
+  }, 20_000);
+});
+
 describe('the question', () => {
   it('has the claim, its status with each reason, every tie with how it is now, the reason, what a yes leaves and as whom one answers', async () => {
     expect((await run(['confirm', bulk])).code).toBe(0);
@@ -156,6 +287,8 @@ describe('the question', () => {
       `    ctxdoc reaffirm ${bulk} --reason '<why>'`,
       'If the text needs to change: ',
       `    ctxdoc correct ${bulk} --text '<new text>' --reason '<why>'`,
+      'Only if the application no longer does this, a person on the list can retire it. It cannot be undone: ',
+      `    ctxdoc retire ${bulk} --reason '<why>'`,
       String.raw`  In what you write between the quotes of a command, write each ' in it as '\''`,
       '',
       'Who can answer:',

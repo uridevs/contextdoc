@@ -3,8 +3,8 @@ import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
 import { inDoubtSince, isAsConfirmed, type WayBack } from './as-recorded.js';
-import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow, whatComesFirst } from './reaffirmable.js';
+import { retirementProblem, whyNotWhatIsRecorded, type Recorded } from './lint.js';
+import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow, whatComesFirst, withRetirementAdvice } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -40,6 +40,11 @@ export interface ShownClaim extends Omit<Claim, 'status'> {
   notTied?: true;
   /** Only when there is something to say. */
   why?: Why;
+}
+
+/** ADR-0025: for display the stored status is enough, even when lint reports a missing retirement. */
+export function isShownRetired({ status }: Pick<ShownClaim, 'status'>): boolean {
+  return status === 'retired';
 }
 
 /** The status as a person reads it, with the mark of a claim that is tied to no code. */
@@ -104,7 +109,7 @@ function withoutWhoConfirmed(claim: Claim): Claim {
  */
 export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
-  const looked = claims.filter(({ status }) => status !== 'retired');
+  const looked = claims.filter((claim) => !isShownRetired(claim) && retirementProblem(claim, recorded) === undefined);
   // Also at the code of the ties that they lack: what to do depends on it.
   const found = anchoring === undefined ? undefined : await lookAt([...looked, ...looked.map((claim) => tiesPutBack(claim, recorded))], anchoring);
   return claims.map((claim) => shownAs(claim, recorded, found));
@@ -168,7 +173,11 @@ function wayBackAsAsked(claim: Claim, recorded: Recorded, toMend: readonly CodeT
 }
 
 function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, asking: Asking = {}): ShownClaim {
-  if (claim.status === 'retired') return claim;
+  if (isShownRetired(claim)) return claim;
+  const retirement = retirementProblem(claim, recorded);
+  if (retirement !== undefined) {
+    return { ...withoutWhoConfirmed(claim), status: 'in-doubt', why: { records: [retirement], code: [], tests: [] } };
+  }
   const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
   // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
   const ifNobody = asking.reviewing === undefined ? ifNobodyHasTheRecord(claim, recorded, toMend, true) : '';
@@ -185,7 +194,8 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
-  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, toMend) : undefined;
+  const next = inDoubt ? whatToDoAbout(claim, recorded, toMend) : undefined;
+  const whatToDo = withRetirementAdvice(next, claim, recorded, tied.some(({ inDoubt }) => inDoubt));
   return {
     ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,

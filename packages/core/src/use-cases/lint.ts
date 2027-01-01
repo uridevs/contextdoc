@@ -4,7 +4,8 @@ import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
+import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, retiredBy, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
+import { retireIt } from './answer-commands.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { ifNobodyHasTheRecord, letGoNow, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
@@ -17,6 +18,8 @@ export interface LintProblem {
   problem: string;
   /** Whom it is about, when the problem ends by introducing them: each one is read in a line of its own. */
   names?: readonly string[];
+  /** A difference that does not affect a retired claim. */
+  note?: true;
 }
 
 /** A store as far as it can be read, for lint and for check, which name the same problems. */
@@ -161,6 +164,19 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
       }
+      if (whole?.status === 'retired') {
+        const retirement = retirementProblem(whole, recorded);
+        if (retirement !== undefined) report(file, `claim ${id} ${retirement}`);
+        if (sendsToCheck) {
+          for (const note of retiredNotes(whole, recorded)) problems.push({ file, problem: `claim ${id} ${note}`, note: true });
+        }
+        continue;
+      }
+      const retirement = whole === undefined ? undefined : retirementProblem(whole, recorded);
+      if (retirement !== undefined) {
+        report(file, `claim ${id} ${retirement}`);
+        continue;
+      }
       const say = whole === undefined ? undefined : await waysToSay(whole, recorded, asked);
       const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
       const checkSays = sendsToCheck && whole !== undefined && whatToDoAbout(whole, recorded, undefined) !== undefined;
@@ -250,6 +266,76 @@ export function assertNamesCanBeStored(recorded: Recorded): void {
     'no name, owner or answer can be stored until this is mended. Nothing was saved',
     problems.map(({ file, problem }) => `${file}: ${problem}`),
   );
+}
+
+/** A disagreement about whether the claim was retired, as read by lint, check and the commands that change it. */
+export function retirementProblem(claim: Claim, recorded: Recorded): string | undefined {
+  const { byClaim, people, changeFiles, records, names } = recorded;
+  const its = byClaim.get(claim.id);
+  const retired = retiredBy(claim, its, people);
+  if (claim.status !== 'retired') {
+    return retired === undefined ? undefined : `is not retired, but ${retired.file} retired it. To repair the claim, run: ${retireIt(claim.id, true)}`;
+  }
+  if (retired !== undefined) return undefined;
+  const why = 'is retired, but no retirement record counts';
+  const { answeredIn } = claim;
+  const discarded = records.find(({ record }) => record.id === answeredIn && 'status' in record && record.status === 'discarded' &&
+    record.delta.some((op) => op.op === 'retire' && op.claim === claim.id));
+  if (answeredIn !== undefined) {
+    const file = changeFiles.get(answeredIn);
+    if (file === undefined) return `${why}: its last answer, ${answeredIn}, has no change record${howToPutBack({ changeId: answeredIn }, names)}`;
+    if (!records.some(({ record }) => record.id === answeredIn)) return `${why}: mend ${file}, its last answer, which cannot be read`;
+  }
+  const retirement = lastByOrder((its?.answers ?? []).filter(({ answer }) => answer.op === 'retire'));
+  if (retirement !== undefined) return `${why}: in ${retirement.file} it ${answerNotFromList(retirement.actor.name, recorded)}`;
+  const previous = discarded?.record.delta.find((op) => op.op === 'retire');
+  const before = previous?.op === 'retire' ? previous.after : answeredIn;
+  const last = lastByOrder((its?.answers ?? []).filter(({ change }) => change === before));
+  const discardedAdvice = discarded === undefined ? '' : `. ${discarded.file} was discarded. If that was a mistake, restore that record instead`;
+  if (last !== undefined) {
+    const pointer = discarded === undefined ? '' : ` and set answeredIn to ${last.change}`;
+    return `${why}: put back "${last.answer.status}", the status left by ${last.file}${pointer}${discardedAdvice}`;
+  }
+  if (discarded !== undefined && before !== undefined) {
+    return `${why}: put back or mend ${before}, the answer before the one that was discarded${discardedAdvice}`;
+  }
+  const [added] = its?.added ?? [];
+  const pointer = discarded === undefined ? '' : ' and remove answeredIn';
+  return added === undefined
+    ? `${why}: put back the status that claim add originally wrote${pointer}, or restore its change record to see the status${discardedAdvice}`
+    : `${why}: put back "${added.claim.status}", the status written by claim add in ${added.file}${pointer}${discardedAdvice}`;
+}
+
+export function assertRetirementAllows(claim: Claim, recorded: Recorded, retiring = false): void {
+  const problem = retirementProblem(claim, recorded);
+  if (claim.status === 'retired') {
+    if (problem !== undefined) throw new CommandError(`${claim.id} ${problem}. Nothing was saved`);
+    throw new CommandError(`${claim.id} is retired. To bring back what it said, write a new claim. Nothing was saved`);
+  }
+  if (!retiring && problem !== undefined) throw new CommandError(`${claim.id} ${problem}. Nothing was saved`);
+}
+
+function retiredNotes(claim: Claim, recorded: Recorded): string[] {
+  const its = recorded.byClaim.get(claim.id);
+  const retired = retiredBy(claim, its, recorded.people);
+  const withRetirement = retired === undefined ? claim : { ...claim, answeredIn: retired.change };
+  const difference = (kind: 'anchors' | 'tests'): string[] => {
+    if (retired === undefined) return [];
+    const before = retired.answer[kind] ?? [];
+    const now = claim[kind] ?? [];
+    const targets = new Set([...before, ...now].map(({ target }) => target));
+    return [...targets].flatMap((target) => JSON.stringify(before.filter((tie) => tie.target === target)) === JSON.stringify(now.filter((tie) => tie.target === target))
+      ? [] : [`has a different tie to ${target} than ${retired.file}`]);
+  };
+  return [...new Set([
+    ...(retired !== undefined && claim.text !== retired.answer.text ? [`has different text than ${retired.file}, which retired it`] : []),
+    ...difference('anchors'), ...difference('tests'),
+    ...whyNotAsRecorded(withRetirement, its).filter((note) => !note.startsWith('has another status than ')),
+    ...whyNotFromTheList(withRetirement, recorded),
+    ...whyNotEveryAnswer(claim, recorded),
+    ...whyNotEveryAnswer(withRetirement, recorded),
+    ...lostRecordsOf(withRetirement, recorded).filter(({ change }) => !saidToBeLost(withRetirement, its).has(change)).map(({ change }) => `refers to change ${change}, which has no change record`),
+  ])];
 }
 
 /**
@@ -400,12 +486,17 @@ function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
   const { answers } = answersBack(claim, byClaim.get(claim.id));
   const neverAdded = new Set(answers.flatMap((its) => (its.some(({ actor }) => wasEverAdded(people, actor.name)) ? [] : its.slice(0, 1).map(({ actor }) => actor.name))));
   if (neverAdded.size === 0) return [];
+  return [...neverAdded].map((name) => answerNotFromList(name, recorded));
+}
+
+function answerNotFromList(name: string, recorded: Recorded): string {
+  const { people } = recorded;
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
   const what =
     files.length > 0
       ? `Nobody can tell until this is mended: ${files.join(' and ')}`
       : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${whereToSeeWhoAnswers(people)}`;
-  return [...neverAdded].map((name) => `was answered by ${name}, whom no change record ever added to the list of who can answer. ${what}`);
+  return `was answered by ${name}, whom no change record ever added to the list of who can answer. ${what}`;
 }
 
 /** `isKept`: whether it has a doubt that no answer has resolved. `saysSo`: whether it is shown in doubt while that record is not there. */

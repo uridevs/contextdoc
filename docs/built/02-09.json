@@ -1,0 +1,21 @@
+{
+  "kind": "new",
+  "part": "Claims",
+  "summary": "Retire a claim that no longer applies and keep a record of why.",
+  "can": [
+    "Retire a claim even if nobody confirmed it or its code is gone.",
+    "List retired claims separately and see who retired each one, when and why."
+  ],
+  "rules": [
+    "A person on the list of who can answer has to give a reason and answer in a terminal.",
+    "Retirement does not confirm anything and cannot be undone. If retiring a claim was a mistake, write a new one.",
+    "Retired claims are left out of the active claims, the views and the code checks."
+  ],
+  "try": [
+    "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer' && git add . && git -c user.email=sample@example.com commit -qm 'Before the edit'`",
+    "Run `node \"$program\" people start` and `node \"$program\" confirm clm-00000002`. Answer y to each.",
+    "In `fixtures/sample-app/src/pricing.ts`, change `BULK_QUANTITY = 5` to `BULK_QUANTITY = 6`. Run `node \"$program\" check` and find the discount rule in doubt.",
+    "Run `node \"$program\" retire clm-00000002 --reason 'The five-copy discount no longer applies.'`. Read the warning that retirement cannot be undone, then answer y.",
+    "Run `node \"$program\" show order-pricing` and `node \"$program\" check`. The retired rule is no longer listed. Run `node \"$program\" show order-pricing --retired` to see it with the reason."
+  ]
+}

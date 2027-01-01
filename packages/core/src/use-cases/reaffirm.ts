@@ -8,7 +8,7 @@ import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
 import { filesOfTie, type ClaimRecords } from './as-recorded.js';
-import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
+import { assertRetirementAllows, lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
 import { asReviewed, leftOnce, testsOnce, tiesLacking, whatComesFirst, whatGoesBack, withItsTies, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, linesOfReasons, linesOfWhy, namesNoTest, orCannotBeRead, shownWithItsTies, type ShownClaim, type ShownStatus } from './shown.js';
@@ -122,6 +122,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason, newText }: 
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
+  assertRetirementAllows(claim, recorded);
   assertReason(reason);
   const correcting = newText !== undefined;
   const { shown, nowOf, toMend } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, { reviewing: correcting ? 'correct' : 'reaffirm' });
@@ -202,7 +203,6 @@ function valuesInRecords({ added = [], linked = [], answers = [] }: Partial<Clai
 
 function assertCanBeReviewed({ status: stored }: Claim, shown: ShownClaim, correcting: boolean): void {
   const { id, status } = shown;
-  if (stored === 'retired') throw new CommandError(`${id} is retired, so ${correcting ? 'it cannot be corrected' : 'nobody has to say that it is still true'}. Nothing was saved`);
   if (stored === 'proposed') throw new CommandError(`${id} is proposed, ${correcting ? 'so it cannot be corrected' : 'and only a claim that is confirmed or in doubt can be reaffirmed'}. Nothing was saved`, linesOfWhy(shown));
   if (!correcting && status === 'inferred') {
     throw new CommandError(`${id} is inferred, and nobody has confirmed it yet, so there is nothing to reaffirm. Nothing was saved`, [`To confirm it: ${asCommand(`ctxdoc confirm ${id}`)}`]);

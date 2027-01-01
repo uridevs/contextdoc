@@ -1,6 +1,7 @@
 import { asCommand, visible } from '../model/texts.js';
 
 export const why = "--reason '<why>'";
+export const retireIt = (id: string, inStore = false): string => asCommand(`ctxdoc retire ${id} ${why}`, inStore);
 export const reaffirmIt = (id: string, inStore = false): string => asCommand(`ctxdoc reaffirm ${id} ${why}`, inStore);
 export const replacementText = '<new text>';
 export const correctIt = (id: string, inStore = false): string => asCommand(`ctxdoc correct ${id} --text '${replacementText}' ${why}`, inStore);

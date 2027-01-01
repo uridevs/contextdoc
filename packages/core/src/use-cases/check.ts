@@ -1,7 +1,7 @@
 import type { Anchoring } from '../ports/anchoring.js';
 import type { Store } from '../ports/store.js';
 import { readWholeStore, type LintProblem } from './lint.js';
-import { lastConfirmed, shownClaims, type ShownStatus, type Why } from './shown.js';
+import { isShownRetired, lastConfirmed, shownClaims, type ShownStatus, type Why } from './shown.js';
 
 export interface CheckContext {
   store: Store;
@@ -46,7 +46,7 @@ export async function checkClaims({ store, anchoring }: CheckContext): Promise<C
   const shown = await shownClaims(claims.map(({ claim }) => claim), recorded, anchoring);
   for (const [index, one] of shown.entries()) {
     const { id, text, status, anchors, tests = [], why } = one;
-    if (status === 'retired') continue;
+    if (isShownRetired(one)) continue;
     const isToReview = status === 'in-doubt' || why !== undefined;
     if (isToReview || anchors.length + tests.length > 0) checked += 1;
     if (!isToReview) continue;

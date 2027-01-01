@@ -10,7 +10,7 @@ import { authorToStore } from './author.js';
 import { readListedCapability } from './capabilities.js';
 import type { ClaimContext } from './claims.js';
 import { CommandError } from './command-error.js';
-import { assertNamesCanBeStored, readRecorded, tiesNotThereOf, whyNotEveryAnswer, } from './lint.js';
+import { assertNamesCanBeStored, assertRetirementAllows, readRecorded, tiesNotThereOf, whyNotEveryAnswer } from './lint.js';
 
 export interface LinkContext extends ClaimContext {
   anchoring: Anchoring;
@@ -216,14 +216,15 @@ async function findClaimToLink(
   tests: readonly TestToLink[],
 ): Promise<{ capability: Capability; claim: Claim; notThere: TieNotThere[]; whyUntold: string[] }> {
   const found = await findClaim(context, id);
+  const { claim } = found;
+  const recorded = await readRecorded(context.store);
+  assertNamesCanBeStored(recorded);
+  assertRetirementAllows(claim, recorded);
   const { kind } = found.claim;
   // A test cannot say why (ADR-0012).
   if (tests.length > 0 && kind !== 'rule' && kind !== 'edge-case') {
     throw new CommandError(`${id} is a ${kind}: only a rule or an edge case can be tied to tests`);
   }
-  const recorded = await readRecorded(context.store);
-  assertNamesCanBeStored(recorded);
-  const { claim } = found;
   const untold = tiesNotTold(claim, recorded.byClaim.get(id));
   return { ...found, notThere: [...tiesNotThereOf(claim, recorded), ...untold], whyUntold: whyNotEveryAnswer(claim, recorded) };
 }

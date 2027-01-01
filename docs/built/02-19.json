@@ -12,7 +12,7 @@
     "The claims whose code could be read are shown as always.",
     "When only a test of a claim cannot be read, it is told, and the claim is shown as it was.",
     "The check does not end well while a claim is not checked.",
-    "Without a git repository, the claims are shown and the documents written, and every claim tied to code is not checked. One with no code is shown as it was.",
+    "Without a git repository, the active claims are shown and the documents written. An active claim tied to code is not checked; one with no code is shown as it was unless its records put it in doubt.",
     "Nothing is stored: when the code can be read again, the claim is shown as it was before, or in doubt if that code is another. The exception is when somebody lets go of that code while it cannot be read: that stores a doubt, and the claim stays in doubt until a person reaffirms or corrects it.",
     "When it is stored who confirmed the claim last, it is said, and that it says nothing of the code as it is now."
   ],
