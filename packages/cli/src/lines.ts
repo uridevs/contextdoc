@@ -58,22 +58,60 @@ export function sourceLines(passages: readonly Passage[]): { number: string; tex
 }
 
 /** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */
-export function linesOfCodeFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>): string[] {
+export function linesOfCodeFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>, showSpaces?: ReadonlySet<number>): string[] {
   const numbered = sourceLines(passages);
-  const width = numbered.reduce((most, { number }) => Math.max(most, number.length), 4);
+  const width = numberWidth(numbered);
   const room = columns === undefined ? Infinity : roomIn(columns, width + 5);
   return numbered.flatMap(({ number, text }, index) => {
     const changed = marked?.has(index) === true;
-    const code = changed ? visibleChangedLine(text) : visibleCode(text);
+    const written = changed ? visibleEscapeText(text) : text;
+    const code = visibleCode(changed && showSpaces?.has(index) === true ? spacesAsCodes(written) : written);
     return partsOf(code, room, room).map((part, index) => `${changed ? '*' : ' '} ${(index === 0 ? number : '').padStart(width)} | ${part}`);
   });
 }
 
-function visibleChangedLine(text: string): string {
-  // Keep a typed escape distinct from an invisible character that is printed as that escape.
-  return visibleCode(text.replace(/\{(?=U\+[0-9A-F]{4,6}\})/g, '{U+007B}')
-    .replace(/[\t\p{Zs}]/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`)
-    .replace(/ +$/, (spaces) => '{U+0020}'.repeat(spaces.length)));
+const numberWidth = (lines: readonly { number: string }[]): number => lines.reduce((most, { number }) => Math.max(most, number.length), 4);
+
+// Keep a typed escape distinct from an invisible character printed as that escape.
+const visibleEscapeText = (text: string): string => text.replace(/\{(?=U\+[0-9A-F]{4,6}\})/g, '{U+007B}');
+
+function spacesAsCodes(text: string): string {
+  return text.replace(/[\t\p{Zs}]/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`)
+    .replace(/ +$/, (spaces) => '{U+0020}'.repeat(spaces.length));
+}
+
+/** Unmatched lines that would look like a different, unmatched line in the other version without showing their whitespace. */
+export function hiddenSpaces(before: readonly Passage[], now: readonly Passage[], marks: { before: ReadonlySet<number>; now: ReadonlySet<number> }): { before: ReadonlySet<number>; now: ReadonlySet<number> } {
+  const [old, next] = [appearances(before, marks.before), appearances(now, marks.now)];
+  const which = (side: typeof old, other: typeof old): ReadonlySet<number> => {
+    const byLook = new Map<string, Set<string>>();
+    for (const { text, look } of other) {
+      const texts = byLook.get(look) ?? new Set<string>();
+      texts.add(text);
+      byLook.set(look, texts);
+    }
+    return new Set(side.filter(({ text, look }) => {
+      const candidates = byLook.get(look);
+      return candidates !== undefined && candidates.size > Number(candidates.has(text)) && spacesAsCodes(text) !== text;
+    }).map(({ index }) => index));
+  };
+  return { before: which(old, next), now: which(next, old) };
+}
+
+function appearances(passages: readonly Passage[], marked: ReadonlySet<number>): { index: number; text: string; look: string }[] {
+  const lines = sourceLines(passages);
+  const margin = numberWidth(lines) + 5;
+  return lines.flatMap(({ text }, index) => {
+    if (!marked.has(index)) return [];
+    let column = margin;
+    let look = '';
+    for (const character of visibleCode(visibleEscapeText(text))) {
+      const part = character === '\t' ? ' '.repeat(8 - column % 8) : /\p{Zs}/u.test(character) ? ' ' : character;
+      column += mostColumnsOf(part);
+      look += part;
+    }
+    return [{ index, text, look: look.trimEnd() }];
+  });
 }
 
 /** The last column is left free: some terminals go to the next line when it is written, and others do not. */

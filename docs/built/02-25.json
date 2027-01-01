@@ -3,7 +3,7 @@
   "part": "Claims",
   "summary": "When reaffirming a claim, see which lines differ between the code of before and the code of now.",
   "can": [
-    "See both versions in full, with a * beside each differing line, even when only a comment or the layout differs.",
+    "Where both versions are shown, see them in full with a * beside each differing line, including differences in comments and layout.",
     "See the mark on every part of a line that wraps, and when saving the terminal output."
   ],
   "rules": [

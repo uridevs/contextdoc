@@ -25,6 +25,36 @@ it('matches a line across passage boundaries without comparing file line numbers
   expect(marks).toEqual({ before: new Set(), now: new Set() });
 });
 
+it('keeps an optimal sequence of equal lines in order, as a simple table does', () => {
+  let seed = 0x0225;
+  const draw = (limit: number): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 16) % limit;
+  };
+  const list = (): string[] => Array.from({ length: 1 + draw(12) }, () => ['a', 'b', '}', ''][draw(4)] ?? '');
+  const lengthInTable = (left: readonly string[], right: readonly string[]): number => {
+    const table = left.map(() => Array<number>(right.length).fill(0));
+    for (const [i, line] of left.entries()) {
+      for (const [j, other] of right.entries()) {
+        const row = table[i];
+        if (row === undefined) continue;
+        row[j] = line === other
+          ? 1 + (table[i - 1]?.[j - 1] ?? 0)
+          : Math.max(table[i - 1]?.[j] ?? 0, row[j - 1] ?? 0);
+      }
+    }
+    return table.at(-1)?.at(-1) ?? 0;
+  };
+  for (let i = 0; i < 1_000; i += 1) {
+    const [before, now] = [list(), list()];
+    const marks = changedLines(piece(before), piece(now));
+    const [old, next] = [before.filter((_, n) => !marks.before.has(n)), now.filter((_, n) => !marks.now.has(n))];
+    const example = JSON.stringify({ before, now });
+    expect(old, example).toEqual(next);
+    expect(old, example).toHaveLength(lengthInTable(before, now));
+  }
+});
+
 it('marks all 5,000 wholly different lines on either side in less than a second', () => {
   const before = piece(Array.from({ length: 5_000 }, (_, i) => `before ${String(i)}`));
   const now = piece(Array.from({ length: 5_000 }, (_, i) => `now ${String(i)}`));
