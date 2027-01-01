@@ -317,9 +317,25 @@ describe('retirement through the answer terminal', () => {
       if (kind === 'off-list author') {
         expect((await run(['people', 'add', 'Marta Example'])).code).toBe(0);
         expect((await run(['lint'])).code).toBe(0);
-        expect((await run(['check'])).code).toBe(0);
-        expect((await run(['show', 'order-pricing'])).stdout).not.toContain(bulk);
+        const checkedAgain = await run(['check']);
+        expect(checkedAgain.code).toBe(0);
+        expect(checkedAgain.stdout).not.toContain(bulk);
+        for (const command of [['show', 'order-pricing'], ['show', '--file', pricing]]) {
+          for (const options of [[], ['--json']]) {
+            const result = await run([...command, ...options]);
+            expect(result.code).toBe(0);
+            expect(result.stdout).not.toContain(bulk);
+          }
+        }
+        expect(JSON.parse((await run(['show', 'order-pricing', '--json'])).stdout)).toMatchObject({ retiredCount: 1 });
+        expect((await run(['render', 'order-pricing'])).code).toBe(0);
+        for (const audience of ['product', 'technical']) {
+          expect(await readFile(at(`.contextdoc/views/order-pricing.${audience}.md`), 'utf8')).not.toContain(bulk);
+        }
         expect((await run(['show', 'order-pricing', '--retired'])).stdout).toContain('Retired by Marta Example');
+        expect(JSON.parse((await run(['show', 'order-pricing', '--retired', '--json'])).stdout)).toMatchObject({
+          claims: [{ id: bulk, retiredBy: 'Marta Example' }],
+        });
       }
     }, 20_000,
   );
