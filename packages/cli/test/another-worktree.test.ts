@@ -339,6 +339,8 @@ it('refuses when Git rejects ownership or a crossed .git is broken', async () =>
   const ownership = { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
   await succeeds(project, note, ownership);
   await refused(inner, note, ownership, /dubious ownership/);
+  // Deleted, then written: we believe that git hides this file on Windows, where Node cannot write over a hidden one.
+  await rm(join(inner, '.git'));
   await writeFile(join(inner, '.git'), 'gitdir: ./missing\n');
   await refused(inner, note, {}, /cannot tell whether .* another worktree/);
 }, limit);
