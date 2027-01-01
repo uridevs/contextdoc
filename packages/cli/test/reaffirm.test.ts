@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
@@ -1008,6 +1008,30 @@ describe('correct round two', () => {
     expect(say).toContain(`ctxdoc --store='${store}' correct ${id} --text '<new text>' --reason '<why>'`);
     expect(say).toContain(`ctxdoc --store='${store}' unlink ${id} '<that code>' --reason '<why>'`);
     if (lost) expect(say).toContain('its last answer');
+  }, 20_000);
+
+  it('links and reaffirms in the named store when the same claim in the nearest store has no code either', async () => {
+    await link(price);
+    await confirm();
+    await changePrice();
+    await unlink(price);
+    const store = 'alternate store';
+    await cp(at('.contextdoc'), at(store), { recursive: true });
+    const before = await stored();
+    const advice = await run(['--store', store, 'check'], { terminal: { columns: () => 40 } });
+    expect(advice.code).toBe(1);
+    const prefix = `ctxdoc --store='${store}'`;
+    const linkLine = `${prefix} link ${id}`;
+    const reaffirmLine = `${prefix} reaffirm ${id} --reason '<why>'`;
+    expect(advice.stdout).toContain(`\n    ${linkLine}\n`);
+    expect(advice.stdout).toContain(`\n    ${reaffirmLine}\n`);
+    for (const command of [`${linkLine} ${price}`, reaffirmLine.replace('<why>', reason)]) {
+      const argv = execFileSync('bash', ['-c', `set -- ${command}; shift; printf '%s\\0' "$@"`], { encoding: 'utf8' }).split('\0').slice(0, -1);
+      expect(await run(argv)).toMatchObject({ code: 0, stderr: '' });
+    }
+    expect((await run(['--store', store, 'check'])).code).toBe(0);
+    expect((await run(['check'])).code).toBe(1);
+    expect(await stored()).toEqual(before);
   }, 20_000);
 
   it('points to readable and comparable code before a correction, not to an unlink', async () => {
@@ -2121,6 +2145,9 @@ describe('a tie that the claim lacks', () => {
     await takeOut(cheaper);
     await edit(capability, /^ +tests:\n/m, '');
 
+    const selected = await run(['--store', '.contextdoc', 'reaffirm', id, '--reason', reason], { answer: no });
+    expect(selected).toMatchObject({ code: 1, stderr: '' });
+    expect(question(selected)).toContain(`\n    ctxdoc --store='.contextdoc' unlink ${id} --test '${cheaper}' --reason '<why>'\n`);
     expect(question(await ask())).toContain(`\nIf the claim is not about that test any more, press Enter, which saves nothing, and let go of it: \n${unlinkOf(`--test '${cheaper}'`)}\n`);
   });
 

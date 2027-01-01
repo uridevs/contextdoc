@@ -1,3 +1,4 @@
+import { inlineCommand } from '@contextdoc/core';
 import {
   documentPath,
   isNotTied,
@@ -190,7 +191,7 @@ export function printRetireQuestion(question: RetireQuestion, line: (line: strin
   ]).forEach(line);
   else if (lookalikes) line(lookalikeTexts);
   line(`Reason: ${reason}`);
-  line('A yes takes this claim out of show, and out of the views the next time ctxdoc render runs. check no longer looks at its code. It stays in the list of retired claims.');
+  line(`A yes takes this claim out of show, and out of the views the next time ${inlineCommand('ctxdoc render')} runs. check no longer looks at its code. It stays in the list of retired claims.`);
   line(retirementIsFinal);
   line(answersAs(name));
 }

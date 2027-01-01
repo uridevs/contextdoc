@@ -1,3 +1,4 @@
+import { unmarked } from '../as-shown.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -507,6 +508,6 @@ describe('linkClaim refuses, and writes nothing', () => {
     const text = (await store.read('capability', 'order-pricing')) ?? '';
     await store.write('capability', 'copied', text.replace('id: order-pricing', 'id: copied'));
     const error = await refusal('clm-00000002', ['src/pricing.ts#priceOrder']);
-    expect(error.message).toBe('claim clm-00000002 is in more than one place (copied, order-pricing): run ctxdoc lint');
+    expect(unmarked(error.message)).toBe('claim clm-00000002 is in more than one place (copied, order-pricing): run ctxdoc lint');
   });
 });

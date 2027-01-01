@@ -1,3 +1,4 @@
+import { unmarked } from '../as-shown.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -114,7 +115,7 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asked().then(() => undefined, (why: unknown) => why);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
 describe('starting the list with nobody on it', () => {

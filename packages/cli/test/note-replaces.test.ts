@@ -20,8 +20,8 @@ const git: GitReader = {
 async function run(args: string[], env: Record<string, string> = {}, recordedAt = '2027-02-03T12:00:00Z') {
   let stdout = '';
   let stderr = '';
-  const code = await runCli(['--store', store, ...args], {
-    cwd: store, env: { CONTEXTDOC_ACTOR_NAME: 'Pedro', ...env }, git,
+  const code = await runCli(args, {
+    cwd: store, env: { CONTEXTDOC_STORE: store, CONTEXTDOC_ACTOR_NAME: 'Pedro', ...env }, git,
     clock: { now: () => new Date(recordedAt) },
     ids: { next: () => `chg-${String(++sequence).padStart(8, '0')}` },
     stdout: (text) => { stdout += text; },

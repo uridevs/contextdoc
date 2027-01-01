@@ -340,6 +340,7 @@ function gitProblem(what: string, error: unknown, cwd: string, needed = '', show
     return new CommandError('cannot read git: the git command was not found. Install git, or add it to PATH');
   }
   if (isNoRepository(error)) {
+    // eslint-disable-next-line no-restricted-syntax -- This names the program, not a particular command to run here.
     return new CommandError(`cannot read ${what}: this folder is not in a git repository. Run ctxdoc inside one${needed}`);
   }
   if (stderr.includes('Needed a single revision')) {

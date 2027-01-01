@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { changeInName, visible, type WayOut } from '@contextdoc/core';
+import { inlineCommand, changeInName, visible, type WayOut } from '@contextdoc/core';
 import type { Line } from './lines.js';
 
 // What to do with git with each file that stops the commands (ADR-0024, "What is missing, and what cannot be read"). A command is
@@ -11,7 +11,7 @@ type Way<Do extends WayOut['do']> = Extract<WayOut, { do: Do }>;
 const heading = 'These files stop every command that stores a name, an owner or an answer. What to do with each one:';
 /** What a person changes for the id of the version that they choose. A shell reads it as a word, and git as no id. */
 export const chosen = 'PUT_THE_ID_HERE';
-const again = 'Then run ctxdoc lint again: it can name something that this was hiding.';
+const again = `Then run ${inlineCommand('ctxdoc lint')} again: it can name something that this was hiding.`;
 
 /** The folder is the one of the store, as the person sees it from where they are. None when there is nothing to do. */
 export function linesOfWaysOut(ways: readonly WayOut[], folder: string): Line[] {

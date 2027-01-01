@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandError } from '@contextdoc/core';
+import { CommandError, visible } from '@contextdoc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDirectoryStore } from '../src/index.js';
 
@@ -125,7 +125,7 @@ describe('a lock that somebody else has', () => {
     expect(refusal.message).toBe(
       'the store is in use by another command, which did not end in 0.06 s. Nothing was saved, and this can be run again',
     );
-    expect(refusal.problems).toEqual([
+    expect(refusal.problems.map(visible)).toEqual([
       `${lock}: made by the process 4321 on 2026-01-05 at 08:55:34 UTC`,
       'if that command is still running, wait until it ends and run this again',
       'if it was cut short, make sure that no other ctxdoc is running and delete that folder',

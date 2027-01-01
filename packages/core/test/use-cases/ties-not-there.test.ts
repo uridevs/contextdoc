@@ -162,7 +162,7 @@ async function asIfAdded(file: string): Promise<string> {
   return `changes/${added}.yaml`;
 }
 
-const problems = async (where = store): Promise<string[]> => (await lintStore(where)).map(({ file, problem }) => `${file}: ${problem}`);
+const problems = async (where = store): Promise<string[]> => (await lintStore(where)).map(({ file, problem }) => `${file}: ${unmarked(problem)}`);
 const aYes = 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink';
 const isNot = (target: string, file: string, its = ''): string => `is not tied to ${target}, and ${file}${its} has that tie: ${aYes}`;
 /** What lint, which reads no code, says in the place of that. */
@@ -429,9 +429,9 @@ describe('a tie that is not in the claim, and whose code is gone', () => {
 
   it('is said by the question of unlink, which names nothing that is not on its screen', async () => {
     const { why } = await askToUnlink(context, asked({ targets: [notice] }));
-    expect(why.join('\n')).toContain(gone);
-    expect(why.join('\n')).toContain('after this yes, ctxdoc reaffirm can be done');
-    expect(why.join('\n')).not.toContain('what to do with this claim');
+    expect(why.map(unmarked).join('\n')).toContain(gone);
+    expect(why.map(unmarked).join('\n')).toContain('after this yes, ctxdoc reaffirm can be done');
+    expect(why.map(unmarked).join('\n')).not.toContain('what to do with this claim');
     await letGo({ targets: [notice] });
     await confirmAsStillTrue();
     await nothingIsNamed('confirmed');
@@ -439,9 +439,9 @@ describe('a tie that is not in the claim, and whose code is gone', () => {
 
   it('is not promised a reaffirm after a yes that lets go of another tie', async () => {
     const { why } = await askToUnlink(context, asked({ targets: [whole] }));
-    expect(why.join('\n')).toContain('ctxdoc reaffirm cannot be done yet');
-    expect(why.join('\n')).not.toContain('what to do with this claim');
-    expect(why.join('\n')).not.toContain('after this yes');
+    expect(why.map(unmarked).join('\n')).toContain('ctxdoc reaffirm cannot be done yet');
+    expect(why.map(unmarked).join('\n')).not.toContain('what to do with this claim');
+    expect(why.map(unmarked).join('\n')).not.toContain('after this yes');
   });
 
   it('can be let go of while the code of another tie that is not there cannot be read', async () => {
@@ -453,7 +453,7 @@ describe('a tie that is not in the claim, and whose code is gone', () => {
 describe('a tie that no record has, while other code cannot be read, which stops unlink', () => {
   const added = 'src/new.ts';
   const start = `capabilities/${pricing}.yaml: claim ${rule} is tied to ${added}, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file`;
-  const inCheck = async (): Promise<string[]> => (await checkClaims({ store, anchoring })).problems.map(({ file, problem }) => `${file}: ${problem}`);
+  const inCheck = async (): Promise<string[]> => (await checkClaims({ store, anchoring })).problems.map(({ file, problem }) => `${file}: ${unmarked(problem)}`);
   beforeEach(async () => {
     code.set(added, 'new');
     await link([price]);
@@ -678,8 +678,11 @@ describe('a tie that is not in the claim is named, and puts it in doubt', () => 
   it('so it cannot be confirmed, and what is let go of it leaves it in doubt', async () => {
     const file = await link([price, notice]);
     await takeOut(notice);
-    await expect(askToConfirm(context, rule)).rejects.toMatchObject({ message: `${rule} is in doubt, so it cannot be confirmed. Nothing was saved`, problems: [`In doubt: it ${isNot(notice, file)}`, expect.stringContaining('ctxdoc reaffirm') as unknown as string] });
-    expect(await askToUnlink(context, asked({ targets: [price] }))).toMatchObject({ status: 'in-doubt', why: [`In doubt: it ${isNot(notice, file)}`], leaves: { inDoubt: true } });
+    const refusal: unknown = await askToConfirm(context, rule).catch((error: unknown) => error);
+    if (!(refusal instanceof CommandError)) throw new Error('confirm was not refused', { cause: refusal });
+    expect(refusal.message).toBe(`${rule} is in doubt, so it cannot be confirmed. Nothing was saved`);
+    expect(refusal.problems.map(unmarked)).toEqual([`In doubt: it ${isNot(notice, file)}`, expect.stringContaining('ctxdoc reaffirm')]);
+    expect(asShown(await askToUnlink(context, asked({ targets: [price] })))).toMatchObject({ status: 'in-doubt', why: [`In doubt: it ${isNot(notice, file)}`], leaves: { inDoubt: true } });
   });
 });
 
@@ -732,7 +735,7 @@ describe('a tie that is not in the claim, while reaffirm is refused', () => {
     const its = await file();
     await takeOut(notice);
     const [claim] = (await showCapability({ store }, pricing)).claims;
-    expect(claim?.why?.records).toEqual([`is not tied to ${notice}, and ${its} has that tie: ${sends}`]);
+    expect(claim?.why?.records.map(unmarked)).toEqual([`is not tied to ${notice}, and ${its} has that tie: ${sends}`]);
   });
 });
 
@@ -837,7 +840,7 @@ describe('unlink, on a tie that is not there', () => {
     code.set(notice, 'once');
     await takeOut(notice);
     await takeOut(bulkTest);
-    expect(await askToUnlink(context, asked({ targets: [price, notice], tests: [bulkTest] }))).toMatchObject({
+    expect(asShown(await askToUnlink(context, asked({ targets: [price, notice], tests: [bulkTest] })))).toMatchObject({
       status: 'in-doubt',
       why: [`In doubt: it ${isNot(notice, file)}`, `In doubt: it ${isNot(bulkTest, other)}`],
       goes: {

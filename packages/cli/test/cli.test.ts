@@ -89,6 +89,25 @@ it('gives a way to start an empty journal without changing the store', async () 
   expect(await everyFile()).toEqual(before);
 });
 
+it.each([40, 80, undefined])('gives copyable commands for a store that was typed (width %s)', async (columns) => {
+  const path = "l'hort d'en Pere";
+  const options = ['--store', path];
+  const prefix = String.raw`ctxdoc --store='l'\''hort d'\''en Pere'`;
+  const terminal = { input: false, columns: () => columns, ask: () => Promise.reject(new Error('unexpected question')) };
+  expect((await run([...options, 'init'], { replace: { terminal } })).stdout).toContain(`\n    ${prefix} people start\n`);
+  expect((await run([...options, 'people'], { replace: { terminal } })).stdout).toContain(`\n    ${prefix} people start\n`);
+  expect(await run([...options, 'journal'], { replace: { terminal } })).toEqual({
+    code: 0,
+    stdout: `No notes yet. To add one, run:\n    ${prefix} note --help\n`,
+    stderr: '',
+  });
+  expect(await run(['journal'], { env: { CONTEXTDOC_STORE: path } })).toEqual({
+    code: 0,
+    stdout: 'No notes yet. To add one, run:\n    ctxdoc note --help\n',
+    stderr: '',
+  });
+});
+
 describe('ctxdoc journal', () => {
   type NoteOp = Omit<ShownNote, 'id' | 'actor'>;
   const person = { type: 'human', name: 'Pedro Example' } as const;
@@ -276,7 +295,7 @@ describe('ctxdoc journal', () => {
       code: 1,
       stdout: '',
       stderr: 'ctxdoc: changes/empty.yaml cannot be read as a change record\n'
-        + 'ctxdoc: to see what to fix, run this with the same --store:\n    ctxdoc lint\n',
+        + "ctxdoc: to see what to fix, run:\n    ctxdoc --store='other store' lint\n",
     });
   });
 

@@ -1,3 +1,4 @@
+import { asShown, unmarked } from '../as-shown.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -105,8 +106,8 @@ async function edit(id: string, from: string | RegExp, to: string): Promise<void
 
 const listNow = async (): Promise<readonly string[]> => (await readRecorded(store)).people.list;
 const problems = async (): Promise<LintProblem[]> => {
-  const named = await lintStore(store);
-  expect((await checkClaims({ store, anchoring })).problems).toEqual(named);
+  const named = asShown(await lintStore(store));
+  expect(asShown(await checkClaims({ store, anchoring })).problems).toEqual(named);
   return named;
 };
 const confirm = async (id = rule): Promise<unknown> => confirmClaim(context, await askToConfirm(context, id));
@@ -126,7 +127,7 @@ async function refused(asked: () => Promise<unknown>): Promise<string> {
   const error: unknown = await asked().then(() => undefined, (why: unknown) => why);
   if (!(error instanceof CommandError)) throw new Error(`it was not refused: ${String(error)}`);
   expect(await stored()).toBe(before);
-  return [error.message, ...error.problems].join('\n');
+  return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 
 const withOwner = (): Promise<unknown> => addCapability(store, { id: 'notices', title: 'Notices', summary: 'What is sent.', owners: [ada], paths: [] });
@@ -187,7 +188,7 @@ describe('who is on the list', () => {
     expect(await listNow()).toEqual([pedro]);
     const [one, ...others] = await problems();
     expect(others).toEqual([]);
-    expect(one?.problem).toMatch(
+    expect(unmarked(one?.problem ?? '')).toMatch(
       /are the last records .* do not say the same\. Only whoever is in all of them can answer, until one of those changes the list with ctxdoc people add or ctxdoc people remove\. These are not in all of them:$/,
     );
     expect(one?.names).toEqual([ada, marta]);
@@ -343,9 +344,9 @@ describe('a change record that cannot be read', () => {
 describe('an answer', () => {
   const inDoubt = async (id = rule): Promise<string[] | undefined> => {
     const claim = (await showCapability({ store, anchoring }, pricing)).claims.find((one) => one.id === id);
-    const records = claim?.status === 'in-doubt' ? claim.why?.records : undefined;
+    const records = claim?.status === 'in-doubt' ? claim.why?.records.map(unmarked) : undefined;
     const reviewed = (await checkClaims({ store, anchoring })).toReview.find((one) => one.claim === id);
-    expect(reviewed?.records).toEqual(records);
+    expect(reviewed?.records.map(unmarked)).toEqual(records);
     if (records !== undefined) expect(await problems()).toEqual(expect.arrayContaining(records.map((reason) => ({ file: pricingFile, problem: `claim ${id} ${reason}` }))));
     return records;
   };

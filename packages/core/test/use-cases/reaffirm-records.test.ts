@@ -34,7 +34,7 @@ import {
 } from '../../src/index.js';
 import { peopleRecord } from '../../src/testing/index.js';
 import { reaffirmByHand } from './reaffirm-by-hand.js';
-import { asCheckNames, asLintNames } from '../as-shown.js';
+import { unmarked, asCheckNames, asLintNames } from '../as-shown.js';
 
 // ADR-0024, "What is kept of an answer" and "Every answer has its record": what everything that reads the records says of
 // an answer that reaffirms. Its record is written by the test.
@@ -157,7 +157,7 @@ const shown = async (): Promise<ShownClaim> => {
 async function problems(): Promise<string[]> {
   const said = await lintStore(store);
   expect(asLintNames((await checkClaims({ store, anchoring })).problems)).toEqual(asCheckNames(said));
-  return said.map(({ file, problem }) => `${file}: ${problem}`);
+  return said.map(({ file, problem }) => `${file}: ${unmarked(problem)}`);
 }
 const says = (reason: string): string => `capabilities/${pricing}.yaml: claim ${rule} ${reason}`;
 /** The status, by whom, and what gives the value of before of each tie. */

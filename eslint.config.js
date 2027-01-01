@@ -51,6 +51,19 @@ const compilerSyntax = moduleNameNodes.map((node) => ({
   message: compilerMessage,
 }));
 
+// Every command in advice has to reach the renderer as a command, not as prose.
+const markedBy = 'CallExpression[callee.name=/^(asCommand|inlineCommand|commandWithStore)$/]';
+const commandProperty = "Property[key.name='command']";
+const commandSyntax = ['Literal[value=/\\bctxdoc\\s+/]', 'TemplateElement[value.cooked=/\\bctxdoc\\s+/]'].map((node) => ({
+  selector: `${node}:not(${[
+    `${markedBy} > .arguments`,
+    `${markedBy} > TemplateLiteral.arguments > TemplateElement`,
+    `${commandProperty} > .value`,
+    `${commandProperty} > TemplateLiteral.value > TemplateElement`,
+  ].join(', ')})`,
+  message: 'Mark ctxdoc advice with asCommand, inlineCommand or a command line so it keeps the selected store.',
+}));
+
 export default defineConfig(
   {
     ignores: ['**/dist/**', '**/coverage/**'],
@@ -80,5 +93,13 @@ export default defineConfig(
       'no-restricted-imports': ['error', { patterns: [{ regex: ioModuleRegex, message: ioMessage }, compilerModule] }],
       'no-restricted-syntax': ['error', ...ioSyntax, ...compilerSyntax],
     },
+  },
+  {
+    files: ['packages/{cli,core,store-fs}/src/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...compilerSyntax, ...commandSyntax] },
+  },
+  {
+    files: ['packages/core/src/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...ioSyntax, ...compilerSyntax, ...commandSyntax] },
   },
 );

@@ -1,0 +1,18 @@
+{
+  "kind": "fix",
+  "part": "Command line",
+  "summary": "Commands in messages keep the store you named with --store.",
+  "can": [
+    "Copy the command from a message and run it in the same terminal without adding the store by hand."
+  ],
+  "rules": [
+    "If you did not type --store, the commands in messages stay as they were."
+  ],
+  "try": [
+    "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/notas de la tienda\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer'`.",
+    "Run `node \"$program\" --store 'notas de la tienda' people start` and answer y.",
+    "Run `rm 'notas de la tienda/changes/2026-12-17-chg-00000001.yaml'` in that sample store so there is an answer to review.",
+    "Run `node \"$program\" --store 'notas de la tienda' check`. The command to reaffirm clm-00000002 includes `--store='notas de la tienda'`.",
+    "Define `ctxdoc() { node \"$program\" \"$@\"; }` in the same shell. Copy the reaffirm command, replacing `<why>` with `The discount rule was reviewed.`. The command shows the claim and asks whether it is still true."
+  ]
+}

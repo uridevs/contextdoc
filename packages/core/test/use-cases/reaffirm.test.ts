@@ -216,7 +216,7 @@ async function refused(asking: () => Promise<unknown> = ask, says = 'Nothing was
   }
   return [error.message, ...error.problems].map(unmarked).join('\n');
 }
-const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${problem}`);
+const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${unmarked(problem)}`);
 async function isInDoubt(): Promise<void> {
   expect((await shown()).status).toBe('in-doubt');
 }
@@ -1498,7 +1498,7 @@ describe('what to do about a claim in doubt', () => {
     await editClaim((claim) => ({ ...claim, text: 'Six or more copies get 10% off.' }));
     const [its] = (await showCapability({ store }, pricing)).claims;
     expect(its?.status).toBe('in-doubt');
-    expect(its?.why?.whatToDo).toBe('its code was not looked at. In the git repository of that code, ctxdoc check says what to do');
+    expect(asShown(its)?.why?.whatToDo).toBe('its code was not looked at. In the git repository of that code, ctxdoc check says what to do');
     expect(await whatToDo()).toMatch(saysReaffirm());
   });
 
@@ -1540,7 +1540,7 @@ describe('what to do about a claim in doubt', () => {
   describe('is to confirm it, for an inferred claim whose record of claim add is lost', () => {
     const lost = `claim ${rule} refers to change chg-00000001, which has no change record: put back ${added}, for example from git. If nobody has that record, `;
     const inCheck = async (): Promise<string[]> => asShown(await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
-    const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => unmarked(problem));
     /** The record of the unlink, which leaves the claim in doubt while it, or the list that its name is on, is not there. */
     let unlinked: string;
     beforeEach(async () => {
@@ -1615,7 +1615,7 @@ describe('what to do about a claim in doubt', () => {
     const lost = `claim ${rule} refers to change chg-00000001, which has no change record: put back ${added}, for example from git`;
     const reaffirms = `a yes stores that it is lost: ctxdoc reaffirm ${rule} --reason '<why>'`;
     const inCheck = async (): Promise<string[]> => asShown(await checkClaims({ store, anchoring })).problems.map(({ problem }) => problem);
-    const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => problem);
+    const inLint = async (): Promise<string[]> => (await lintStore(store)).map(({ problem }) => unmarked(problem));
     const endsWell = async (): Promise<void> => {
       await reaffirm();
       expect(await inCheck()).toEqual([]);

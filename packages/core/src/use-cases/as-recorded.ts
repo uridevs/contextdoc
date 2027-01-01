@@ -1,5 +1,5 @@
 import type { Actor, Anchor, AnswerOp, ChangeRecord, Claim, TestRef } from '../model/schemas.js';
-import { asCommand } from '../model/texts.js';
+import { inlineCommand, asCommand } from '../model/texts.js';
 import { unlinkIt } from './answer-commands.js';
 import { lostIn } from './lost.js';
 import { wasEverAdded, type People } from './people.js';
@@ -499,18 +499,20 @@ function isNotThere({ target, file, in: where, letGoIn, ties }: TieNotThere, way
     is: `is not tied to ${target}, and ${areSeveral ? `${files.join(' and ')}${isLast} have that tie, not with the same values` : `${file}${isLast} has that tie`}${doesNotCount}`,
     // Where a yes to reaffirm puts the tie back, nobody has to do it by hand.
     mend: {
-      'a-yes': 'a yes to ctxdoc reaffirm puts that tie back. If the claim should not have it, let it go with ctxdoc unlink',
+      'a-yes': `a yes to ${inlineCommand('ctxdoc reaffirm')} puts that tie back. If the claim should not have it, let it go with ${inlineCommand('ctxdoc unlink')}`,
       'correct-yes': 'a yes puts that tie back',
+      // eslint-disable-next-line no-restricted-syntax -- A refusal, not advice to run reaffirm.
       'what-to-do': 'ctxdoc reaffirm cannot be done yet, and what to do with this claim says what comes first',
-      'check-says': 'ctxdoc check says what to do',
+      'check-says': `${inlineCommand('ctxdoc check')} says what to do`,
       // Said by unlink, whose screen has nothing of what to do with the claim.
-      'after-this-yes': 'after this yes, ctxdoc reaffirm can be done',
+      'after-this-yes': `after this yes, ${inlineCommand('ctxdoc reaffirm')} can be done`,
+      // eslint-disable-next-line no-restricted-syntax -- A refusal, not advice to run reaffirm.
       'not-after-this-yes': 'ctxdoc reaffirm cannot be done yet',
-      'by-hand': `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ctxdoc unlink`,
+      'by-hand': `put it back as ${areSeveral ? 'one of them has it' : 'it is there'}, or let it go with ${inlineCommand('ctxdoc unlink')}`,
     }[wayBack],
     // Where an answer can be given, the same thing is said of a doubt that only a record has: the claim of a side that was kept whole
     // never had the tie, so git has nothing to put back.
-    ...(wayBack === 'by-hand' && { inDoubt: 'let it go with ctxdoc unlink, which leaves the claim in doubt, or put the claim back from git as it was' }),
+    ...(wayBack === 'by-hand' && { inDoubt: `let it go with ${inlineCommand('ctxdoc unlink')}, which leaves the claim in doubt, or put the claim back from git as it was` }),
     ...(wayBack !== 'by-hand' && { notByGit: true }),
   };
 }
@@ -725,9 +727,9 @@ function whyNotTiedAsRecorded(claim: Claim, records: readonly RecordedTies[], le
     reasons.push({
       is: `is tied to ${inNone.join('; ')}, and no change record that can be read says so`,
       mend: `put back the one that is missing, for example from git but not over another file${{
-        can: ', or let go of those ties with ctxdoc unlink',
-        'once-code-is-read': ', or, once all of the code of the claim can be read, let go of those ties with ctxdoc unlink',
-        'check-says': '. If it cannot be, ctxdoc check says what to do',
+        can: `, or let go of those ties with ${inlineCommand('ctxdoc unlink')}`,
+        'once-code-is-read': `, or, once all of the code of the claim can be read, let go of those ties with ${inlineCommand('ctxdoc unlink')}`,
+        'check-says': `. If it cannot be, ${inlineCommand('ctxdoc check')} says what to do`,
       }[letGo]}`,
       notByGit: true,
     });

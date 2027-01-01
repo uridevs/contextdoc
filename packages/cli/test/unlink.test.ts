@@ -417,15 +417,16 @@ describe('retirement through the answer terminal', () => {
     expect(lint.code).toBe(1);
     const say = joined(lint.stdout);
     if (state === 'ready') {
-      expect(say).toContain('ctxdoc people shows who can answer now. If that person should be on the list');
+      expect(say).toContain("ctxdoc --store='.contextdoc' people");
+      expect(say).toContain('shows who can answer now. If that person should be on the list');
       expect(say).toContain(String.raw`ctxdoc --store='.contextdoc' people add 'Marta O'\''Example'`);
       expect((await run(['--store', '.contextdoc', 'people', 'add', author])).code).toBe(0);
       expect((await run(['check'])).code).toBe(0);
       expect((await run(['lint'])).code).toBe(0);
     } else {
-      expect(say).not.toContain('ctxdoc people add');
+      expect(say).not.toContain("ctxdoc --store='.contextdoc' people add");
       expect(say).not.toContain('If that person should be on the list');
-      expect(say).toContain(state === 'no list' ? 'ctxdoc people start.' : 'chg-000000zz.yaml.');
+      expect(say).toContain(state === 'no list' ? "ctxdoc --store='.contextdoc' people start" : 'chg-000000zz.yaml.');
     }
   });
 

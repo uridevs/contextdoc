@@ -1,5 +1,5 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
-import { asCommand } from '../model/texts.js';
+import { inlineCommand, asCommand } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
 import { correctIt, reaffirmIt, retireIt, unlinkIt, why } from './answer-commands.js';
 import { answersBack, correctionsLeftBehind, doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
@@ -50,7 +50,7 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   if (recorded.people.list.length === 0) return `somebody has to be able to answer first. ${whereToSeeWhoAnswers(recorded.people)}`;
   const first = whatComesFirst(claim, recorded, toMend ?? []);
   if (first !== undefined) return first.whatToDo;
-  if (toMend === undefined && withItsTies(claim, recorded).anchors.length > 0) return 'its code was not looked at. In the git repository of that code, ctxdoc check says what to do';
+  if (toMend === undefined && withItsTies(claim, recorded).anchors.length > 0) return `its code was not looked at. In the git repository of that code, ${inlineCommand('ctxdoc check')} says what to do`;
   // One that an answer already said is lost is not named as missing any more.
   const stored = saidToBeLost(claim, recorded.byClaim.get(claim.id));
   const missing = lostRecordsOf(claim, recorded).filter(({ change }) => !stored.has(change));
@@ -95,18 +95,18 @@ function inReview(claim: Claim, recorded: Recorded): boolean {
 export function ifNobodyHasTheRecord(claim: Claim, recorded: Recorded, toMend: readonly CodeToMend[] | undefined, isInDoubt: boolean): string | undefined {
   // No answer takes one of these.
   if (claim.status === 'proposed' || claim.status === 'retired') return undefined;
-  if (toMend === undefined) return 'ctxdoc check says what to do';
+  if (toMend === undefined) return `${inlineCommand('ctxdoc check')} says what to do`;
   // Until those are mended, nobody knows which command takes the claim.
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
-  if (files.length > 0) return `once ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} mended, ctxdoc check says what to do`;
-  if (recorded.people.list.length === 0) return 'once somebody can answer, ctxdoc check says what to do';
+  if (files.length > 0) return `once ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} mended, ${inlineCommand('ctxdoc check')} says what to do`;
+  if (recorded.people.list.length === 0) return `once somebody can answer, ${inlineCommand('ctxdoc check')} says what to do`;
   const isForConfirm = claim.status === 'inferred' && !isInDoubt;
   // The command goes last: in a terminal it has a line of its own.
   const yes = `a yes stores that it is lost: ${isForConfirm ? asCommand(`ctxdoc confirm ${claim.id}`) : reaffirmIt(claim.id)}`;
   if (toMend.length > 0) {
     // With nothing else in doubt, how the code comes back says which of the two takes the claim.
     const isForEither = claim.status === 'inferred' && whyNotWhatIsRecorded(claim, recorded).length === 0;
-    return `once all of its code is there and can be read, ${isForEither ? 'ctxdoc check says what to do' : yes}`;
+    return `once all of its code is there and can be read, ${isForEither ? `${inlineCommand('ctxdoc check')} says what to do` : yes}`;
   }
   if (isForConfirm) return yes;
   const first = whatComesFirst(claim, recorded, []);
@@ -198,7 +198,7 @@ function codeOfNoneFirst(claim: Claim, { anchors }: Claim, recorded: Recorded, c
   // While any answer on the way back is not there, link takes only a value that a record has.
   const withLink = `with ${linkForReview(id, correcting || correctionLost)}${everyAnswerBack(claim, its).isWhole ? '' : ' or, when link refuses it and names the record that has that tie, put it back in the claim as it is there'}`;
   // A claim that is about no code has to have some to be compared with, until somebody has answered.
-  const unlink = correcting || correctionLost ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `ctxdoc unlink ${id}, that code and ${why}`;
+  const unlink = correcting || correctionLost ? asCommand(`ctxdoc unlink ${id} '<that code>' ${why}`, true) : `${inlineCommand(`ctxdoc unlink ${id}`)}, that code and ${why}`;
   const andThen = `Then, ${reviewNext(id, correcting, correctionLost)}. If the claim is about no code, let go of that code after that, with ${unlink}`;
   if (answeredIn !== undefined && lastAnswersOf(claim, its).length === 0) {
     const notKnown = lostRecordsOf(claim, recorded).find(({ change }) => change === answeredIn);
@@ -223,7 +223,7 @@ function reviewNext(id: string, correcting: boolean, inStore = false): string {
 
 function linkForReview(id: string, correcting: boolean, inStore = false): string {
   if (correcting) return asCommand(`ctxdoc link ${id} '<that code>'`, true);
-  const link = inStore ? asCommand(`ctxdoc link ${id}`, true) : `ctxdoc link ${id}`;
+  const link = inStore ? asCommand(`ctxdoc link ${id}`, true) : inlineCommand(`ctxdoc link ${id}`);
   return `${link} and that code`;
 }
 

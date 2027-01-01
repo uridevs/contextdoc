@@ -385,7 +385,7 @@ describe('a claim that was in doubt', () => {
     const [last = ''] = (await store.list('change')).filter((id) => id.startsWith('2026-12-26')).slice(-1);
     deleted.add(`${last}.yaml`);
     code.set('src/new.ts#isNew', { value: 'newer' });
-    const said = (await lintStore(store)).map(({ problem }) => problem).join('\n');
+    const said = (await lintStore(store)).map(({ problem }) => unmarked(problem)).join('\n');
     expect(said).toContain('is tied to src/new.ts#isNew, and no change record that can be read says so: put back the one that is missing, for example from git but not over another file. If it cannot be, ctxdoc check says what to do');
     expect(said).not.toContain('ctxdoc link');
     await letGo({ targets: ['src/new.ts#isNew'] });
@@ -492,7 +492,7 @@ describe('a tie that was let go and made again with another value', () => {
 });
 
 describe('a text that was changed by hand before a tie was let go', () => {
-  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => problem).join('\n');
+  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => unmarked(problem)).join('\n');
 
   it.each([['of a claim that was confirmed', true], ['of a claim that nobody confirmed', false]])('is not the one that a message sends to: %s', async (_, isConfirmed) => {
     const from = isConfirmed ? `changes/${await confirm()}.yaml, which confirmed it` : `changes/${added}.yaml, which brought it`;
@@ -514,7 +514,7 @@ describe('a text that was changed by hand before a tie was let go', () => {
 });
 
 describe('a tie that was changed by hand before another one was let go', () => {
-  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => problem).join('\n');
+  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => unmarked(problem)).join('\n');
   type Tie = Claim['anchors'][number] | NonNullable<Claim['tests']>[number];
   /** The claim with one of its ties as it is given, or as it was when nothing is. */
   const withTie = async (target: string, change: (tie: Tie) => Tie): Promise<void> => {
@@ -612,7 +612,7 @@ describe('the messages about a claim that was left in doubt', () => {
     expect(toReview).toMatchObject([{ claim: rule, status: 'in-doubt' }]);
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');
-    return [...lint, ...linesOfWhy(claim)].join('\n');
+    return [...lint, ...linesOfWhy(claim).map(unmarked)].join('\n');
   }
 
   describe.each([['inferred', false], ['confirmed', true]])('and was %s before', (_, wasConfirmed) => {
@@ -799,7 +799,7 @@ describe('the messages about a claim that was left in doubt', () => {
     await edit('capability', pricing, 'status: in-doubt', 'status: confirmed');
     expect(await lintStore(store)).toEqual([]);
     deleted.add(`${added}.yaml`);
-    expect((await lintStore(store)).map(({ problem }) => problem).join()).toContain('If nobody has that record, ctxdoc check says what to do');
+    expect((await lintStore(store)).map(({ problem }) => unmarked(problem)).join()).toContain('If nobody has that record, ctxdoc check says what to do');
   });
 
   it('do not say to take it out when the record that brought it was discarded, nor to add it again when its file cannot be read whole', async () => {
@@ -809,7 +809,7 @@ describe('the messages about a claim that was left in doubt', () => {
     expect(await messages()).toContain(`changes/${added}.yaml was discarded: put that record back from git as it was. Without it the claim stays in doubt`);
     deleted.add(`${added}.yaml`);
     await edit('capability', pricing, 'audience: both', 'audience: nobody');
-    const said = (await lintStore(store)).map(({ problem }) => problem).join('\n');
+    const said = (await lintStore(store)).map(({ problem }) => unmarked(problem)).join('\n');
     expect(said).toContain(`claim ${rule} refers to change chg-00000001, which has no change record`);
     expect(said.split('\n').filter((line) => line.includes(`claim ${rule} `)).join()).not.toMatch(/add it again/);
   });
@@ -876,7 +876,7 @@ describe('code that cannot be read or compared', () => {
 
 // Checks 4 and 5.
 describe('an answer that confirms nothing, among the records', () => {
-  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => problem).join('\n');
+  const problems = async (): Promise<string> => (await lintStore(store)).map(({ problem }) => unmarked(problem)).join('\n');
 
   it('is not who confirmed it: that is compared with the last record that confirms, whatever was let go since', async () => {
     await confirm();

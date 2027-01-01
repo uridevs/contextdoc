@@ -1,4 +1,4 @@
-import { partsAroundCommands, visible, visibleCode, type CodePart, type Passage } from '@contextdoc/core';
+import { commandWithStore, partsAroundCommands, visible, visibleCode, type CodePart, type Passage } from '@contextdoc/core';
 
 // In a terminal, a line that is longer than it goes on at the left edge, where a text could look like another line of the
 // tool. So the tool cuts the lines itself, and what follows goes further in than any line of its own starts. For a file
@@ -21,15 +21,8 @@ export type Line = string | { command: string };
  * never cut: with a line break inside, a shell would run it by halves.
  */
 export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true, store?: string): string[] {
-  if (typeof line !== 'string') return [`    ${visible(line.command)}`];
-  const inStore = { found: false };
-  const parts = partsAroundCommands(line, (command) => {
-    inStore.found = true;
-    if (store === undefined) return command;
-    const quoted = `'${store.replaceAll("'", String.raw`'\''`)}'`;
-    return command.replace(/^ctxdoc /, () => `ctxdoc --store=${quoted} `);
-  }).map(visible);
-  if (columns === undefined && !inStore.found) return [visible(line)];
+  if (typeof line !== 'string') return [`    ${visible(commandWithStore(line.command, store))}`];
+  const parts = partsAroundCommands(line, store, columns === undefined ? 'pipe' : 'terminal').map(visible);
   const cut = (part: string, indent: string): string[] => {
     if (columns === undefined) return [indent + part];
     const [first = '', ...others] = partsOf(part, roomIn(columns, indent.length), roomIn(columns, goesOn.length));
@@ -47,12 +40,14 @@ export function linesFor(line: Line, columns: number | undefined, saysHowToFillI
     const indent = newStep ? /^ */.exec(whole)?.[0] ?? '' : goesOn;
     return rest === '' ? [] : cut(rest, indent);
   });
-  return saysHowToFillIn && hasToFillIn(line) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
+  const alreadySplit = columns !== undefined || store === undefined || partsAroundCommands(line, undefined, 'pipe').length > 1;
+  return saysHowToFillIn && alreadySplit && hasToFillIn(line) ? [...printed, ...cut(howToFillIn, '  ')] : printed;
 }
 
 /** Whether a line has a command in which something is to be written between quotes, so that it is said how. */
 export function hasToFillIn(line: Line): boolean {
-  return typeof line === 'string' && partsAroundCommands(line).some((part, index) => index % 2 === 1 && part.includes("'<"));
+  return typeof line === 'string' && partsAroundCommands(line, undefined, 'terminal')
+    .some((part, index) => index % 2 === 1 && part.includes("'<"));
 }
 
 /** The source lines in passage order, before making characters visible or wrapping. */

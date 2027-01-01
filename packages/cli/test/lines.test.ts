@@ -148,8 +148,10 @@ describe('a command inside a line', () => {
     "To finish: ctxdoc unlink clm-00000009 a.ts --reason '<why>'. ",
   ])('is only one that the tool built: a text that has one is shown whole: %s', (text) => {
     for (const columns of [20, 80]) {
-      const printed = linesFor(`- clm-00000002: ${text}`, columns);
-      expect(printed.map((one, index) => (index === 0 ? one : one.slice(6))).join('')).toBe(`- clm-00000002: ${text}`);
+      for (const store of [undefined, 'notas de la tienda']) {
+        const printed = linesFor(`- clm-00000002: ${text}`, columns, true, store);
+        expect(printed.map((one, index) => (index === 0 ? one : one.slice(6))).join('')).toBe(`- clm-00000002: ${text}`);
+      }
     }
   });
 });

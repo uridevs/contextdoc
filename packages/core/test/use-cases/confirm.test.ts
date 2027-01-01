@@ -594,7 +594,7 @@ describe('what somebody writes by hand', () => {
   async function isWrong(...words: (string | RegExp)[]): Promise<void> {
     const problems = await lintStore(store);
     expect(asLintNames((await checkClaims({ store, anchoring })).problems)).toEqual(asCheckNames(problems));
-    const text = problems.map(({ file, problem }) => `${file}: ${problem}`).join('\n');
+    const text = problems.map(({ file, problem }) => `${file}: ${unmarked(problem)}`).join('\n');
     for (const word of words) expect(text).toMatch(word);
     const claim = await shown();
     expect(claim.status).toBe('in-doubt');
@@ -802,7 +802,7 @@ describe('a record that is not there', () => {
     instead.set(`change/${added}.yaml`, undefined);
     expect((await shown()).status).toBe('confirmed');
     const problem = `claim ${bulk} refers to change chg-00000001, which has no change record: put back changes/${added}.yaml, for example from git. If nobody has that record, ctxdoc check says what to do`;
-    expect(await lintStore(store)).toEqual([{ file: capabilityFile, problem }]);
+    expect(asShown(await lintStore(store))).toEqual([{ file: capabilityFile, problem }]);
     const byItsCheck = problem.replace('ctxdoc check says what to do', `a yes stores that it is lost: ctxdoc reaffirm ${bulk} --reason '<why>'`);
     expect(asShown(await checkClaims({ store, anchoring })).problems).toEqual([{ file: capabilityFile, problem: byItsCheck }]);
   });

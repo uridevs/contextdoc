@@ -1,6 +1,6 @@
 import { claimId, repositoryTarget, type Actor, type Anchor, type AnchorMode, type Capability, type ChangeRecord, type Claim, type TestRef, type TestStrength } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
-import { asCommand, whyNotOneLine } from '../model/texts.js';
+import { inlineCommand, asCommand, whyNotOneLine } from '../model/texts.js';
 import type { AnchorPiece, AnchorResolution, Anchoring, FileResolution, SignatureResolution, TestResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { documentPath } from '../ports/store.js';
@@ -185,6 +185,7 @@ export async function afterItsRecord(write: Promise<void>, { claim, what, change
     throw new CommandError(`${error.message}. Claim ${claim} did not change, and only the record of the ${what} was saved, in ${changeFile}`, [
       ...error.problems,
       what === 'link'
+        // eslint-disable-next-line no-restricted-syntax -- The advice is to retry link, not to run check.
         ? 'then run this again: until then the claim is not tied to what that record says, also when ctxdoc check names nothing'
         : needsReview
           ? `then run this again: the answer is saved with a new record. If you want to check the claim first, run: ${asCommand('ctxdoc check', true)}`
@@ -241,7 +242,7 @@ export async function findClaim({ store }: Pick<ClaimContext, 'store'>, id: stri
   }
   if (found.length > 1) {
     const places = found.map(({ capability }) => capability.id).join(', ');
-    throw new CommandError(`claim ${id} is in more than one place (${places}): run ctxdoc lint`);
+    throw new CommandError(`claim ${id} is in more than one place (${places}): run ${inlineCommand('ctxdoc lint')}`);
   }
   return first;
 }

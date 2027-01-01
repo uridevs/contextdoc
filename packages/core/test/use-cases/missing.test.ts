@@ -15,7 +15,7 @@ import {
   type Store,
   type StoreFile,
 } from '../../src/index.js';
-import { asLintNames } from '../as-shown.js';
+import { asShown, asLintNames } from '../as-shown.js';
 
 // ADR-0024, "What is missing, and what cannot be read", and what of "Every answer has its record" needs no answer.
 
@@ -105,7 +105,7 @@ async function problems(checked = 2): Promise<LintProblem[]> {
   const said = await lintStore(store);
   const found = await checkClaims(context);
   expect({ ...found, problems: asLintNames(found.problems) }).toMatchObject({ problems: asLintNames(said), checked });
-  return said;
+  return asShown(said);
 }
 
 const keepOne = 'compare them and keep one, with that name and everything that any of them has: the claims, and of each one its ties to code and to tests';

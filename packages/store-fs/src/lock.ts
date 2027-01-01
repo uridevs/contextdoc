@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { CommandError } from '@contextdoc/core';
+import { inlineCommand, CommandError } from '@contextdoc/core';
 import { isDenied, orNoPermissionToWrite } from './permission.js';
 
 // The lock of a store (ADR-0024, "Two people at once") is an empty folder, because making one fails when
@@ -159,8 +159,9 @@ async function whyNotTaken(lock: string, error: unknown, waitLimit: number, bega
   return new CommandError(`the store is in use by another command, which did not end in ${waited}. ${NOTHING_SAVED}`, [
     `${lock}: made by ${maker}`,
     'if that command is still running, wait until it ends and run this again',
+    // eslint-disable-next-line no-restricted-syntax -- This names the running process, not a command to run.
     'if it was cut short, make sure that no other ctxdoc is running and delete that folder',
-    'then run ctxdoc check, which names a claim that was saved by half, and see with ctxdoc show whether the change is there. ' +
+    `then run ${inlineCommand('ctxdoc check')}, which names a claim that was saved by half, and see with ${inlineCommand('ctxdoc show')} whether the change is there. ` +
       'If it was a link and its ties are not there, run that link again, also when check names nothing',
   ]);
 }

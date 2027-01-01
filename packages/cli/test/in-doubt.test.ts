@@ -87,6 +87,30 @@ async function inDoubt(file = pricing): Promise<string[]> {
 const view = (audience = 'product'): Promise<string> => readFile(at(`.contextdoc/views/order-pricing.${audience}.md`), 'utf8');
 
 describe('a claim in doubt', () => {
+  it('scopes the advice in JSON when the record of adding a claim is lost', async () => {
+    const path = 'notas de la tienda';
+    await rm(at('.contextdoc/changes/2026-12-17-chg-00000001.yaml'));
+    await cp(at('.contextdoc'), at(path), { recursive: true });
+    for (const [args, code, command] of [
+      [['show', 'order-pricing', '--json'], 0, `reaffirm ${bulk} --reason '<why>'`],
+      [['show', '--file', pricing, '--json'], 0, `reaffirm ${bulk} --reason '<why>'`],
+      [['lint', '--json'], 1, 'check'],
+    ] as const) {
+      const base = await run(...args);
+      const selected = await run('--store', path, ...args);
+      expect(selected.code).toBe(code);
+      expect(selected.stdout).toContain(`ctxdoc --store='${path}' ${command}`);
+      expect(JSON.parse(selected.stdout.replaceAll(` --store='${path}'`, '')) as unknown).toEqual(JSON.parse(base.stdout) as unknown);
+    }
+  });
+
+  it('keeps link inside the original advice when code moved without a lost answer', async () => {
+    await edit(pricing, 'export const BULK_QUANTITY = 5;', 'export const MOVED_QUANTITY = 5;');
+    const output = await run('check');
+    expect(output.code).toBe(1);
+    expect(output.stdout).toContain(`tie the claim to where the code that is not there is now, with ctxdoc link ${bulk} and that code, and then let go of where it was:`);
+  });
+
   it('is the one of the discount when it starts at six copies, and it is not when it starts at five again', async () => {
     const before = await stored();
     expect(await inDoubt()).toEqual([]);
