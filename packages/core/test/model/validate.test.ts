@@ -240,8 +240,18 @@ describe('validateModel', () => {
 
   it('lists every known operation when it finds one it does not know', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link, confirm, reaffirm, unlink, people or note',
+      'delta[0].op: must be add, link, confirm, reaffirm, correct, unlink, people or note',
     ]);
+  });
+
+  it('reads a correction as one human answer and requires the replaced text', () => {
+    const operation = { op: 'correct', claim: rule.id, recordedAt: rule.provenance.recordedAt, status: 'confirmed', text: 'Six copies qualify.', why: 'New threshold.', anchors: [] };
+    const saved = { ...changeRecord, delta: [{ ...operation, from: 'Five copies\nqualify.' }] };
+    expect(problemsOf('changeRecord', saved)).toEqual([]);
+    expect(problemsOf('changeRecord', { ...saved, delta: [operation] })[0]).toContain('delta[0].from');
+    expect(problemsOf('changeRecord', { ...saved, actor: agent })).toEqual(['actor.type: only a person answers for a claim']);
+    expect(problemsOf('changeRecord', { ...saved, origin: 'session' })).toEqual(['origin: must be manual in the record of an answer']);
+    expect(problemsOf('changeRecord', { ...saved, delta: [...saved.delta, ...changeRecord.delta] })).toEqual(['delta: must have only the answer']);
   });
 
   it('tells apart what is only unknown to this version from what is wrong', () => {
