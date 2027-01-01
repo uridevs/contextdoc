@@ -2737,6 +2737,14 @@ describe('an unexpected error', () => {
 });
 
 describe('exit codes and usage', () => {
+  it('names an unknown command that starts with @', async () => {
+    expect(await run(['@types/node'])).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: "error: unknown command '@types/node'\n",
+    });
+  });
+
   it('exits 2 for an unknown command, an unknown option or a missing argument', async () => {
     await initWithCapability();
 

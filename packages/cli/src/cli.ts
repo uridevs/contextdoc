@@ -134,15 +134,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
   const storeOption = (): string | undefined => program.opts<{ store?: string }>().store;
 
   function outputUsageError(message: string): void {
-    // Commander can report an error before it knows the command.
-    if (holdsEmail(withoutNotSeen(message))) {
-      outError('ctxdoc: an argument looks like an e-mail. Nothing was saved: leave it out and check the command and its options. For help, run:', { command: 'ctxdoc --help' });
-      return;
-    }
-    // A text option before note prevents Commander from dispatching to the note command.
+    // A text option before note prevents dispatch. This advice does not echo the option.
     const firstOther = program.args.findIndex((arg) => !noteTextOptionWithValue.test(arg));
     if (firstOther > 0 && program.args[firstOther] === 'note' && message.startsWith('error: unknown option')) {
       outError(noteKindFirst);
+      return;
+    }
+    // Commander's opening quote is not part of the argument: '@types/node' starts with @.
+    if (holdsEmail(withoutNotSeen(message.replace("'", ' ')))) {
+      outError('ctxdoc: an argument looks like an e-mail. Nothing was saved: leave it out and check the command and its options. For help, run:', { command: 'ctxdoc --help' });
     } else {
       outError(...usageError(message));
     }
