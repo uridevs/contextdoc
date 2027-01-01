@@ -26,7 +26,7 @@ What is stored in `status` is what somebody did: `inferred`, `confirmed`, `retir
 
 | It is shown as | When |
 |---|---|
-| Retired | It is stored |
+| Retired | It is stored, and a record that counts retires it (ADR-0024) |
 | In doubt | It is stored, or the code of a tie has changed and no test holds the claim, or the code is not there, or the claim is not what its records say (ADR-0024). It says which |
 | **Not checked** | The code of a tie cannot be read or compared. It says which and why, and who confirmed it last |
 | Inferred or confirmed | It is stored, and all its code was read and is the one of its ties, or a test holds it all together |
@@ -47,7 +47,7 @@ Only the answer of a person changes the value of what is already tied. `confirm`
 - `confirm` is for a claim that is shown as inferred. `reaffirm` is for one in doubt or confirmed. `correct` is for any, with another text. The last two also put back what somebody changed by hand in the kind, the audience, the alternatives, the sources or `replaces` (ADR-0024).
 - The three are refused when the code of a tie is not there, or cannot be read or compared. When it cannot be compared, the tool is older than the value and has to be updated (ADR-0023): a new value would hide a change that nobody looked at.
 - They are also refused **when the claim is in doubt and is tied to no code, unless its last answer left it inferred or confirmed, and already with no code.** So it is with a purpose or a decision that never had any: it is in doubt only because it is not what its records say, and `reaffirm` mends that. If nobody answered, `claim add` counts as the last answer; if that record is missing, `reaffirm` is refused only when the claim has `in-doubt` stored. A claim in doubt that was tied to the wrong code is reaffirmed first and let go after.
-- **Every claim in doubt has a command that a person on the list can run, and the message names it.** It is `reaffirm` or `correct`. If its code is not there, before them come `link`, to where it is now, and `unlink`, from where it was; if it is refused for having no code, only `link`, or that tie put back by hand in the claim when one of its answers is lost and `link` refuses it. If its code cannot be read, the file is mended or that code is let go. If a record retires it, it is `retire`, which is also there for all the others.
+- **Every claim in doubt has a command that a person on the list can run, and the message names it.** It is `reaffirm` or `correct`. If its code is not there, before them come `link`, to where it is now, and `unlink`, from where it was; if it is refused for having no code, only `link`, or that tie put back by hand in the claim when one of its answers is lost and `link` refuses it. If its code cannot be read, the file is mended or that code is let go. If a record retires it, it is `retire`, which is also there for all the others but one: a claim that says `retired` and that no record that counts retires is mended by hand, and the message says how.
 - `link` adds ties and never changes one. An agent can use it, and it clears no doubt.
 - `unlink` also lets go of a tie that is missing. `link` makes a missing tie again only with a value that a record has.
 

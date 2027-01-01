@@ -112,7 +112,7 @@ You can retire a claim that nobody confirmed, one in doubt, or one whose code or
 
 The claim stays in its capability file. `show`, `show --file` and the views leave it out of the active claims. `check` skips its code and tests. The commands that would change the retired claim refuse it. Use `ctxdoc show <capability> --retired` to see the id, text, author of the retirement, date and reason. If the text changed after retirement, the listing gives both versions. Add `--json` for JSON.
 
-If a join leaves a retirement record but keeps the active side of the claim, `check` and `lint` name the record. Run the retirement command they give to repair the claim. If the status says retired but no retirement record counts, follow the repair instruction from `lint`. Update older copies of ContextDoc before writing a retirement record.
+If a join leaves a retirement record but keeps the active side of the claim, `check` and `lint` name the record. Run the retirement command they give only if somebody meant to retire the claim. If the stored status says retired but no record that counts says who retired it, the claim is shown in doubt. It stays out of the retired count and list. The commands that would change it still refuse it; follow the repair instruction from `lint`. Update older copies of ContextDoc before writing a retirement record.
 
 ### Let Claude Code keep the journal
 

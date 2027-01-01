@@ -9,7 +9,8 @@
   "rules": [
     "A person on the list of who can answer has to give a reason and answer in a terminal.",
     "Retirement does not confirm anything and cannot be undone. If retiring a claim was a mistake, write a new one.",
-    "Retired claims are left out of the active claims, the views and the code checks."
+    "A claim with a recorded retirement that counts is left out of the active claims, the views and the code checks.",
+    "If the claim says it is retired but no record that counts says who retired it, it is shown in doubt and must be repaired by hand."
   ],
   "try": [
     "In a terminal, run this from a built checkout: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && mkdir \"$demo/fixtures\" && cp -R fixtures/sample-app \"$demo/fixtures/\" && cp -R fixtures/sample-store \"$demo/.contextdoc\" && cd \"${demo:?}\" && git init -q && git config user.name 'Sample Reviewer' && git add . && git -c user.email=sample@example.com commit -qm 'Before the edit'`",
