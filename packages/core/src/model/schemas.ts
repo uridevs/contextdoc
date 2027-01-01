@@ -209,6 +209,19 @@ const correctOp = z.strictObject({
   from: text,
 });
 
+// Retirement leaves the claim and its ties as they are, and confirms nothing (ADR-0026).
+const retireOp = z.strictObject({
+  op: z.literal('retire'),
+  claim: claimId,
+  recordedAt: timestamp,
+  after: answerBefore,
+  status: z.literal('retired'),
+  text,
+  anchors: z.array(anchor),
+  tests: z.array(testRef).exactOptional(),
+  why: text,
+});
+
 // The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).
 const unlinkOp = z.strictObject({
   op: z.literal('unlink'),
@@ -241,8 +254,7 @@ const peopleOp = z.strictObject({
   lost: lostRecords,
 });
 
-// The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, correctOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, correct, unlink, people or note' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, correctOp, unlinkOp, retireOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, correct, unlink, retire, people or note' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -264,10 +276,10 @@ const changeRecordFields = z.strictObject({
 });
 
 /** What a person answers about a claim. Each one has the whole claim, as the answer left it. */
-export type AnswerOp = Extract<DeltaOp, { op: 'confirm' | 'reaffirm' | 'correct' | 'unlink' }>;
+export type AnswerOp = Extract<DeltaOp, { op: 'confirm' | 'reaffirm' | 'correct' | 'unlink' | 'retire' }>;
 
 export function isAnswerOp(operation: DeltaOp): operation is AnswerOp {
-  return operation.op === 'confirm' || operation.op === 'reaffirm' || operation.op === 'correct' || operation.op === 'unlink';
+  return operation.op === 'confirm' || operation.op === 'reaffirm' || operation.op === 'correct' || operation.op === 'unlink' || operation.op === 'retire';
 }
 
 type RecordFields = z.infer<typeof changeRecordFields>;

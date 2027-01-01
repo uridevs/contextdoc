@@ -239,8 +239,8 @@ describe('validateModel', () => {
   });
 
   it('lists every known operation when it finds one it does not know', () => {
-    expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'retire', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link, confirm, reaffirm, correct, unlink, people or note',
+    expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'future-answer', claim: rule }] })).toEqual([
+      'delta[0].op: must be add, link, confirm, reaffirm, correct, unlink, retire, people or note',
     ]);
   });
 
@@ -254,6 +254,30 @@ describe('validateModel', () => {
     expect(problemsOf('changeRecord', { ...saved, delta: [...saved.delta, ...changeRecord.delta] })).toEqual(['delta: must have only the answer']);
   });
 
+  describe('a retirement record', () => {
+    const operation = { op: 'retire', claim: rule.id, recordedAt: rule.provenance.recordedAt, status: 'retired', text: rule.text, why: 'The application no longer does this.', anchors: [] };
+    const saved = { ...changeRecord, delta: [operation] };
+
+    it('saves only the retired status, without from or lost', () => {
+      expect(problemsOf('changeRecord', saved)).toEqual([]);
+      for (const change of [{ status: 'confirmed' }, { from: rule.text }, { lost: [changeRecord.id] }]) {
+        expect(problemsOf('changeRecord', { ...saved, delta: [{ ...operation, ...change }] })).not.toEqual([]);
+      }
+    });
+
+    it('refuses an agent as the author', () => {
+      expect(problemsOf('changeRecord', { ...saved, actor: agent })).toEqual(['actor.type: only a person answers for a claim']);
+    });
+
+    it('refuses an origin other than manual', () => {
+      expect(problemsOf('changeRecord', { ...saved, origin: 'session' })).toEqual(['origin: must be manual in the record of an answer']);
+    });
+
+    it('refuses a second operation', () => {
+      expect(problemsOf('changeRecord', { ...saved, delta: [...saved.delta, ...changeRecord.delta] })).toEqual(['delta: must have only the answer']);
+    });
+  });
+
   it('tells apart what is only unknown to this version from what is wrong', () => {
     const unknown = (change: object): boolean | undefined => {
       const read = validateModel('changeRecord', { ...changeRecord, ...change });
@@ -263,8 +287,8 @@ describe('validateModel', () => {
     expect(unknown({ delta: [link] })).toBeUndefined();
     expect(unknown({ lost: [] })).toBe(true);
     expect(unknown({ delta: [{ ...link, lost: [] }] })).toBe(true);
-    expect(unknown({ delta: [{ op: 'retire', claim: rule.id }] })).toBe(true);
-    expect(unknown({ lost: [], delta: [{ op: 'retire' }, { ...link, lost: [] }] })).toBe(true);
+    expect(unknown({ delta: [{ op: 'future-answer', claim: rule.id }] })).toBe(true);
+    expect(unknown({ lost: [], delta: [{ op: 'future-answer' }, { ...link, lost: [] }] })).toBe(true);
     expect(unknown({ lost: [], intent: '' })).toBe(false);
     expect(unknown({ delta: [{ claim: rule.id }] })).toBe(false);
     expect(unknown({ delta: [{ op: 3 }] })).toBe(false);
