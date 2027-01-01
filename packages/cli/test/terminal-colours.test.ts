@@ -9,13 +9,27 @@ afterEach(() => {
 it.each([
   ['NO_COLOR over FORCE_COLOR', { NO_COLOR: '1', FORCE_COLOR: '3' }],
   ['dumb terminal', { TERM: 'dumb' }],
-  ['missing TERM', { TERM: undefined }],
   ['CI', { CI: '1' }],
   ['Node colour disabled', { NODE_DISABLE_COLORS: '1' }],
 ])('does not ask Node for a palette: %s', (_, env) => {
   const { getColorDepth } = output(true, 24, env);
   expect(ownTerminal.colours?.('stdout')).toBeUndefined();
   expect(getColorDepth).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['win32', 256, 1],
+  ['linux', undefined, 0],
+] as const)('uses the platform rule for missing TERM on %s', (platform, palette, calls) => {
+  const { getColorDepth } = output(true, 8, { TERM: undefined });
+  const platformBefore = process.platform;
+  Object.defineProperty(process, 'platform', { value: platform });
+  try {
+    expect(ownTerminal.colours?.('stdout')).toBe(palette);
+    expect(getColorDepth).toHaveBeenCalledTimes(calls);
+  } finally {
+    Object.defineProperty(process, 'platform', { value: platformBefore });
+  }
 });
 
 it.each([

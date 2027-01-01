@@ -131,7 +131,7 @@ const palettes = {
 } as const;
 const reset = '\x1b[0m';
 const inColour = (depth: 16 | 256, columns = 80): Options => ({
-  answer: no, terminal: { columns: () => columns, colours: () => depth },
+  answer: no, terminal: { columns: () => columns, colours: (output) => output === 'stdout' ? depth : undefined },
 });
 
 describe('colour in the reaffirm question', () => {
