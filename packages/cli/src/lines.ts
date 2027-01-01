@@ -52,13 +52,28 @@ export function hasToFillIn(line: Line): boolean {
   return typeof line === 'string' && partsAroundCommands(line).some((part, index) => index % 2 === 1 && part.includes("'<"));
 }
 
+/** The source lines in passage order, before making characters visible or wrapping. */
+export function sourceLines(passages: readonly Passage[]): { number: string; text: string }[] {
+  return passages.flatMap(({ line, text }) => text.split('\n').map((part, index) => ({ number: String(line + index), text: part })));
+}
+
 /** The lines of a piece of code, each behind a margin with its number. The part of one that goes on has the margin and no number. */
-export function linesOfCodeFor(passages: readonly Passage[], columns: number | undefined): string[] {
-  const numbered = passages.flatMap(({ line, text }) => text.split('\n').map((code, index) => ({ number: String(line + index), code: visibleCode(code) })));
+export function linesOfCodeFor(passages: readonly Passage[], columns: number | undefined, marked?: ReadonlySet<number>): string[] {
+  const numbered = sourceLines(passages);
   const width = numbered.reduce((most, { number }) => Math.max(most, number.length), 4);
-  const margin = (number: string): string => `  ${number.padStart(width)} | `;
-  const room = columns === undefined ? Infinity : roomIn(columns, margin('').length);
-  return numbered.flatMap(({ number, code }) => partsOf(code, room, room).map((part, index) => margin(index === 0 ? number : '') + part));
+  const room = columns === undefined ? Infinity : roomIn(columns, width + 5);
+  return numbered.flatMap(({ number, text }, index) => {
+    const changed = marked?.has(index) === true;
+    const code = changed ? visibleChangedLine(text) : visibleCode(text);
+    return partsOf(code, room, room).map((part, index) => `${changed ? '*' : ' '} ${(index === 0 ? number : '').padStart(width)} | ${part}`);
+  });
+}
+
+function visibleChangedLine(text: string): string {
+  // Keep a typed escape distinct from an invisible character that is printed as that escape.
+  return visibleCode(text.replace(/\{(?=U\+[0-9A-F]{4,6}\})/g, '{U+007B}')
+    .replace(/[\t\p{Zs}]/gu, (space) => space === ' ' ? space : `{U+${space.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}}`)
+    .replace(/ +$/, (spaces) => '{U+0020}'.repeat(spaces.length)));
 }
 
 /** The last column is left free: some terminals go to the next line when it is written, and others do not. */

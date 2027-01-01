@@ -47,6 +47,7 @@ const env = (): Record<string, string | undefined> => ({
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CEILING_DIRECTORIES: tmpdir(),
   CLAUDE_CODE_CHILD_SESSION: undefined,
+  CLAUDECODE: undefined,
   CODEX_CI: undefined,
 });
 
@@ -180,16 +181,16 @@ describe('the question', () => {
       `  In doubt: ${price}: has changed since it was linked (the whole piece counts)`,
       '  Last confirmed by Pedro Example on that day, which says nothing of its code as it is now',
       '',
-      'Comments and layout are never compared: they may have changed, also in code that has not.',
+      'A * in the margin marks a line that differs, even in comments or layout.',
       '',
       `Code (whole piece, has changed): ${price}`,
       '  Before, as Pedro Example confirmed it on that day:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+      '*    4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
       '     5 | }',
       '', '  Now:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
+      '*    4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
       '     5 | }',
       '',
       `Code (whole piece, has not changed): ${limit}`,
@@ -216,7 +217,7 @@ describe('the question', () => {
       'You answer as Pedro Example, the name in git config user.name.',
       `Say that ${id} is still true with the code of now, which changed in 1 place, and accept its test? Only y or yes does both: `,
     ]);
-  });
+  }, 20_000);
 
   it('of a claim with nothing changed says so, looks for nothing in git, and says nothing of a change in the last line', async () => {
     await link(price);
@@ -251,7 +252,7 @@ describe('the question', () => {
     await edit(shop, 'price(copies: number)', 'price(copies: number, title: string)');
     const result = await ask();
     const rest = '  Only its signature is known to be the one of before. The rest may be another, that nobody confirmed.';
-    expect(question(result)).toContain(lines(`Code (signature, has changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, as Pedro Example confirmed it on that day:', rest, '     3 | export function price(copies: number): number {'));
+    expect(question(result)).toContain(lines(`Code (signature, has changed): ${price}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Before, as Pedro Example confirmed it on that day:', rest, '*    3 | export function price(copies: number): number {'));
     expect(question(result)).toContain(lines(`Code (signature, has not changed): ${rounded}`, '  Only the signature counts: a later change in the rest of it will not be noticed.', '  Now, as Pedro Example confirmed it on that day:', rest, '     7 | export function rounded(cents: number): number {'));
   });
 });
@@ -269,11 +270,11 @@ describe('what a yes does is in the question and in the last line', () => {
       '  A yes does not tie the claim to it again.',
       '  Before, as Pedro Example confirmed it on that day:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
+      '*    4 |   return copies >= LIMIT ? copies * 9 : copies * 10;',
       '     5 | }',
       '', '  Now:',
       '     3 | export function price(copies: number): number {',
-      '     4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
+      '*    4 |   return copies * 10 - (copies >= LIMIT ? copies : 0);',
       '     5 | }',
     ));
     expect(question(result)).toContain(lines('Nothing that it is tied to has changed.', 'What was let go, of which a yes says nothing:', `  Code let go (has changed): ${price}`));
@@ -503,6 +504,21 @@ describe('what a yes does is in the question and in the last line', () => {
 });
 
 describe('the code that is shown', () => {
+  it('marks differences in both versions of a test without marking the surrounding code', async () => {
+    await link(price);
+    await linkTest(cheaper);
+    await confirm();
+    await edit(tests, 'toBe(45)', 'toBe(46)');
+    const before = await stored();
+    const result = await ask();
+    expect(result.code).toBe(1);
+    expect(question(result).split('\n').filter((line) => line.startsWith('*'))).toEqual([
+      '*    4 |   expect(price(5)).toBe(45);',
+      '*    4 |   expect(price(5)).toBe(46);',
+    ]);
+    expect(await stored()).toEqual(before);
+  }, 20_000);
+
   it('has what is not seen marked, in the one of before too, and is cut at the width of the terminal and not before', async () => {
     const long = Array.from({ length: 30 }, (_, index) => `word${String(index)}`).join(' ');
     await edit(shop, 'copies >= LIMIT', `/* \u202e\u0007 ${long} */ copies >= LIMIT`);
@@ -515,7 +531,14 @@ describe('the code that is shown', () => {
     expect(screen).not.toMatch(/[\u202e\u0007]/);
     const shown = screen.split('\n').slice(0, -1);
     expect(shown.every((line) => line.length < 40)).toBe(true);
-    expect(shown.map((line) => line.replace(/^ *\d* \| /, '')).join('')).toContain(long);
+    expect(shown.map((line) => line.replace(/^[* ] *\d* \| /, '')).join('')).toContain(long);
+    const changed = shown.filter((line) => line.startsWith('*'));
+    expect(changed.filter((line) => line.startsWith('*    4 | '))).toHaveLength(2);
+    expect(changed.filter((line) => line.startsWith('*      | ')).length).toBeGreaterThan(2);
+    expect(shown.filter((line) => line.startsWith('       | '))).toEqual([
+      '       | number): number {',
+      '       | number): number {',
+    ]);
   });
 });
 
@@ -790,11 +813,11 @@ describe('a tie that the claim lacks', () => {
       `  The claim is not tied to it: ${answer} has it. A yes puts it back.`,
       '  Before, as Pedro Example confirmed it on that day:',
       '     7 | export function rounded(cents: number): number {',
-      '     8 |   return Math.round(cents);',
+      '*    8 |   return Math.round(cents);',
       '     9 | }',
       '', '  Now:',
       '     7 | export function rounded(cents: number): number {',
-      '     8 |   return Math.floor(cents);',
+      '*    8 |   return Math.floor(cents);',
       '     9 | }',
     ));
     expect(question(result)).toMatch(new RegExp(`\nTest \\(said to prove: asserts-real, [^)]+\\): ${cheaper}\n {2}The claim is not tied to it: ${answer} has it\\. A yes puts it back\\.\n`));

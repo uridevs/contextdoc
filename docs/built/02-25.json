@@ -1,0 +1,19 @@
+{
+  "kind": "change",
+  "part": "Claims",
+  "summary": "When reaffirming a claim, see which lines differ between the code of before and the code of now.",
+  "can": [
+    "See both versions in full, with a * beside each differing line, even when only a comment or the layout differs.",
+    "See the mark on every part of a line that wraps, and when saving the terminal output."
+  ],
+  "rules": [
+    "A line added is marked only in the code of now, and a line removed only in the code of before.",
+    "If only one version can be shown, or both versions have the same lines in the same order, no lines are marked."
+  ],
+  "try": [
+    "From the root of a built checkout, copy the sample into a temporary Git repository: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d); mkdir -p \"$demo/fixtures\"; cp -R fixtures/sample-app \"$demo/fixtures/\"; cp -R fixtures/sample-store \"$demo/.contextdoc\"; cd \"$demo\" && git init -q && git add . && git commit -qm 'Before the edit'`",
+    "Run `node \"$program\" people start` and then `node \"$program\" confirm clm-00000002`. Answer y to each, using a name set in Git.",
+    "In the sample price calculation, change the total from `subtotalCents - discountCents + taxCents` to `taxCents + subtotalCents - discountCents`.",
+    "Run `node \"$program\" reaffirm clm-00000002 --reason 'The same sum in another order.'`. Look for one * and 25 unmarked lines in each version. Press Enter to leave the claim as it was."
+  ]
+}
