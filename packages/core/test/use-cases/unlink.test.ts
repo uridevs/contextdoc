@@ -1100,9 +1100,10 @@ describe('what is refused, with nothing saved', () => {
     expect(await refused(() => ask({ targets: [notice] }))).toMatch(/^no name, owner or answer can be stored until this is mended\. Nothing was saved\nchanges\/2026-12-18-chg-0000000z\.yaml: is empty/);
   });
 
-  it('takes a reason with an e-mail, as any other text', async () => {
-    const record = await letGo({ targets: [notice], reason: 'Asked by ana@example.com.' });
-    expect(await operationOf(record)).toMatchObject({ why: 'Asked by ana@example.com.' });
+  it('refuses a reason with an e-mail before asking, without saving or repeating it', async () => {
+    const message = await refused(() => ask({ targets: [notice], reason: 'Asked by ana@example.com.' }));
+    expect(message).toContain('e-mail or something that looks like one in the reason. Nothing was saved');
+    expect(message).not.toContain('ana@example.com');
   });
 });
 

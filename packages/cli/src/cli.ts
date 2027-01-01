@@ -44,6 +44,7 @@ import {
   unlinkClaim,
   waysOut,
   whyNotOneLine,
+  withoutNotSeen,
   writeNote,
   writeReason,
   NoteCapabilityError,
@@ -132,7 +133,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         if (firstOther > 0 && program.args[firstOther] === 'note' && message.startsWith('error: unknown option')) {
           outError(noteKindFirst);
         } else {
-          outError(...usageError(message));
+          // An option before the command can keep Commander from dispatching to it.
+          const command = program.args.find((arg) => !arg.startsWith('-'));
+          outError(...(command === 'reaffirm' || command === 'unlink' ? answerUsage(command, message) : usageError(message)));
         }
       },
     })
@@ -520,12 +523,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .command('reaffirm')
     .description('say that a claim in doubt, or a confirmed one, is still true with its text and its code as they are now: shows the claim, each thing that it is tied to, with the code that was confirmed before when it is another and git has it, what was let go since and what a yes puts back, and asks. A person has to answer, in a terminal, with a name that is on the list of who can answer, which people shows. Only y or yes does it, and then its tests are accepted too, but for those that the question says are not; exit 1 with any other answer, which saves nothing. The answer is kept with the reason, the name in git config user.name and the date')
     .argument('<claim>', 'the claim id, as show prints it')
-    .requiredOption('--reason <text>', 'why it is still true, in one line, to be kept with the answer. It is needed')
+    .requiredOption('--reason <text>', 'why it is still true, in one line and without an e-mail or anything that looks like one, to be kept with the answer. It is needed')
+    .configureOutput({ outputError: (message) => { outError(...answerUsage('reaffirm', message)); } })
     .action(async (claimId: string, options: { reason: string }) => {
       const terminal = whereAPersonIs(environment, 'reaffirm');
       const store = await openStore();
       // Before git is read, so that a wrong id is never reported as a problem of git.
-      assertClaimId(claimId);
+      assertAnswerClaimId(claimId);
       const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
       const question = await askToReaffirm(context, { claim: claimId, reason: options.reason });
       const looked = tiesToLookFor(question);
@@ -553,12 +557,13 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .argument('<claim>', 'the claim id, as show prints it')
     .argument('[target...]', 'the code to let go of, as show prints it: src/cart.ts#total, or src/cart.ts for a whole file. One that starts with a hyphen goes last, after --')
     .option('--test <path#title>', 'a test to let go of, as show prints it (repeatable)', collect, [])
-    .requiredOption('--reason <text>', 'why they are let go of, in one line, to be kept with the answer. It is needed')
+    .requiredOption('--reason <text>', 'why they are let go of, in one line and without an e-mail or anything that looks like one, to be kept with the answer. It is needed')
+    .configureOutput({ outputError: (message) => { outError(...answerUsage('unlink', message)); } })
     .action(async (claimId: string, targets: string[], options: { test: string[]; reason: string }) => {
       const terminal = whereAPersonIs(environment, 'unlink');
       const store = await openStore();
       // Before git is read, so that a wrong id is never reported as a problem of git.
-      assertClaimId(claimId);
+      assertAnswerClaimId(claimId);
       const context = { ...answerContext(store), anchoring: openCode(await environment.git.root()) };
       const question = await askToUnlink(context, { claim: claimId, targets, tests: options.test, reason: options.reason });
       printUnlinkQuestion(question, out);
@@ -880,6 +885,21 @@ function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Lin
     return ['ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', help];
   }
   return kind === 'reason' ? [...usageError(message), 'Nothing was saved. For the options, run:', help] : usageError(message);
+}
+
+function answerUsage(command: 'reaffirm' | 'unlink', message: string): Line[] {
+  if (message.startsWith('error: too many arguments') ||
+      (message.startsWith('error: unknown option') && holdsEmail(withoutNotSeen(message)))) {
+    return ['ctxdoc: put the reason between quotes and use only the options of this command. Nothing was saved. To see the options, run:', { command: `ctxdoc ${command} --help` }];
+  }
+  return usageError(message);
+}
+
+function assertAnswerClaimId(claimId: string): void {
+  if (holdsEmail(withoutNotSeen(claimId))) {
+    throw new CommandError('the claim id is not valid. Nothing was saved: give the claim id as ctxdoc show prints it, and put the reason between quotes');
+  }
+  assertClaimId(claimId);
 }
 
 function noteOptionsOnce(command: Command, flags: readonly string[], decision: boolean): void {
