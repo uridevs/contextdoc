@@ -459,6 +459,16 @@ describe('correct', () => {
   }, 20_000);
 });
 
+it('reaffirm says that the code of an inferred claim was first tied, not necessarily confirmed', async () => {
+  await link(price);
+  await changePrice();
+  const result = await ask();
+  expect(result.code).toBe(1);
+  const printed = joined(result.asked[0] ?? '');
+  expect(printed).toContain('Comments and layout were not compared with what was confirmed or first tied');
+  expect(printed).not.toContain('Comments and layout were not compared with what was confirmed:');
+}, 20_000);
+
 const palettes = {
   16: ['\x1b[41m\x1b[K\x1b[97m', '\x1b[44m\x1b[K\x1b[97m'],
   256: ['\x1b[48;5;124m\x1b[K\x1b[38;5;231m', '\x1b[48;5;23m\x1b[K\x1b[38;5;231m'],
