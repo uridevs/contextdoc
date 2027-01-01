@@ -150,7 +150,8 @@ async function reaffirm(name = pedro, claim = rule): Promise<string> {
   return (await reaffirmClaim(context, await ask(claim))).changeFile;
 }
 /** What every command says of a claim in doubt that can be reaffirmed as it is. */
-const saysReaffirm = (claim = rule): RegExp => new RegExp(`^if (what is missing cannot be put back and )?it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${claim} --reason '<why>'$`);
+const orCorrect = (claim: string): string => `If the text needs to change: ctxdoc correct ${claim} --text '<new text>' --reason '<why>'`;
+const saysReaffirm = (claim = rule): RegExp => new RegExp(`^if (what is missing cannot be put back and )?it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${claim} --reason '<why>'(?:\\. ${orCorrect(claim)})?$`);
 const idOf = (file: string): string => file.slice('changes/'.length).replace(/\.yaml$/, '');
 const changeOf = (file: string): string => idOf(file).slice('2026-12-26-'.length);
 const lose = (...files: readonly string[]): void => { files.forEach((file) => deleted.add(`${idOf(file)}.yaml`)); };
@@ -1416,7 +1417,7 @@ describe('what to do about a claim in doubt', () => {
     expect(await whatToDo()).toBeUndefined();
     code.set(price, 'other');
     const its = await whatToDo();
-    expect(its).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'`);
+    expect(its).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. ${orCorrect(rule)}`);
     const said = await refused(() => askToConfirm(context, rule));
     expect(said).toContain(`${rule} is in doubt, so it cannot be confirmed. Nothing was saved\n`);
     expect(said).toContain(`\nWhat to do: ${its ?? ''}`);
@@ -1527,7 +1528,7 @@ describe('what to do about a claim in doubt', () => {
     lose(await confirm());
     await reaffirm();
     code.set(price, 'other');
-    expect(await whatToDo()).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'`);
+    expect(await whatToDo()).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. ${orCorrect(rule)}`);
   });
 
   describe('is to confirm it, for an inferred claim whose record of claim add is lost', () => {
@@ -1927,6 +1928,28 @@ describe('what unlink, link and check say after a reaffirm', () => {
     expect(await problems()).toEqual([
       expect.stringContaining(`is not tied to ${notice}, and ${file}, its last answer, has that tie. ${half} let it go, and is not among the answers that the claim goes back to: `),
     ]);
+  });
+
+  it('distinguishes an unanswered doubt left out in a join from one answered by a correction', async () => {
+    await link([price]);
+    await confirm();
+    await link([notice]);
+    const side = await store.read('capability', pricing) ?? '';
+    code.set(notice, 'different');
+    const doubt = await letGo({ targets: [notice] });
+    const withDoubt = await store.read('capability', pricing) ?? '';
+    code.set(notice, 'twice');
+    await store.write('capability', pricing, side);
+    expect(await problems()).toEqual([expect.stringContaining(`${doubt} left the claim in doubt`)]);
+    await isInDoubt();
+
+    await store.write('capability', pricing, withDoubt);
+    who = pedro;
+    const question = await askToReaffirm(context, { claim: rule, newText: other, reason });
+    await reaffirmClaim(context, question);
+    await isConfirmedBy(pedro);
+    await store.write('capability', pricing, side);
+    await isConfirmedBy(ada);
   });
 
   it('nor does a reaffirm of the side that was left out count against the unlink of the one that stays', async () => {

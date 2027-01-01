@@ -154,7 +154,7 @@ function toMendIn({ anchors }: Claim, found: ReadonlyMap<Anchor | TestRef, Found
 /** With nothing found the code was not looked at. */
 /** Which question asks, when one does. `lettingGo`: of unlink, the code that its yes lets go of. */
 interface Asking {
-  isForReaffirm?: boolean;
+  reviewing?: 'reaffirm' | 'correct';
   lettingGo?: readonly string[];
 }
 
@@ -170,7 +170,7 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   if (claim.status === 'retired') return claim;
   const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
   // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
-  const ifNobody = asking.isForReaffirm === true ? '' : ifNobodyHasTheRecord(claim, recorded, toMend, true);
+  const ifNobody = asking.reviewing === undefined ? ifNobodyHasTheRecord(claim, recorded, toMend, true) : '';
   const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackAsAsked(claim, recorded, toMend, asking), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend) });
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
@@ -189,13 +189,14 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
     ...(isNotTied(claim) && { notTied: true as const }),
     ...((since !== undefined || whatToDo !== undefined || records.length + code.length + tests.length > 0) && {
-      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since) }), code, tests, ...(whatToDo !== undefined && { whatToDo }) },
+      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since, asking.reviewing === 'correct') }), code, tests, ...(whatToDo !== undefined && { whatToDo }) },
     }),
   };
 }
 
-function letGoInDoubt(file: string): string {
-  return `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was`;
+function letGoInDoubt(file: string, correcting = false): string {
+  const answer = correcting ? 'confirms it again' : 'says that it is still true';
+  return `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared: it stays in doubt until a person on the list of who can answer ${answer}, also if everything goes back to what it was`;
 }
 
 /** What there is now where a claim is tied. The words are not chosen here. */

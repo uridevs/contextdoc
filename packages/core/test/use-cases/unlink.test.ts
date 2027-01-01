@@ -200,7 +200,7 @@ describe('the question', () => {
         tests: [{ target: taxTest, strength: 'runs-only', is: 'same', now: 'v1:9360' }],
       },
       reason: why,
-      leaves: { inDoubt: true, noCode: false, whatToDo: `if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'` },
+      leaves: { inDoubt: true, noCode: false, whatToDo: `if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. If the text needs to change: ctxdoc correct ${rule} --text '<new text>' --reason '<why>'` },
       name: ada,
       list: [ada, pedro],
     } satisfies UnlinkQuestion);

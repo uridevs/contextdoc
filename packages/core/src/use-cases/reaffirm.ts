@@ -2,25 +2,28 @@ import type { Anchor, Capability, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, CodeText, TextResolution } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { changeSince, textBefore, tiesBefore, type ChangeSince, type TextBefore, type TieBefore } from './before.js';
-import { asCommand } from '../model/texts.js';
+import { asCommand, problemsOfNewTexts, withoutNotSeen } from '../model/texts.js';
+import { reaffirmIt, replacementText } from './answer-commands.js';
 import { CommandError } from './command-error.js';
 import { codeInQuestion, testInQuestion, type CodeInQuestion, type ConfirmContext, type TestInQuestion } from './confirm.js';
 import { assertClaimId, findClaim, resolveAnchor, splitTarget } from './link.js';
 import { filesOfTie, type ClaimRecords } from './as-recorded.js';
 import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
-import { asReaffirmed, leftOnce, testsOnce, tiesLacking, whatComesFirst, whatGoesBack, withItsTies, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
+import { asReviewed, leftOnce, testsOnce, tiesLacking, whatComesFirst, whatGoesBack, withItsTies, worthOfCode, type PutBack, type TiedTwice } from './reaffirmable.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, linesOfReasons, linesOfWhy, namesNoTest, orCannotBeRead, shownWithItsTies, type ShownClaim, type ShownStatus } from './shown.js';
 import { questionOf, saveAsShown, whoCanAnswer } from './two-steps.js';
 import { assertReason } from './unlink.js';
 
 // Saying that a claim in doubt, or a confirmed one, is still true with the code of now, in the two steps of two-steps.ts
-// (ADR-0025, "What an answer does"). It is the only answer that ends a doubt and leaves the text as it is.
+// (ADR-0025, "What an answer does"). A correction uses these same steps with a replacement text.
 
 export interface ReaffirmInput {
   claim: string;
-  /** Why it is still true, as the person says it. */
+  /** Why the claim is still true, or why its text changes. */
   reason: string;
+  /** Only for a correction. */
+  newText?: string;
 }
 
 /**
@@ -41,8 +44,9 @@ export interface ReaffirmQuestion {
   tests: readonly TestToReaffirm[];
   /** What was let go since the last answer that confirms, and is not tied now. */
   letGo: readonly LetGoSince[];
-  /** Only when the text of before is another, or nobody knows which one it was. The one of the claim is what a yes takes. */
+  /** In a correction, or when the text before differs or is unknown. */
   text?: TextBefore;
+  newText?: string;
   twice: readonly TiedTwice[];
   /** What goes back to how it was in the record that brought the claim. */
   putBack: readonly PutBack[];
@@ -104,23 +108,25 @@ export function askToReaffirm(context: ConfirmContext, input: ReaffirmInput): Pr
 
 /** The second step, for a yes: the claim is confirmed with the code of now only if everything is as it was shown. */
 export function reaffirmClaim(context: ConfirmContext, shown: ReaffirmQuestion): Promise<SavedAnswer> {
-  const input: ReaffirmInput = { claim: shown.claim.id, reason: shown.reason };
+  const { claim, reason, newText } = shown;
+  const input: ReaffirmInput = { claim: claim.id, reason, ...(newText !== undefined && { newText }) };
   return saveAsShown(context.store, shown, () => prepare(context, input), ({ capability, question, ties }) =>
-    saveAnswer(context.store, { capability, before: question.claim, ...asReaffirmed(question, ties, context.ids.next('chg'), timestampOf(context.clock)) }),
+    saveAnswer(context.store, { capability, before: question.claim, ...asReviewed(question, ties, context.ids.next('chg'), timestampOf(context.clock)) }),
   );
 }
 
 /** Everything that a question has, or why nobody can answer it. Whoever cannot answer is told only that. */
-async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmInput): Promise<{ capability: Capability; question: ReaffirmQuestion; ties: readonly TestRef[] }> {
+async function prepare(context: ConfirmContext, { claim: id, reason, newText }: ReaffirmInput): Promise<{ capability: Capability; question: ReaffirmQuestion; ties: readonly TestRef[] }> {
   const { store, anchoring } = context;
   assertClaimId(id);
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
   assertReason(reason);
-  const { shown, nowOf, toMend } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, { isForReaffirm: true });
-  assertCanBeReaffirmed(claim, shown);
-  const first = whatComesFirst(claim, recorded, toMend);
+  const correcting = newText !== undefined;
+  const { shown, nowOf, toMend } = await shownWithItsTies(claim, { anchors: [] }, recorded, anchoring, { reviewing: correcting ? 'correct' : 'reaffirm' });
+  assertCanBeReviewed(claim, shown, correcting);
+  const first = whatComesFirst(claim, recorded, toMend, correcting);
   if (first !== undefined) throw new CommandError(first.message, first.lines);
   const lost = lostRecordsOf(claim, recorded);
 
@@ -152,6 +158,7 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
     await fileByFile(anchors.stay.map((anchor) => ({ target: anchor.target, ask: () => codeToReaffirm(anchoring, anchor, beforeOf(anchor)) }))),
     await fileByFile(tests.stay.map((test) => ({ target: test.target, ask: async () => ({ test, its: await testToReaffirm(anchoring, test, beforeOf(test)) }) }))),
   ];
+  if (newText !== undefined) assertCorrection(newText, claim, shown.status);
   const question: ReaffirmQuestion = {
     ...{ capability: capability.id, claim, status: shown.status, why: linesOfReasons(shown) },
     code: codeNow.map((its) => ({ ...its, ...otherThanTied(its, whole.anchors), ...notInClaim(its.target, 'anchors') })),
@@ -162,7 +169,8 @@ async function prepare(context: ConfirmContext, { claim: id, reason }: ReaffirmI
       ...(its.whyNotAccepted !== undefined && nowOf(test).is !== 'same' && { staysToReview: true as const }),
     })),
     letGo: await fileByFile(before.filter(({ isTied }) => !isTied).map((one) => ({ target: one.target, ask: () => letGoSince(anchoring, one) }))),
-    ...(('because' in text || text.text !== claim.text) && { text }),
+    ...((newText !== undefined || 'because' in text || text.text !== claim.text) && { text }),
+    ...(newText !== undefined && { newText }),
     twice: [...anchors.twice, ...tests.twice],
     putBack: whatGoesBack(claim, recorded.byClaim.get(id)),
     ...{ lost, reason, name, list: recorded.people.list },
@@ -192,12 +200,24 @@ function valuesInRecords({ added = [], linked = [], answers = [] }: Partial<Clai
   return new Set(all.flatMap((one) => [...('anchors' in one ? one.anchors : []), ...('tests' in one ? (one.tests ?? []) : [])].map(({ target, fingerprint }) => `${target}\n${fingerprint}`)));
 }
 
-function assertCanBeReaffirmed({ status: stored }: Claim, shown: ShownClaim): void {
+function assertCanBeReviewed({ status: stored }: Claim, shown: ShownClaim, correcting: boolean): void {
   const { id, status } = shown;
-  if (stored === 'retired') throw new CommandError(`${id} is retired, so nobody has to say that it is still true. Nothing was saved`);
-  if (stored === 'proposed') throw new CommandError(`${id} is proposed, and only a claim that is confirmed or in doubt can be reaffirmed. Nothing was saved`, linesOfWhy(shown));
-  if (status === 'inferred') {
+  if (stored === 'retired') throw new CommandError(`${id} is retired, so ${correcting ? 'it cannot be corrected' : 'nobody has to say that it is still true'}. Nothing was saved`);
+  if (stored === 'proposed') throw new CommandError(`${id} is proposed, ${correcting ? 'so it cannot be corrected' : 'and only a claim that is confirmed or in doubt can be reaffirmed'}. Nothing was saved`, linesOfWhy(shown));
+  if (!correcting && status === 'inferred') {
     throw new CommandError(`${id} is inferred, and nobody has confirmed it yet, so there is nothing to reaffirm. Nothing was saved`, [`To confirm it: ${asCommand(`ctxdoc confirm ${id}`)}`]);
+  }
+}
+
+function assertCorrection(newText: string, { id, text }: Claim, status: ShownStatus): void {
+  const problems = problemsOfNewTexts({ text: newText });
+  if (problems.length > 0) throw new CommandError('the new text is not valid. Nothing was saved', problems);
+  const written = withoutNotSeen(newText).trim();
+  if (written === '') throw new CommandError('a new text is needed. Nothing was saved');
+  if (written === replacementText) throw new CommandError(`write the new text in the place of ${replacementText}. Nothing was saved`);
+  if (newText === text) {
+    const command = status === 'inferred' ? asCommand(`ctxdoc confirm ${id}`, true) : reaffirmIt(id, true);
+    throw new CommandError('the new text is the same as the text in the claim. Nothing was saved', [`To keep it: ${command}`]);
   }
 }
 

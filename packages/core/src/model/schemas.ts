@@ -202,6 +202,13 @@ const reaffirmOp = z.strictObject({
   why: text,
 });
 
+const correctOp = z.strictObject({
+  ...reaffirmOp.shape,
+  op: z.literal('correct'),
+  /** The text replaced in the claim file, not evidence of what was confirmed. */
+  from: text,
+});
+
 // The same for an answer that lets go of ties, with what was let go, as it was, and why. It confirms nothing (ADR-0025).
 const unlinkOp = z.strictObject({
   op: z.literal('unlink'),
@@ -235,7 +242,7 @@ const peopleOp = z.strictObject({
 });
 
 // The other answers add their operations.
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, unlink, people or note' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, correctOp, unlinkOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, correct, unlink, people or note' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -257,10 +264,10 @@ const changeRecordFields = z.strictObject({
 });
 
 /** What a person answers about a claim. Each one has the whole claim, as the answer left it. */
-export type AnswerOp = Extract<DeltaOp, { op: 'confirm' | 'reaffirm' | 'unlink' }>;
+export type AnswerOp = Extract<DeltaOp, { op: 'confirm' | 'reaffirm' | 'correct' | 'unlink' }>;
 
 export function isAnswerOp(operation: DeltaOp): operation is AnswerOp {
-  return operation.op === 'confirm' || operation.op === 'reaffirm' || operation.op === 'unlink';
+  return operation.op === 'confirm' || operation.op === 'reaffirm' || operation.op === 'correct' || operation.op === 'unlink';
 }
 
 type RecordFields = z.infer<typeof changeRecordFields>;

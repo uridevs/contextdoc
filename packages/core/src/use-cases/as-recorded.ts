@@ -26,7 +26,7 @@ export interface RecordedAnswer {
 
 /** Whether an answer says that the claim is true, with the values that it has. One that only lets go of ties does not. */
 export function confirms({ answer: { op } }: Pick<RecordedAnswer, 'answer'>): boolean {
-  return op === 'confirm' || op === 'reaffirm';
+  return op === 'confirm' || op === 'reaffirm' || op === 'correct';
 }
 
 /** What the change records say of one claim. */
@@ -64,6 +64,7 @@ export function recordsByClaim(records: readonly KeptRecord[]): Map<string, Clai
           break;
         case 'confirm':
         case 'reaffirm':
+        case 'correct':
         case 'unlink':
           of(operation.claim).answers.push({ file, change: record.id, actor: record.actor, answer: operation });
           break;
