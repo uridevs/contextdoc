@@ -151,7 +151,8 @@ async function reaffirm(name = pedro, claim = rule): Promise<string> {
 }
 /** What every command says of a claim in doubt that can be reaffirmed as it is. */
 const orCorrect = (claim: string): string => `If the text needs to change: ctxdoc correct ${claim} --text '<new text>' --reason '<why>'`;
-const saysReaffirm = (claim = rule): RegExp => new RegExp(`^if (what is missing cannot be put back and )?it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${claim} --reason '<why>'(?:\\. ${orCorrect(claim)})?$`);
+const orRetire = (claim: string): string => `Only if the application no longer does this, a person on the list can retire it. Retiring cannot be undone: ctxdoc retire ${claim} --reason '<why>'`;
+const saysReaffirm = (claim = rule): RegExp => new RegExp(`^if (what is missing cannot be put back and )?it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${claim} --reason '<why>'(?:\\. ${orCorrect(claim)})?(?:\\. ${orRetire(claim)})?$`);
 const idOf = (file: string): string => file.slice('changes/'.length).replace(/\.yaml$/, '');
 const changeOf = (file: string): string => idOf(file).slice('2026-12-26-'.length);
 const lose = (...files: readonly string[]): void => { files.forEach((file) => deleted.add(`${idOf(file)}.yaml`)); };
@@ -210,7 +211,9 @@ async function refused(asking: () => Promise<unknown> = ask, says = 'Nothing was
   expect(await stored()).toBe(before);
   expect(error.message).toContain(says);
   // No command says to do what is refused.
-  if (asking === ask && [ada, pedro].some((name) => name === who)) expect((await shown()).why?.whatToDo ?? '').not.toMatch(saysReaffirm());
+  if (asking === ask && [ada, pedro].some((name) => name === who) && (await claimNow()).status !== 'retired') {
+    expect((await shown()).why?.whatToDo ?? '').not.toMatch(saysReaffirm());
+  }
   return [error.message, ...error.problems].map(unmarked).join('\n');
 }
 const problems = async (): Promise<string[]> => (await lintStore(store)).map(({ file, problem }) => `${file}: ${problem}`);
@@ -1004,7 +1007,10 @@ describe('what is refused, with nothing saved', () => {
 
   it.each(['retired', 'proposed'] as const)('a claim that is %s', async (status) => {
     await editClaim((claim) => ({ ...claim, status }));
-    expect(await refused()).toContain(`${rule} is ${status}`);
+    const why = status === 'retired'
+      ? 'says retired, but no record that counts says who retired it'
+      : 'is proposed';
+    expect(await refused()).toContain(`${rule} ${why}`);
   });
 
   it('while a change record cannot be read', async () => {
@@ -1417,7 +1423,7 @@ describe('what to do about a claim in doubt', () => {
     expect(await whatToDo()).toBeUndefined();
     code.set(price, 'other');
     const its = await whatToDo();
-    expect(its).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. ${orCorrect(rule)}`);
+    expect(its).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. ${orCorrect(rule)}. ${orRetire(rule)}`);
     const said = await refused(() => askToConfirm(context, rule));
     expect(said).toContain(`${rule} is in doubt, so it cannot be confirmed. Nothing was saved\n`);
     expect(said).toContain(`\nWhat to do: ${its ?? ''}`);
@@ -1434,7 +1440,7 @@ describe('what to do about a claim in doubt', () => {
     expect(await whatToDo()).toBeUndefined();
     code.set(notice, notThere);
     expect(await whatToDo()).toBe(
-      `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ctxdoc unlink ${rule} ${price} --reason '<why>'. Then tie the claim to where the code that is not there is now, with ctxdoc link ${rule} and that code, and then let go of where it was: ctxdoc unlink ${rule} ${notice} --reason '<why>'`,
+      `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ctxdoc unlink ${rule} ${price} --reason '<why>'. Then tie the claim to where the code that is not there is now, with ctxdoc link ${rule} and that code, and then let go of where it was: ctxdoc unlink ${rule} ${notice} --reason '<why>'. ${orRetire(rule)}`,
     );
   });
 
@@ -1528,7 +1534,7 @@ describe('what to do about a claim in doubt', () => {
     lose(await confirm());
     await reaffirm();
     code.set(price, 'other');
-    expect(await whatToDo()).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. ${orCorrect(rule)}`);
+    expect(await whatToDo()).toBe(`if it is still true, a person on the list of who can answer can say so: ctxdoc reaffirm ${rule} --reason '<why>'. ${orCorrect(rule)}. ${orRetire(rule)}`);
   });
 
   describe('is to confirm it, for an inferred claim whose record of claim add is lost', () => {

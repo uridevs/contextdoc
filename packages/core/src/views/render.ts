@@ -81,7 +81,7 @@ function renderView(capability: ShownCapability, audience: Audience, { codeLooke
     '',
     `Owners: ${owners === '' ? 'none' : owners}`,
   ];
-  const shown = capability.claims.filter((item) => isFor(item, audience));
+  const shown = capability.claims.filter((item) => item.status !== 'retired' && isFor(item, audience));
   // Why it was not is for who runs the command: the view is read later, and somewhere else.
   if (!codeLookedAt && shown.length > 0) lines.push('', `${codeNotLookedAt}.`);
   for (const group of GROUPS) {

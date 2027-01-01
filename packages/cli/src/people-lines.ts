@@ -2,8 +2,8 @@ import { oneInEachLine, visible, type LintProblem, type ShownPeople } from '@con
 import type { Line } from './lines.js';
 
 /** Something that is wrong in the store, with each name that it is about in a line of its own. */
-export function linesOfProblem({ file, problem, names = [] }: LintProblem): string[] {
-  return [`${file}: ${problem}`, ...oneInEachLine(names)];
+export function linesOfProblem({ file, problem, names = [], note }: LintProblem): string[] {
+  return [`${file}: ${note === true ? 'Note: ' : ''}${problem}`, ...oneInEachLine(names)];
 }
 
 /** The list of who can answer, as people prints it. */

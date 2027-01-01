@@ -1,7 +1,7 @@
 import { testStrengths, type Actor, type Anchor, type Claim, type TestRef } from '../model/schemas.js';
 import { asCommand } from '../model/texts.js';
 import { encodeId } from '../ports/id-source.js';
-import { correctIt, reaffirmIt, unlinkIt, why } from './answer-commands.js';
+import { correctIt, reaffirmIt, retireIt, unlinkIt, why } from './answer-commands.js';
 import { answersBack, doubtsLeftOut, everyAnswerBack, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, tiesNotKnown, type ClaimRecords, type LetGoNow, type TieNotThere, type WayBack } from './as-recorded.js';
 import { lostRecordsOf, tiesNotThereOf, toMendFirst, whatIsMissingOf, whyNotWhatIsRecorded, type LostRecord, type Recorded } from './lint.js';
 import { storedAsLost } from './lost.js';
@@ -59,6 +59,13 @@ export function whatToDoAbout(claim: Claim, recorded: Recorded, toMend: readonly
   const reaffirm = `if ${isLost}it is still true, a person on the list of who can answer can say so: ${reaffirmIt(claim.id, !addIsLost || inReview(claim, recorded))}`;
   // The missing claim-add record has its own instructions, which name only confirm or reaffirm.
   return addIsLost ? reaffirm : `${reaffirm}. If the text needs to change: ${correctIt(claim.id, true)}`;
+}
+
+/** Retirement is the last option, not a way to hide a record problem. */
+export function withRetirementAdvice(next: string | undefined, claim: Claim, recorded: Recorded, codeChangedOrGone: boolean): string | undefined {
+  if (next === undefined || !codeChangedOrGone || recorded.people.list.length === 0 || toMendFirst(recorded).length > 0) return next;
+  if (whyNotWhatIsRecorded(claim, recorded).length > 0 || whatIsMissingOf(claim, recorded).length > 0) return next;
+  return `${next}. Only if the application no longer does this, a person on the list can retire it. Retiring cannot be undone: ${retireIt(claim.id, true)}`;
 }
 
 /** Whether the claim is still being reviewed for an answer left out, even after letting a tie go. */
@@ -172,7 +179,7 @@ function codeFirst({ id }: Claim, toMend: readonly CodeToMend[], inStore: boolea
   const steps = [
     // Until that is mended, unlink lets go of nothing else.
     ...(notRead.length === 0 ? [] : [{ its: notRead, step: correcting ? 'mend what cannot be read and use a version of ContextDoc that can compare the code' : `mend first what cannot be read or compared or, if the claim is not about that code, let go of it: ${letGo(notRead)}` }]),
-    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `${correcting ? 'restore the missing code or ' : ''}tie the claim to where the code that is not there is now, with ${link}, and then let go of where it was: ${letGo(notThere)}` }]),
+    ...(notThere.length === 0 ? [] : [{ its: notThere, step: `${correcting ? 'restore the missing code or ' : ''}tie the claim to where the code that is not there is now, with ${link}${correcting ? '. Then let go' : ', and then let go'} of where it was: ${letGo(notThere)}` }]),
   ];
   return {
     message: `${id} cannot be ${correcting ? 'corrected' : 'reaffirmed'}, because some of its code is not there, or cannot be read or compared. Nothing was saved`,

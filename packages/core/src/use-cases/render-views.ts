@@ -23,5 +23,5 @@ async function writeViews(context: ShowContext, capability: string | undefined):
     await store.write('view', view.id, view.text);
     views.push(view.id);
   }
-  return { views, claims: capabilities.reduce((sum, { claims }) => sum + claims.length, 0) };
+  return { views, claims: capabilities.reduce((sum, { claims }) => sum + claims.filter(({ status }) => status !== 'retired').length, 0) };
 }

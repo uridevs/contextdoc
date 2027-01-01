@@ -3,6 +3,7 @@ import type { RepositoryFiles } from '../ports/repository-files.js';
 import { CommandError } from './command-error.js';
 import { problemOfTarget, splitTarget } from './link.js';
 import { everyCapability, shownIn, type ShowContext, type ShownCapability } from './show.js';
+import { isShownRetired } from './shown.js';
 
 /**
  * The capabilities with a claim that depends on a file, each with only those claims, and each claim
@@ -17,8 +18,10 @@ export async function claimsOfFile({ files, ...context }: ShowContext & { files:
 
   // With all the ties of each claim, and only then without those to other files.
   let isInFile: (tie: { target: string }) => boolean = () => false;
-  const shown = await shownIn(context, async () => {
-    const capabilities = await everyCapability(store);
+  const shown = await shownIn(context, () => everyCapability(store), false, async (found, recorded) => {
+    const capabilities = found.map((capability) => ({
+      ...capability, claims: capability.claims.filter((claim) => !isShownRetired(claim, recorded)),
+    }));
     isInFile = await isInFileOf(files, path, capabilities);
     const depends = ({ anchors, tests = [] }: Claim): boolean => [...anchors, ...tests].some(isInFile);
     return capabilities.map((capability) => ({ ...capability, claims: capability.claims.filter(depends) })).filter(({ claims }) => claims.length > 0);

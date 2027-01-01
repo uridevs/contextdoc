@@ -7,9 +7,11 @@ import {
   StoreToMendError,
   addCapability,
   addClaim,
+  asCommand,
   askToChangePeople,
   askToConfirm,
   askToReaffirm,
+  askToRetire,
   askToStartPeople,
   askToUnlink,
   assertCapabilityId,
@@ -32,11 +34,14 @@ import {
   notesOf,
   oneInEachLine,
   parseDocument,
+  partsAroundCommands,
   readRecorded,
   reaffirmClaim,
   renderStoreViews,
+  retireClaim,
   showCapability,
   showPeople,
+  showRetired,
   startPeople,
   statusInWords,
   storeLayout,
@@ -73,7 +78,7 @@ import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath }
 import { linesOfNote } from './note-lines.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
-import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printStartQuestion, printUnlinkQuestion, startPrompt, unlinkPrompt } from './question.js';
+import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printRetireQuestion, printStartQuestion, printUnlinkQuestion, retirementIsFinal, retirePrompt, startPrompt, unlinkPrompt } from './question.js';
 import { lookingInGit, printReaffirmQuestion, reaffirmPrompt, tiesToLookFor } from './reaffirm-question.js';
 import { openRepository, placeIn } from './repository-files.js';
 import { inheritedStoreConflict } from './system.js';
@@ -659,8 +664,34 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     });
 
   program
+    .command('retire')
+    .description(`retire a claim after asking a person on the list of who can answer. Keeps the claim and records who retired it, when and why. ${retirementIsFinal} Does not confirm anything or require the code. A yes saves the answer; any other answer saves nothing`)
+    .argument('<claim>', 'the claim id, as show prints it')
+    .requiredOption('--reason <text>', 'why it is retired, in one line and without an e-mail or anything that looks like one. It is needed')
+    .configureOutput({ outputError: (message) => {
+      const advice = message.startsWith("error: required option '--reason") || message.startsWith("error: option '--reason")
+        ? 'give --reason with the reason between quotes'
+        : 'give one claim id and a reason between quotes';
+      outError(`ctxdoc: ${advice}. Nothing was saved. For help, run:`, { command: 'ctxdoc retire --help' });
+    } })
+    .action(async (claimId: string, { reason }: { reason: string }) => {
+      const terminal = whereAPersonIs(environment, 'retire');
+      const store = await openStore('write');
+      assertAnswerClaimId(claimId);
+      const context = { ...answerContext(store), anchoring: async () => (await codeToShow(store)).context.anchoring };
+      const question = await askToRetire(context, { claim: claimId, reason });
+      printRetireQuestion(question, out);
+      if (!(await saidYes(terminal, retirePrompt(question)))) {
+        out(`Nothing was saved: ${claimId} is as it was.`);
+        return;
+      }
+      const { changeFile } = await retireClaim(context, question);
+      out(`Retired ${claimId} of ${documentPath('capability', question.capability)} as ${question.name} through ${changeFile}`);
+    });
+
+  program
     .command('check')
-    .description('compare every claim with the code and the tests it is tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
+    .description('compare active claims with the code and the tests they are tied to, and name what lint names; a claim is in doubt when its code changed or is no longer there, when it is not what its change records say, or when it was left in doubt by unlink, and not checked when its code cannot be read or compared; exit 1 when some of it changed, is no longer there, or cannot be read or compared, when a claim is in doubt, and when something of the store is missing or wrong. When contextdoc.yaml itself is not valid or cannot be opened it is refused, with exit 2, and only lint names the rest. Changes no file and runs no test')
     .action(async () => {
       const store = await openStore('read');
       const { checked, toReview, problems, notRead } = await checkClaims({ store, anchoring: openCode(await environment.git.root()) });
@@ -698,18 +729,38 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('show')
-    .description('list the capabilities with their claim counts, print one with its claims and notes, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
+    .description('list the capabilities with their claim counts, print one with its active claims and notes, or print the claims that depend on a file. Says which claims are in doubt now and which ones are not checked, because their code cannot be read or compared, and why. Changes no file')
     .argument('[capability]', 'the capability id')
     .option(
       '--file <path>',
       'only the claims tied to that file, to the code or to the tests in it: src/cart.ts (path from the repository root)',
     )
     .option('--json', 'print JSON')
-    .action(async (capabilityId: string | undefined, options: { file?: string; json?: boolean }) => {
+    .option('--retired', 'list only the retired claims of one capability, with who retired them, when and why')
+    .action(async (capabilityId: string | undefined, options: { file?: string; json?: boolean; retired?: boolean }) => {
       if (capabilityId !== undefined && options.file !== undefined) {
         throw new CommandError('give a capability or --file <path>, not both');
       }
+      if (options.retired === true && (capabilityId === undefined || options.file !== undefined)) {
+        throw new CommandError('--retired needs a capability id and cannot be used with --file');
+      }
       const store = await openStore('read');
+      if (options.retired === true && capabilityId !== undefined) {
+        const retired = await showRetired({ store }, capabilityId);
+        if (options.json === true) {
+          outJson(retired);
+        } else {
+          out(`${retired.id}: ${retired.title}`);
+          out(retired.claims.length === 0 ? 'Retired claims: none' : 'Retired claims:');
+          for (const { id, text, retiredBy, recordedAt, why, retiredText } of retired.claims) {
+            out(`- ${id}: ${text}`);
+            if (retiredBy === undefined) out('  No record that counts says who retired it. To see what to repair, run ctxdoc lint.');
+            else out(`  Retired by ${retiredBy} on ${recordedAt?.slice(0, 10) ?? ''}: ${why ?? ''}`);
+            if (retiredText !== undefined) out(`  The text has changed since retirement. Text when retired: ${retiredText}`);
+          }
+        }
+        return;
+      }
       if (options.file !== undefined) {
         const root = await environment.git.root();
         const capabilities = await claimsOfFile({ store, files: openRepository(root), anchoring: openCode(root) }, options.file);
@@ -735,8 +786,11 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       };
       if (capabilityId !== undefined) {
         const shown = await showCapability(context, capabilityId);
+        const command = asCommand(`ctxdoc show ${shown.id} --retired`, true);
         if (options.json === true) {
-          outJson(shown);
+          const store = storeOption();
+          const withStore = (command: string): string => store === undefined ? command : command.replace(/^ctxdoc /, () => `ctxdoc --store='${store.replaceAll("'", String.raw`'\''`)}' `);
+          outJson(shown.retiredCount === undefined ? shown : { ...shown, retiredCommand: partsAroundCommands(command, withStore).join('') });
           sayNotLookedAt(shown.claims.length);
           return;
         }
@@ -744,12 +798,9 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         out(`Summary: ${shown.summary}`);
         out(`Owners: ${listOrNone(shown.owners)}`);
         out(`Paths: ${listOrNone(shown.paths)}`);
-        if (shown.claims.length === 0) {
-          out('Claims: none');
-        } else {
-          out('Claims:');
-          shown.claims.flatMap(claimLines).forEach(out);
-        }
+        out(shown.claims.length === 0 ? 'Claims: none' : 'Claims:');
+        shown.claims.flatMap(claimLines).forEach(out);
+        if (shown.retiredCount !== undefined) out(`Retired claims: ${String(shown.retiredCount)}. To list ${shown.retiredCount === 1 ? 'it' : 'them'}: ${command}`);
         sayNotLookedAt(shown.claims.length);
         if (shown.notes !== undefined) {
           out('Notes:');
@@ -879,18 +930,19 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('lint')
-    .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 when there is something. Changes no file')
+    .description('check every file of the store, and name what is wrong in it or missing from it, with what to do; exit 1 on an error, not on notes about retired claims. Changes no file')
     .option('--json', 'print JSON')
     .action(async (options: { json?: boolean }) => {
       const store = openFolder(await findStore('read'));
       const problems = await lintStore(store);
+      const hasErrors = problems.some(({ note }) => note !== true);
       if (options.json === true) {
         outJson(problems);
       } else {
         problems.forEach(printProblem);
-        if (problems.length > 0) (await whatToMend(store)).forEach(out);
+        if (hasErrors) (await whatToMend(store)).forEach(out);
       }
-      exitCode = problems.length === 0 ? DONE : PROBLEMS_FOUND;
+      exitCode = hasErrors ? PROBLEMS_FOUND : DONE;
     });
 
   try {

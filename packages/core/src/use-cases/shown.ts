@@ -1,10 +1,11 @@
 import type { Anchor, AnchorMode, Claim, TestRef } from '../model/schemas.js';
 import type { Anchoring, Unresolved, UnresolvedReason } from '../ports/anchoring.js';
+import { documentPath } from '../ports/store.js';
 import { CommandError } from './command-error.js';
 import { resolveAnchor, splitTarget } from './link.js';
-import { inDoubtSince, isAsConfirmed, type WayBack } from './as-recorded.js';
-import { whyNotWhatIsRecorded, type Recorded } from './lint.js';
-import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow, whatComesFirst } from './reaffirmable.js';
+import { inDoubtSince, isAsConfirmed, retiredBy, type WayBack } from './as-recorded.js';
+import { retirementProblem, whyNotWhatIsRecorded, type Recorded } from './lint.js';
+import { tiesPutBack, wayBackOfATie, whatToDoAbout, withItsTies, type CodeToMend, ifNobodyHasTheRecord, letGoNow, whatComesFirst, withRetirementAdvice } from './reaffirmable.js';
 
 /** Something that a claim is tied to and is not as it was, or cannot be read or compared. */
 export interface Reason {
@@ -40,6 +41,11 @@ export interface ShownClaim extends Omit<Claim, 'status'> {
   notTied?: true;
   /** Only when there is something to say. */
   why?: Why;
+}
+
+/** ADR-0025: only a claim with both the stored status and a counted retirement is shown as retired. */
+export function isShownRetired(claim: Claim, { byClaim, people }: Pick<Recorded, 'byClaim' | 'people'>): boolean {
+  return claim.status === 'retired' && retiredBy(claim, byClaim.get(claim.id), people) !== undefined;
 }
 
 /** The status as a person reads it, with the mark of a claim that is tied to no code. */
@@ -102,12 +108,12 @@ function withoutWhoConfirmed(claim: Claim): Claim {
  * With no anchoring the code is not looked at: a claim that is tied to code is not checked, and only the records can
  * put one in doubt.
  */
-export async function shownClaims(claims: readonly Claim[], recorded: Recorded, anchoring?: Anchoring): Promise<ShownClaim[]> {
+export async function shownClaims(claims: readonly { claim: Claim; capability: string }[], recorded: Recorded, anchoring?: Anchoring, asking: Asking = {}): Promise<ShownClaim[]> {
   // What a retired claim is tied to counts for nothing any more (ADR-0026).
-  const looked = claims.filter(({ status }) => status !== 'retired');
+  const looked = claims.map(({ claim }) => claim).filter((claim) => !isShownRetired(claim, recorded) && retirementProblem(claim, recorded) === undefined);
   // Also at the code of the ties that they lack: what to do depends on it.
   const found = anchoring === undefined ? undefined : await lookAt([...looked, ...looked.map((claim) => tiesPutBack(claim, recorded))], anchoring);
-  return claims.map((claim) => shownAs(claim, recorded, found));
+  return claims.map(({ claim, capability }) => shownAs(claim, recorded, found, asking, documentPath('capability', capability)));
 }
 
 /** How a tie is now, in the few words that a question needs. Code that a claim cannot be tied to counts as not there, and what cannot be compared, as what cannot be read. */
@@ -156,6 +162,7 @@ function toMendIn({ anchors }: Claim, found: ReadonlyMap<Anchor | TestRef, Found
 interface Asking {
   reviewing?: 'reaffirm' | 'correct';
   lettingGo?: readonly string[];
+  retiring?: true;
 }
 
 /** How a tie that is lacking comes back, as that question can say it. */
@@ -167,13 +174,17 @@ function wayBackAsAsked(claim: Claim, recorded: Recorded, toMend: readonly CodeT
   return isAllLetGo ? 'after-this-yes' : 'not-after-this-yes';
 }
 
-function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, asking: Asking = {}): ShownClaim {
-  if (claim.status === 'retired') return claim;
+function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | TestRef, Found> | undefined, asking: Asking = {}, claimFile?: string): ShownClaim {
+  if (isShownRetired(claim, recorded)) return claim;
+  const retirement = retirementProblem(claim, recorded, asking.retiring === true ? 'cause' : 'display', claimFile);
+  if (retirement !== undefined) {
+    return { ...withoutWhoConfirmed(claim), status: 'in-doubt', why: { records: [retirement], code: [], tests: [] } };
+  }
   const toMend = found === undefined ? undefined : toMendIn(withItsTies(claim, recorded), found);
   // Its question says itself what its yes does with a record that is not there, and sends to do nothing by hand.
   const ifNobody = asking.reviewing === undefined ? ifNobodyHasTheRecord(claim, recorded, toMend, true) : '';
   const correcting = asking.reviewing === 'correct' && claim.status !== 'proposed';
-  const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackAsAsked(claim, recorded, toMend, asking), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend), correcting });
+  const records = whyNotWhatIsRecorded(claim, recorded, { wayBack: wayBackAsAsked(claim, recorded, toMend, asking), ...(ifNobody !== undefined && { ifNobodyHasIt: ifNobody }), letGo: letGoNow(toMend), correcting, causesOnly: asking.retiring === true });
   const its = recorded.byClaim.get(claim.id);
   const since = inDoubtSince(claim, its);
   const tied = claim.anchors.flatMap((anchor) => problemOf(anchor, found?.get(anchor)) ?? []);
@@ -185,19 +196,21 @@ function shownAs(claim: Claim, recorded: Recorded, found: ReadonlyMap<Anchor | T
   const inDoubt = claim.status === 'in-doubt' || records.length > 0 || code.some((reason) => reason.inDoubt);
   // The first that is true counts: one that changed is enough, whatever cannot be read (ADR-0025).
   const notChecked = found === undefined ? claim.anchors.length > 0 : code.length > 0;
-  const whatToDo = inDoubt ? whatToDoAbout(claim, recorded, toMend) : undefined;
+  const next = inDoubt ? whatToDoAbout(claim, recorded, toMend) : undefined;
+  const whatToDo = withRetirementAdvice(next, claim, recorded, tied.some(({ inDoubt }) => inDoubt));
   return {
     ...(records.length === 0 && isAsConfirmed(claim, its) ? claim : withoutWhoConfirmed(claim)),
     status: inDoubt ? 'in-doubt' : notChecked ? 'not-checked' : claim.status,
     ...(isNotTied(claim) && { notTied: true as const }),
     ...((since !== undefined || whatToDo !== undefined || records.length + code.length + tests.length > 0) && {
-      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since, asking.reviewing === 'correct') }), code, tests, ...(whatToDo !== undefined && { whatToDo }) },
+      why: { records, ...(since !== undefined && { letGo: letGoInDoubt(since, asking.reviewing === 'correct', asking.retiring === true) }), code, tests, ...(whatToDo !== undefined && { whatToDo }) },
     }),
   };
 }
 
-function letGoInDoubt(file: string, correcting = false): string {
+function letGoInDoubt(file: string, correcting = false, causesOnly = false): string {
   const why = `a tie was let go in ${file} while the claim was in doubt, or while some of its code could not be read or compared`;
+  if (causesOnly) return why;
   return correcting
     ? `${why}: it stays in doubt also if everything goes back to what it was. A yes ends that doubt`
     : `${why}: it stays in doubt until a person on the list of who can answer says that it is still true, also if everything goes back to what it was`;

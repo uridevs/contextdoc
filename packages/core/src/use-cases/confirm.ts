@@ -3,7 +3,7 @@ import type { Anchoring, CodeText, Passage } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
 import { assertClaimId, findClaim, splitTarget, whyItDoesNotRun } from './link.js';
-import { lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
+import { assertRetirementAllows, lostRecordsOf, readWithRecords, type LostRecord } from './lint.js';
 import { storedAsLost } from './lost.js';
 import { saveAnswer, type SavedAnswer } from './save-answer.js';
 import { fileByFile, lastConfirmed, linesOfWhy, namesNoTest, orCannotBeRead, rulesOf, shownClaims, testIsGone, type ShownClaim } from './shown.js';
@@ -95,7 +95,8 @@ async function prepare(context: ConfirmContext, id: string): Promise<{ capabilit
   const inGit = await context.nameInGit();
   const { found: { capability, claim }, recorded } = await readWithRecords(store, () => findClaim(context, id), (found) => [{ claims: [found.claim] }]);
   const name = whoCanAnswer(inGit, recorded);
-  const [shown] = await shownClaims([claim], recorded, anchoring);
+  assertRetirementAllows(claim, recorded, capability.id);
+  const [shown] = await shownClaims([{ claim, capability: capability.id }], recorded, anchoring);
   if (shown === undefined) throw new Error('what was read is not shown');
   assertInferred(shown);
   const code = await fileByFile(claim.anchors.map((anchor) => ({ target: anchor.target, ask: () => codeInQuestion(anchoring, anchor) })));

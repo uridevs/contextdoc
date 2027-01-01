@@ -4,7 +4,8 @@ import { parseDocument, parseYaml } from '../model/serialize.js';
 import { newerFormat } from '../model/validate.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { InvalidStoreIdError, SETTINGS_ID, assertStoreId, documentPath, storeLayout, type Store, type StoreFile } from '../ports/store.js';
-import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
+import { answersBack, everyAnswerBack, isLeftInDoubt, lastAnswersOf, lastByOrder, recordsByClaim, retiredBy, saidToBeLost, saysInDoubt, staysInDoubt, tiesNotThere, untilAnswered, whyNotAsRecorded, type AnswersBack, type LetGoNow, type ClaimRecords, type KeptRecord, type TieNotThere, type WayBack } from './as-recorded.js';
+import { addToList, retireIt } from './answer-commands.js';
 import { CommandError, StoreToMendError } from './command-error.js';
 import { ifNobodyHasTheRecord, letGoNow, wayBackOfATie, whatToDoAbout } from './reaffirmable.js';
 import { peopleOf, wasEverAdded, whereToSeeWhoAnswers, type People } from './people.js';
@@ -17,6 +18,8 @@ export interface LintProblem {
   problem: string;
   /** Whom it is about, when the problem ends by introducing them: each one is read in a line of its own. */
   names?: readonly string[];
+  /** A difference that does not affect a retired claim. */
+  note?: true;
 }
 
 /** A store as far as it can be read, for lint and for check, which name the same problems. */
@@ -158,8 +161,21 @@ async function readOnce(store: Store, asked: Asked): Promise<StoreReading> {
         const which = whichToLeave(capabilities.flatMap((one) => one.claims.filter((claim) => claim.id === id)), its);
         report(file, `claim id ${id} is also used in ${first.file}: ${mend}leave it only once, ${which}, with every tie that any of them has`);
       }
+      if (whole?.status === 'retired') {
+        const retirement = retirementProblem(whole, recorded, 'display', file);
+        if (retirement !== undefined) report(file, `claim ${id} ${retirement}`);
+        if (sendsToCheck) {
+          for (const note of retiredNotes(whole, recorded, retirement !== undefined)) problems.push({ file, problem: `claim ${id} ${note}`, note: true });
+        }
+        continue;
+      }
       if (sources?.length === 0) {
         report(file, `claim ${id} has no source: put back the one of its change record`);
+      }
+      const retirement = whole === undefined ? undefined : retirementProblem(whole, recorded);
+      if (retirement !== undefined) {
+        report(file, `claim ${id} ${retirement}`);
+        continue;
       }
       const say = whole === undefined ? undefined : await waysToSay(whole, recorded, asked);
       const why = whole === undefined ? whyNoRecord({ provenance, status }, changeFiles, names, { isKept: status === 'in-doubt' || isLeftInDoubt(its), saysSo: status === 'in-doubt', ...(status !== 'retired' && status !== 'proposed' && { ifNobodyHasIt: 'ctxdoc check says what to do once this file can be read' }) }) : [...whyNotWhatIsRecorded(whole, recorded, say), ...whatIsMissingOf(whole, recorded, say?.ifNobodyHasIt)];
@@ -252,22 +268,112 @@ export function assertNamesCanBeStored(recorded: Recorded): void {
   );
 }
 
+/** A disagreement about whether the claim was retired, as read by lint, check and the commands that change it. */
+export function retirementProblem(claim: Claim, recorded: Recorded, mode: 'display' | 'refusal' | 'cause' = 'display', claimFile?: string): string | undefined {
+  const { byClaim, people, changeFiles, records, names } = recorded;
+  const its = byClaim.get(claim.id);
+  const retired = retiredBy(claim, its, people);
+  if (claim.status !== 'retired') {
+    if (retired === undefined) return undefined;
+    const cause = `is not retired, but ${retired.file} retired it`;
+    if (mode === 'cause') return cause;
+    return `${cause}.${mode === 'refusal' ? ' Nothing was saved.' : ''} To repair the claim, run: ${retireIt(claim.id, true)}. If nobody retired it, do not run it: put that record back from git as it was, or take it out if it never was one.`;
+  }
+  if (retired !== undefined) return undefined;
+  const why = 'says retired, but no record that counts says who retired it';
+  const inClaim = `in ${claimFile ?? 'its capability file'}`;
+  const { answeredIn } = claim;
+  const discarded = records.find(({ record }) => record.id === answeredIn && 'status' in record && record.status === 'discarded' &&
+    record.delta.some((op) => op.op === 'retire' && op.claim === claim.id));
+  if (answeredIn !== undefined) {
+    const file = changeFiles.get(answeredIn);
+    if (file === undefined) {
+      return `${why}: its last answer, ${answeredIn}, has no change record${howToPutBack({ changeId: answeredIn }, names)}. If nobody has that record, put back by hand the status the claim had before retirement ${inClaim}. Then retire it again: ${retireIt(claim.id, true)}`;
+    }
+    if (!records.some(({ record }) => record.id === answeredIn)) return `${why}: mend ${file}, its last answer, which cannot be read`;
+    if (discarded === undefined && lastAnswersOf(claim, its).length === 0) {
+      return `${why}: its last answer, ${answeredIn}, is in ${file}, which is not an answer about this claim: put that record back from git as it was; if it was never about this claim, put the claim back`;
+    }
+  }
+  const retirement = lastByOrder((its?.answers ?? []).filter(({ answer }) => answer.op === 'retire'));
+  if (retirement !== undefined) {
+    const how = people.list.length > 0 && toMendFirst(recorded).length === 0 ? addToList(retirement.actor.name) : undefined;
+    return `${why}: in ${retirement.file} it ${answerNotFromList(retirement.actor.name, recorded)}.${how === undefined ? '' : ` If that person should be on the list, add them with: ${how}`}`;
+  }
+  const previous = discarded?.record.delta.find((op) => op.op === 'retire');
+  const before = previous?.op === 'retire' ? previous.after : answeredIn;
+  const last = lastByOrder((its?.answers ?? []).filter(({ change }) => change === before));
+  const discardedAdvice = discarded === undefined ? '' : `. ${discarded.file} was discarded. If that was a mistake, restore that record instead`;
+  if (last !== undefined) {
+    const pointer = discarded === undefined ? '' : ` and set answeredIn to ${last.change}`;
+    return `${why}: put back "${last.answer.status}" ${inClaim}, the status left by ${last.file}${pointer}${discardedAdvice}`;
+  }
+  if (discarded !== undefined && before !== undefined) {
+    return `${why}: put back or mend ${before}, the answer before the one that was discarded${discardedAdvice}`;
+  }
+  const [added] = its?.added ?? [];
+  if (added?.claim.status === 'retired') return `${why}: ${added.file} says claim add wrote it as retired; put that record back from git as it was`;
+  const pointer = discarded === undefined ? '' : ' and remove answeredIn';
+  return added === undefined
+    ? `${why}: put back the status that claim add originally wrote ${inClaim}${pointer}, or restore its change record to see the status${discardedAdvice}`
+    : `${why}: put back "${added.claim.status}" ${inClaim}, the status written by claim add in ${added.file}${pointer}${discardedAdvice}`;
+}
+
+export function assertRetirementAllows(claim: Claim, recorded: Recorded, capability: string, retiring = false): void {
+  const problem = retirementProblem(claim, recorded, 'refusal', documentPath('capability', capability));
+  if (claim.status === 'retired') {
+    if (problem !== undefined) throw new CommandError(`${claim.id} ${problem}${problem.endsWith('.') ? '' : '.'} Nothing was saved`);
+    throw new CommandError(`${claim.id} is retired. To bring back what it said, write a new claim. Nothing was saved`);
+  }
+  if (!retiring && problem !== undefined) throw new CommandError(`${claim.id} ${problem}`);
+}
+
+function retiredNotes(claim: Claim, recorded: Recorded, hasRetirementError: boolean): string[] {
+  const its = recorded.byClaim.get(claim.id);
+  const retired = retiredBy(claim, its, recorded.people);
+  const withRetirement = retired === undefined ? claim : { ...claim, answeredIn: retired.change };
+  const difference = (kind: 'anchors' | 'tests'): string[] => {
+    if (retired === undefined) return [];
+    const before = retired.answer[kind] ?? [];
+    const now = claim[kind] ?? [];
+    const targets = new Set([...before, ...now].map(({ target }) => target));
+    return [...targets].flatMap((target) => JSON.stringify(before.filter((tie) => tie.target === target)) === JSON.stringify(now.filter((tie) => tie.target === target))
+      ? [] : [`has a different tie to ${target} than ${retired.file}`]);
+  };
+  const named = (id: string | undefined): string[] => {
+    if (hasRetirementError || id === undefined || lastAnswersOf(claim, its).length > 0) return [];
+    return whyNoAnswer(claim, recorded, false, true);
+  };
+  const lost = saidToBeLost(withRetirement, its);
+  return [...new Set([
+    ...(claim.sources.length === 0 ? ['has no source'] : []),
+    ...(retired !== undefined && claim.text !== retired.answer.text ? [`has different text than ${retired.file}, which retired it`] : []),
+    ...difference('anchors'), ...difference('tests'),
+    ...whyNotAsRecorded(withRetirement, its, [], 'by-hand', 'can', false, true).filter((note) =>
+      !note.startsWith('has another status than ') && !(claim.sources.length === 0 && note.startsWith('has other sources ')) &&
+      !(retired !== undefined && /^(?:has another text |is tied )/.test(note))),
+    ...whyNotFromTheList(withRetirement, recorded, true, true),
+    ...named(claim.answeredIn),
+    ...lostRecordsOf(withRetirement, recorded).filter(({ change }) => !lost.has(change) && change !== claim.answeredIn).map(({ change }) => `refers to change ${change}, which has no change record`),
+  ])];
+}
+
 /**
  * Every reason why a claim is not what the change records say (ADR-0024), each to be read after its id, or why nobody
  * can tell. Any of them puts it in doubt. What a record that is there and cannot be read says of the claim nobody
  * knows, so for this it counts as one that is missing.
  */
-export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, { wayBack, ifNobodyHasIt, letGo, correcting = false }: { wayBack?: WayBack; ifNobodyHasIt?: string; letGo?: LetGoNow; correcting?: boolean } = {}): string[] {
+export function whyNotWhatIsRecorded(claim: Claim, recorded: Recorded, { wayBack, ifNobodyHasIt, letGo, correcting = false, causesOnly = false }: { wayBack?: WayBack; ifNobodyHasIt?: string; letGo?: LetGoNow; correcting?: boolean; causesOnly?: boolean } = {}): string[] {
   const { records, byClaim, changeFiles, names } = recorded;
   const its = byClaim.get(claim.id);
   const named = records.filter(({ record }) => record.id === claim.provenance.changeId);
   return [
-    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true, correcting, ...(ifNobodyHasIt !== undefined && { ifNobodyHasIt }) }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles))]),
-    ...whyNoAnswer(claim, recorded, correcting),
-    ...whyNoAnswerBefore(claim, recorded, correcting),
-    ...whyNotFromTheList(claim, recorded),
-    ...whyNotBroughtBy(claim, named, its),
-    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded), wayBack, letGo, correcting),
+    ...(isAnswered(claim, recorded) ? [] : [...whyNoRecord(claim, changeFiles, names, { isKept: isKeptInDoubt(claim, recorded), saysSo: true, correcting, causesOnly, ...(ifNobodyHasIt !== undefined && { ifNobodyHasIt }) }), ...(named.length > 0 ? [] : whyRecordNotRead(claim.provenance, changeFiles, causesOnly))]),
+    ...whyNoAnswer(claim, recorded, correcting, causesOnly),
+    ...whyNoAnswerBefore(claim, recorded, correcting, causesOnly),
+    ...whyNotFromTheList(claim, recorded, causesOnly),
+    ...whyNotBroughtBy(claim, named, its, causesOnly),
+    ...whyNotAsRecorded(claim, its, tiesNotThereOf(claim, recorded), wayBack, letGo, correcting, causesOnly),
   ];
 }
 
@@ -347,19 +453,20 @@ function isAnswered(claim: Claim, { byClaim }: Recorded): boolean {
 }
 
 /** Why the last answer that a claim names cannot be compared with it. */
-function whyNoAnswer(claim: Claim, recorded: Recorded, correcting = false): string[] {
+function whyNoAnswer(claim: Claim, recorded: Recorded, correcting = false, causesOnly = false): string[] {
   const { answeredIn } = claim;
   if (answeredIn === undefined || isAnswered(claim, recorded)) return [];
   const file = recorded.changeFiles.get(answeredIn);
   if (file === undefined) {
     const why = `has its last answer in ${answeredIn}, which has no change record`;
+    if (causesOnly) return [why];
     if (correcting) return [`${why}. A yes records the missing answer as lost`];
     const putBack = howToPutBack({ changeId: answeredIn, recordedAt: whenItWasAnswered(claim) }, recorded.names);
     return [`${why}${putBack}. Without it the claim ${staysInDoubt(claim)}`];
   }
   return recorded.records.some(({ record }) => record.id === answeredIn)
-    ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it: put the claim back from git as it was`]
-    : [`has its last answer in ${file}, which cannot be read: mend that file first`];
+    ? [`has its last answer in ${answeredIn}, and ${file} is not an answer about it${causesOnly ? '' : ': put the claim back from git as it was'}`]
+    : [`has its last answer in ${file}, which cannot be read${causesOnly ? '' : ': mend that file first'}`];
 }
 
 /** When the last answer, whose record is missing, was given, if that is known: when it accepted a test, it is the one that confirmed the claim. */
@@ -368,21 +475,22 @@ function whenItWasAnswered({ answeredIn, tests = [], provenance: { confirmedAt }
 }
 
 /** Why nobody can tell who confirmed a claim, or if somebody did: an answer before its last one cannot be read as one. */
-function whyNoAnswerBefore(claim: Claim, recorded: Recorded, correcting = false): string[] {
+function whyNoAnswerBefore(claim: Claim, recorded: Recorded, correcting = false, causesOnly = false): string[] {
   const back = answersBack(claim, recorded.byClaim.get(claim.id));
   if (back.confirmed || back.stops === undefined) return [];
   const isMissing = !back.stops.inRing && !recorded.changeFiles.has(back.stops.change);
+  if (causesOnly) return [whyTheyStop(back.answers, back.stops, recorded, true)];
   if (correcting && isMissing) return [`has an answer in ${back.stops.change}, before its last one, which has no change record. A yes records the missing answer as lost`];
   return [`${whyTheyStop(back.answers, back.stops, recorded)}${isMissing ? `. Without it the claim ${staysInDoubt(claim)}` : ''}`];
 }
 
-function whyTheyStop([last = []]: AnswersBack['answers'], { change, file: from, inRing }: NonNullable<AnswersBack['stops']>, { records, changeFiles, names }: Recorded): string {
-  if (inRing) return 'has answers that come one after another in a ring: put their records back from git as they were';
+function whyTheyStop([last = []]: AnswersBack['answers'], { change, file: from, inRing }: NonNullable<AnswersBack['stops']>, { records, changeFiles, names }: Recorded, causesOnly = false): string {
+  if (inRing) return `has answers that come one after another in a ring${causesOnly ? '' : ': put their records back from git as they were'}`;
   const file = changeFiles.get(change);
-  if (file === undefined) return answerIsMissing(change, names);
-  if (!records.some(({ record }) => record.id === change)) return `has an answer in ${file}, before its last one, which cannot be read: mend that file first`;
+  if (file === undefined) return causesOnly ? `has an answer in ${change}, before its last one, which has no change record` : answerIsMissing(change, names);
+  if (!records.some(({ record }) => record.id === change)) return `has an answer in ${file}, before its last one, which cannot be read${causesOnly ? '' : ': mend that file first'}`;
   const which = last.some((one) => one.file === from) ? 'its last answer' : 'an answer';
-  return `has ${which} in ${from}, which comes after ${change}, and ${file} is not an answer about it: put that record back from git as it was`;
+  return `has ${which} in ${from}, which comes after ${change}, and ${file} is not an answer about it${causesOnly ? '' : ': put that record back from git as it was'}`;
 }
 
 /** Why the answers of a claim cannot all be read back from its last one, also when one that is there confirmed it. Each to be read after its id. */
@@ -395,17 +503,27 @@ export function whyNotEveryAnswer(claim: Claim, recorded: Recorded): string[] {
  * Why its last answer does not count, or one before it back to the one that confirmed the claim: nobody ever added its
  * author to the list, also if it is from before there was one.
  */
-function whyNotFromTheList(claim: Claim, recorded: Recorded): string[] {
+function whyNotFromTheList(claim: Claim, recorded: Recorded, causesOnly = false, skipRetire = false): string[] {
   const { byClaim, people } = recorded;
   const { answers } = answersBack(claim, byClaim.get(claim.id));
-  const neverAdded = new Set(answers.flatMap((its) => (its.some(({ actor }) => wasEverAdded(people, actor.name)) ? [] : its.slice(0, 1).map(({ actor }) => actor.name))));
+  const neverAdded = new Set(answers.flatMap((group) => {
+    const its = skipRetire ? group.filter(({ answer }) => answer.op !== 'retire') : group;
+    return its.some(({ actor }) => wasEverAdded(people, actor.name)) ? [] : its.slice(0, 1).map(({ actor }) => actor.name);
+  }));
   if (neverAdded.size === 0) return [];
+  return [...neverAdded].map((name) => answerNotFromList(name, recorded, causesOnly));
+}
+
+function answerNotFromList(name: string, recorded: Recorded, causesOnly = false): string {
+  const cause = `was answered by ${name}, whom no change record ever added to the list of who can answer`;
+  if (causesOnly) return cause;
+  const { people } = recorded;
   const files = [...new Set(toMendFirst(recorded).map(({ file }) => file))];
   const what =
     files.length > 0
       ? `Nobody can tell until this is mended: ${files.join(' and ')}`
       : `${people.inSome.length > 0 ? 'If one did, put it back from git. ' : ''}${whereToSeeWhoAnswers(people)}`;
-  return [...neverAdded].map((name) => `was answered by ${name}, whom no change record ever added to the list of who can answer. ${what}`);
+  return `${cause}. ${what}`;
 }
 
 /** `isKept`: whether it has a doubt that no answer has resolved. `saysSo`: whether it is shown in doubt while that record is not there. */
@@ -413,10 +531,11 @@ function whyNoRecord(
   { provenance, status }: Pick<CheckedClaim, 'provenance' | 'status'>,
   changeFiles: Recorded['changeFiles'],
   names: Names,
-  { isKept, saysSo, ifNobodyHasIt = addAgain, correcting = false }: { isKept: boolean; saysSo: boolean; ifNobodyHasIt?: string; correcting?: boolean },
+  { isKept, saysSo, ifNobodyHasIt = addAgain, correcting = false, causesOnly = false }: { isKept: boolean; saysSo: boolean; ifNobodyHasIt?: string; correcting?: boolean; causesOnly?: boolean },
 ): string[] {
   if (provenance === undefined || changeFiles.has(provenance.changeId)) return [];
   const isMissing = `refers to change ${provenance.changeId}, which has no change record`;
+  if (causesOnly) return [isMissing];
   if (correcting) return [`${isMissing}. A yes records it as lost`];
   // To add it again would clear a doubt that nobody resolved.
   if (isKept) return [`${isMissing}${howToPutBack(provenance, names)}${saysSo ? `. Without it the claim ${staysInDoubt({ status })}` : ''}`];
@@ -424,9 +543,9 @@ function whyNoRecord(
 }
 
 /** The same when it is there and cannot be read. Its file is named apart, with what is wrong in it. */
-function whyRecordNotRead({ changeId: id }: Claim['provenance'], changeFiles: Recorded['changeFiles']): string[] {
+function whyRecordNotRead({ changeId: id }: Claim['provenance'], changeFiles: Recorded['changeFiles'], causesOnly = false): string[] {
   const file = changeFiles.get(id);
-  return file === undefined ? [] : [`refers to change ${id}, and ${file} cannot be read: mend that file first`];
+  return file === undefined ? [] : [`refers to change ${id}, and ${file} cannot be read${causesOnly ? '' : ': mend that file first'}`];
 }
 
 /** The capabilities that can be read. Of two files that would take one name, a claim that is in both is given once. */
@@ -637,16 +756,17 @@ function howToPutBack({ changeId: id, recordedAt }: { changeId: string; recorded
 }
 
 /** Why the change that a claim names did not bring it. When the record of that change cannot be read, nobody knows. */
-function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], its: ClaimRecords | undefined): string[] {
+function whyNotBroughtBy(claim: Claim, named: readonly KeptRecord[], its: ClaimRecords | undefined, causesOnly = false): string[] {
   const [first] = named;
   if (first === undefined) return [];
   const those = named.filter(({ record }) => record.delta.some((operation) => operation.op === 'add' && operation.claim.id === claim.id));
   const [one] = those;
   if (one === undefined) {
-    return [`refers to change ${first.record.id}, and ${first.file} did not bring it: put back ${its?.added[0]?.claim.provenance.changeId ?? 'the id of the change that did'}`];
+    return [`refers to change ${first.record.id}, and ${first.file} did not bring it${causesOnly ? '' : `: put back ${its?.added[0]?.claim.provenance.changeId ?? 'the id of the change that did'}`}`];
   }
   if (those.some(({ record }) => 'status' in record && record.status !== 'discarded')) return [];
   const wasDiscarded = `refers to change ${one.record.id}, and ${one.file} was discarded`;
+  if (causesOnly) return [wasDiscarded];
   const putBack = 'put that record back from git as it was';
   return [claim.status === 'in-doubt' || isLeftInDoubt(its) ? `${wasDiscarded}: ${putBack}. Without it the claim stays in doubt` : `${wasDiscarded}: take the claim out, or ${putBack}`];
 }

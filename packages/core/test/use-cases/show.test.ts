@@ -224,13 +224,15 @@ describe('what is shown of a claim', () => {
     expect((await showCapability({ store }, 'order-pricing')).claims[2]?.status).toBe('inferred');
   });
 
-  it('is retired before anything else, and its code is not looked at', async () => {
+  it('is in doubt when only its stored status says retired, without looking at its code', async () => {
     await edit('capability', 'order-pricing', 'status: inferred', 'status: retired');
     code.set(quantity, '6');
     asked = [];
-    expect(await shown(bulk)).toEqual({ status: 'retired', why: undefined });
+    expect(await showCapability(context, 'order-pricing')).not.toHaveProperty('retiredCount');
     expect(asked).not.toContain('src/notice.ts');
-    expect((await showCapability({ store }, 'order-pricing')).claims[0]?.status).toBe('retired');
+    const shown = (await showCapability({ store }, 'order-pricing')).claims.find(({ id }) => id === bulk);
+    expect(shown?.status).toBe('in-doubt');
+    expect(shown?.why?.records.join()).toContain('no record that counts says who retired it');
   });
 
   it('is in doubt when that is stored, whatever its code says', async () => {
@@ -301,7 +303,7 @@ describe('the mark of a claim that is tied to no code', () => {
     expect(toReview[0]).not.toHaveProperty('notTied');
   });
 
-  it('is not on a retired claim', async () => {
+  it('a retirement problem is shown on its own, without the not-tied mark', async () => {
     expect(await marked()).toEqual([euros]);
     await edit('capability', 'order-pricing', 'text: Prices are in euros.\n    status: inferred', 'text: Prices are in euros.\n    status: retired');
     expect(await marked()).toEqual([]);

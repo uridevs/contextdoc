@@ -43,7 +43,7 @@ export async function checkClaims({ store, anchoring }: CheckContext): Promise<C
   const toReview: ClaimToReview[] = [];
   const { problems, capabilities, notRead, recorded } = await readWholeStore(store, { anchoring });
   const claims = capabilities.flatMap((capability) => capability.claims.map((claim) => ({ capability: capability.id, claim })));
-  const shown = await shownClaims(claims.map(({ claim }) => claim), recorded, anchoring);
+  const shown = await shownClaims(claims, recorded, anchoring);
   for (const [index, one] of shown.entries()) {
     const { id, text, status, anchors, tests = [], why } = one;
     if (status === 'retired') continue;

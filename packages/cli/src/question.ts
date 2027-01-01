@@ -9,6 +9,7 @@ import {
   type Claim,
   type ConfirmQuestion,
   type LostOfTheList,
+  type RetireQuestion,
   type StartPeopleQuestion,
   type TestInQuestion,
   type TestStrength,
@@ -136,6 +137,56 @@ const nowInWords: Readonly<Record<TieNow['is'], string>> = {
   'not-there': 'is not there',
   'cannot-be-read': 'cannot be read or compared',
 };
+
+export function retirePrompt({ claim: { id } }: RetireQuestion): string {
+  return `Retire ${id}? Only y or yes retires it: `;
+}
+
+export const retirementIsFinal = 'Retiring cannot be undone. If it was a mistake, write a new claim.';
+
+export function printRetireQuestion(question: RetireQuestion, line: (line: string) => void): void {
+  const { capability, claim, statusWords, why, code, tests, confirmed, textBefore, reason, name } = question;
+  const aboutTies = (cause: string): boolean => /^In doubt: it is (?:not )?tied /.test(cause);
+  const recordTies = why.filter(aboutTies);
+  const state = (is: RetireQuestion['code'][number]['is']): string =>
+    is === 'not-looked-at' ? 'not checked: no repository' : nowInWords[is];
+  line(forAgents);
+  line('');
+  printClaim(capability, claim, line, false);
+  if (confirmed !== undefined) line(`  Last confirmed by ${confirmed.name}${confirmed.date === undefined ? '' : ` on ${confirmed.date}`}`);
+  line('');
+  line(`What it is tied to:${code.length + tests.length === 0 ? ' nothing' : ''}`);
+  code.forEach(({ target, mode, is }) => { line(`  Code (${modeNames[mode]}, ${state(is)}): ${target}`); });
+  tests.forEach(({ target, is }) => { line(`  Test (${state(is)}): ${target}`); });
+  recordTies.forEach((cause) => { line(`  ${cause}`); });
+  if (code.length > 0 && code.every(({ is }) => is === 'same')) {
+    line(code.some(({ mode }) => mode === 'signature') ? 'The tied code is there and what the ties cover has not changed.' : 'Its code is there and has not changed.');
+  }
+  line('');
+  if (textBefore !== undefined) {
+    line('The text in the claim is not the text that was confirmed:');
+    line(`  Confirmed text: ${textBefore.text}`);
+  }
+  line(`Claim text: ${claim.text}`);
+  line(`Status now: ${statusWords}`);
+  const ties = [...code, ...tests];
+  const changed = ties.filter(({ is }) => is === 'changed' || is === 'not-there').length;
+  const unreadable = ties.filter(({ is }) => is === 'cannot-be-read').length;
+  if (changed > 0) line(changed === 1 ? '  One tie changed or is not there: see above.' : `  ${String(changed)} of its ties changed or are not there: see above.`);
+  if (unreadable > 0) line(`  ${String(unreadable)} of its ties cannot be read or compared: see above.`);
+  const notChecked = ties.some(({ is }) => is === 'not-looked-at');
+  if (notChecked) line('  Its ties were not checked because there is no repository.');
+  const otherReasons = why.filter((cause) => !aboutTies(cause));
+  if (recordTies.length > 0) {
+    const also = changed > 0 || unreadable > 0 || notChecked || otherReasons.length > 0 ? ' also' : '';
+    line(`  Its records${also} disagree about its ties: see above.`);
+  }
+  otherReasons.forEach((one) => { line(`  ${one}`); });
+  line(`Reason: ${reason}`);
+  line('A yes takes this claim out of show, and out of the views the next time ctxdoc render runs. check no longer looks at its code. It stays in the list of retired claims.');
+  line(retirementIsFinal);
+  line(answersAs(name));
+}
 
 /** All that a person has to see before letting go of what a claim is tied to (ADR-0025, "Changing a tie does not clear a doubt"). As whom they answer comes last here too. */
 export function printUnlinkQuestion(question: UnlinkQuestion, line: (line: string) => void): void {

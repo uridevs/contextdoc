@@ -111,10 +111,6 @@ describe('renderCapabilityViews', () => {
         '  - Alternative: After tax',
         '  - Alternative: Per customer',
         '',
-        '## Constraints',
-        '',
-        '- Totals are integers in cents. _(retired, clm-00000007)_',
-        '',
       ].join('\n'),
     );
   });
@@ -152,10 +148,6 @@ describe('renderCapabilityViews', () => {
         '  - Alternative: After tax',
         '  - Alternative: Per customer',
         '',
-        '## Constraints',
-        '',
-        '- Totals are integers in cents. _(retired, clm-00000007)_',
-        '',
       ].join('\n'),
     );
   });
@@ -167,12 +159,13 @@ describe('renderCapabilityViews', () => {
     expect(technical.text).toContain('Source: ticket: SHOP-12 — Agreed with sales');
   });
 
-  it('shows the status and the id of every claim', () => {
+  it('shows the status and id of each active claim and omits the retired claim', () => {
     const claims = [purpose, ruleBoth, edge, decision, constraint];
     for (const view of Object.values(views(capability(claims)))) {
-      for (const item of claims) {
+      for (const item of [purpose, ruleBoth, edge, decision]) {
         expect(view.text).toContain(`_(${item.status}, ${item.id})_`);
       }
+      expect(view.text).not.toContain(constraint.id);
     }
   });
 
