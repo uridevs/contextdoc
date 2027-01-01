@@ -1,6 +1,6 @@
-import { withoutWhatIsNotSeen } from '../model/person-names.js';
+import { holdsEmail, withoutWhatIsNotSeen } from '../model/person-names.js';
 import type { Anchor, AnchorMode, Capability, Claim, TestRef, TestStrength } from '../model/schemas.js';
-import { asCommand, problemsOfNewTexts } from '../model/texts.js';
+import { asCommand, problemsOfNewTexts, withoutNotSeen } from '../model/texts.js';
 import type { Anchoring } from '../ports/anchoring.js';
 import { timestampOf } from '../ports/clock.js';
 import { CommandError } from './command-error.js';
@@ -187,6 +187,13 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
 
   // As they are stored, and not as a link would take them today: an old tie can be let go too.
   const isIn = (ties: readonly { target: string }[], target: string): boolean => ties.some((tie) => tie.target === target);
+  const given = [...targets, ...tests];
+  const known = [...anchors, ...testRefs, ...lacks];
+  const seeTies = `To see what it is tied to: ${asCommand(`ctxdoc show ${capability.id}`)}`;
+  // An unquoted reason can leave words among the targets. An @ at the start of a path part is fine.
+  if (given.some((target) => !isIn(known, target) && target.split('/').some((part) => holdsEmail(withoutNotSeen(part))))) {
+    throw new CommandError('a target looks like an e-mail. Nothing was saved: put the reason between quotes and leave out the e-mail', [seeTies]);
+  }
   const whyNot = (its: readonly { target: string }[], kind: KindOfTie, others: readonly { target: string }[], asTheOther: string) => (target: string, index: number, given: readonly string[]): string[] => {
     if (given.indexOf(target) !== index) return [`${target}: is given twice`];
     const lacking = lacks.filter((one) => one.target === target);
@@ -195,13 +202,12 @@ function assertCanLetGo(capability: Capability, { id, anchors, tests: testRefs =
     const [first] = lacking;
     return [`${target}: ${first === undefined ? 'the claim is not tied to it' : `${first.file} has that tie of the claim ${asTheOther}`}`];
   };
-  const given = [...targets, ...tests];
   const problems = [
     ...targets.flatMap(whyNot(anchors, 'anchors', testRefs, 'as a test: give it with --test')),
     ...tests.flatMap(whyNot(testRefs, 'tests', anchors, 'as code, and not as a test')),
   ];
   // Of one that it has and was given in another way, the problem itself says what to do.
-  const whereToLook = given.every((target) => isIn([...anchors, ...testRefs, ...lacks], target)) ? [] : [`To see what it is tied to: ${asCommand(`ctxdoc show ${capability.id}`)}`];
+  const whereToLook = given.every((target) => isIn(known, target)) ? [] : [seeTies];
   if (problems.length > 0) throw new CommandError(`nothing was let go of ${id}. Nothing was saved`, [...problems, ...whereToLook]);
 }
 
@@ -212,6 +218,9 @@ export function assertReason(reason: string): void {
   if (withoutWhatIsNotSeen(reason) === '') throw new CommandError('a reason is needed, to be kept with the answer. Nothing was saved');
   const wrong = problemsOfNewTexts({ reason });
   if (wrong.length > 0) throw new CommandError('the reason is not valid. Nothing was saved', wrong);
+  if (holdsEmail(withoutNotSeen(reason))) {
+    throw new CommandError('e-mail or something that looks like one in the reason. Nothing was saved: remove the e-mail, or reword text that looks like one');
+  }
 }
 
 /** The ties to those targets, and the others, each in the order of the claim. */

@@ -1,0 +1,21 @@
+{
+  "kind": "change",
+  "part": "Claims",
+  "summary": "Reaffirm and unlink refuse a reason with an e-mail without repeating it.",
+  "can": [
+    "Remove the e-mail and give the answer again. A refusal leaves the claim as it was."
+  ],
+  "rules": [
+    "A reason with something that looks like an e-mail, such as `react@19`, is refused too.",
+    "The text of a claim can still contain an e-mail. A reason already saved with one can still be read."
+  ],
+  "try": [
+    "From the root of a built checkout, copy the sample into a temporary Git repository: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d); mkdir -p \"$demo/fixtures\"; cp -R fixtures/sample-app \"$demo/fixtures/\"; cp -R fixtures/sample-store \"$demo/.contextdoc\"; cd \"$demo\" && git init -q && git add . && git commit -qm 'Before the edit'`",
+    "Run `node \"$program\" people start` and then `node \"$program\" confirm clm-00000002`. Answer y to each, using a name set in Git.",
+    "In the sample price calculation, change `BULK_QUANTITY = 5` to `BULK_QUANTITY = 6`. Run `node \"$program\" show order-pricing` and find the claim in doubt.",
+    "Run `node \"$program\" reaffirm clm-00000002 --reason 'lo confirmó ana@ejemplo.com'`. It refuses the reason without repeating the e-mail or asking a question. The claim stays in doubt.",
+    "Run `node \"$program\" reaffirm clm-00000002 --reason 'lo confirmó una clienta'` and answer y. The claim is reaffirmed.",
+    "Run `node \"$program\" unlink clm-00000002 fixtures/sample-app/src/pricing.ts#BULK_QUANTITY --reason 'lo confirmó ana@ejemplo.com'`. It refuses the reason without repeating the e-mail or asking a question.",
+    "Run `node \"$program\" unlink clm-00000002 fixtures/sample-app/src/pricing.ts#BULK_QUANTITY --reason 'lo confirmó una clienta'` and answer y. The claim is no longer tied to that piece of code."
+  ]
+}

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { peopleRecord } from '@contextdoc/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli, systemEnvironment, type Answer, type Terminal } from '../src/index.js';
@@ -137,6 +137,141 @@ async function edit(path: string, from: string | RegExp, to: string): Promise<vo
   await writeFile(at(path), after);
 }
 const changePrice = (to = 'copies * 10 - (copies >= LIMIT ? copies : 0)'): Promise<void> => edit(shop, /return .*LIMIT.*;/, `return ${to};`);
+
+describe.each(['reaffirm', 'unlink'])('%s reason privacy', (command) => {
+  const address = 'ana@ejemplo.com';
+  const hiddenAddress = 'ana\uFEFF@ejemplo.com';
+  const oneClaim = 'give one claim id';
+  const usageHelp = 'check the command and its options';
+  const answer = (...args: string[]): string[] => [command, id, ...(command === 'unlink' ? [price] : []), ...args];
+  // An unwrapped diagnostic makes it possible to assert both streams independently.
+  const refused = async (args: string[], message: string): Promise<string> => {
+    const before = await stored();
+    const result = await run(args, { terminal: { columns: () => 200 } });
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain(message);
+    expect(result.stderr).not.toMatch(/ana|ejemplo\.com|react@19/);
+    expect(await stored()).toEqual(before);
+    return result.stderr;
+  };
+  beforeEach(async () => {
+    await link(price);
+    await confirm();
+    await changePrice('copies >= LIMIT ? copies * 8 : copies * 10');
+  });
+  it.each([
+    ['an e-mail in a sentence', ['--reason', `lo confirmó ${address}`]],
+    ['something that looks like one', ['--reason', 'react@19']],
+    ['an invisible character next to @', ['--reason', 'ana\uFEFF@ejemplo.com']],
+    ['an e-mail alone', ['--reason', address]],
+    ['an e-mail after an equals sign', [`--reason=${address}`]],
+    ['a reason that starts with hyphens', ['--reason', `--said-by=${address}`]],
+  ])('refuses %s before asking or saving', async (_label, args) => {
+    await refused(answer(...args), 'e-mail or something that looks like one in the reason');
+  }, 20_000);
+  it.each([
+    [`--by=${address}`],
+    [`--${address}`],
+    [`--text=${address}`],
+    [`--by=${hiddenAddress}`],
+  ])('does not repeat an option with an e-mail', async (option) => {
+    await refused(answer('--reason', 'lo confirmó', option), usageHelp);
+  }, 20_000);
+  it.each([
+    ['option', [`--by=${address}`, command], ['--reason', 'lo dijo una clienta']],
+    ['option then reason', [`--by=${address}`, '--reason', 'lo dijo una clienta', command], []],
+    ['operand before the command', [address, command], ['--reason', 'lo dijo una clienta']],
+    ['part of the command name', [`${command}${address}`], ['--reason', 'lo dijo una clienta']],
+  ])('does not repeat an e-mail before dispatch: %s', async (_label, leading, trailing) => {
+    await refused([...leading, id, ...trailing], usageHelp);
+  }, 20_000);
+  it.each([
+    ['first', [address, 'said', 'so']],
+    ['middle', ['said', address, 'today']],
+    ['last', ['said', 'by', address]],
+    ['twice', ['said', address, address]],
+  ])('does not repeat an unquoted e-mail: %s', async (_where, words) => {
+    await refused(answer('--reason', ...words), command === 'unlink' && words[0] === address ? 'e-mail or something that looks like one in the reason' : 'put the reason between quotes');
+  }, 20_000);
+  it.each([address, hiddenAddress])('does not repeat an e-mail supplied in place of the claim id: %s', async (claim) => {
+    await refused([command, claim, '--reason', 'It was checked.'], 'give the claim id');
+  }, 20_000);
+  it('still saves a reason without an e-mail', async () => {
+    const before = await stored();
+    const result = await done(answer('--reason', 'lo confirmó una clienta'));
+    expect(result.asked).toHaveLength(1);
+    expect(result.stdout).toContain(command === 'unlink' ? price : `Reaffirmed ${id}`);
+    const after = await stored();
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.find(([, bytes]) => bytes.includes(`op: ${command}\n`))?.[1]).toContain('why: lo confirmó una clienta');
+  }, 20_000);
+  it('still rejects a person who is not on the list before checking the reason', async () => {
+    git('config', 'user.name', 'Somebody Else');
+    await refused(answer('--reason', address), 'is not on the list');
+  }, 20_000);
+  it('still rejects an empty or multiline reason or a caller without a terminal', async () => {
+    await refused(answer('--reason', ''), 'a reason is needed');
+    await refused(answer('--reason', 'one\ntwo'), 'the reason is not valid');
+    const before = await stored();
+    const result = await run(answer('--reason', address), { terminal: { input: false } });
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(result.stderr).toContain('is not one');
+    expect(result.stderr).not.toContain(address);
+    expect(await stored()).toEqual(before);
+  }, 20_000);
+  if (command === 'unlink') {
+    it.each([
+      ['a path', ['src/x@2/a.ts#b']],
+      ['a test', ['--test', 'a.test.ts#installs react@19']],
+      ['an invisible character next to @', [hiddenAddress]],
+    ])('points to the ties without repeating an unknown target: %s', async (_label, targets) => {
+      const stderr = await refused(['unlink', id, ...targets, '--reason', 'It belongs elsewhere.'], 'To see what it is tied to:');
+      expect(stderr).toContain('ctxdoc show prices');
+      expect(stderr).not.toContain(targets.at(-1));
+    }, 20_000);
+    it('can let go of a known tie with react@19 in its title', async () => {
+      const title = 'installs react@19';
+      const target = `${tests}#${title}`;
+      await edit(tests, testCode, `${testCode}\nit('${title}', () => { expect(true).toBe(true); });\n`);
+      await linkTest(target);
+      const result = await done(['unlink', id, '--test', target, '--reason', 'It belongs elsewhere.']);
+      expect(result.asked).toHaveLength(1);
+      expect(result.stdout).toContain(target);
+      expect((await done(['show', 'prices'])).stdout).not.toContain(target);
+    }, 20_000);
+    it('still names a missing target that looks like a path', async () => {
+      const target = 'src/@types/a.ts#b';
+      await refused(['unlink', id, target, '--reason', 'It belongs elsewhere.'], `${target}: the claim is not tied to it`);
+      await mkdir(at('src/@types'));
+      await writeFile(at('src/@types/a.ts'), 'export function b() { return 1; }\n');
+      await link(target);
+      const result = await done(['unlink', id, target, '--reason', 'It belongs elsewhere.']);
+      expect(result.stdout).toContain(target);
+    }, 20_000);
+  } else {
+    it('asks for one claim id when given two with a quoted reason', async () => {
+      const other = await add('rule');
+      await refused(['reaffirm', id, other, '--reason', 'lo dijo una clienta'], oneClaim);
+    }, 20_000);
+    it('can reaffirm a claim with an e-mail in its text and read a legacy reason', async () => {
+      const inDoubt = id;
+      id = await add('rule', '--text', 'Send the sample receipt to ana@ejemplo.com.');
+      await link(price);
+      await confirm();
+      const reaffirmed = await done(answer('--reason', 'The address is still right.'));
+      expect(reaffirmed.asked[0]).toContain(address);
+      await edit(`.contextdoc/changes/${basename(await recordOf('reaffirm'))}`, 'why: The address is still right.', 'why: ana@ejemplo.com was still right.');
+      expect((await done(['lint'])).stdout).not.toContain('cannot be read');
+      const check = await run(['check']);
+      expect(check).toMatchObject({ code: 1, stderr: '' }); // The other claim is still in doubt.
+      expect(check.stdout).toContain(inDoubt);
+      expect(check.stdout).not.toContain('cannot be read');
+      expect((await done(['show', 'prices'])).stdout).toContain(`${id} [confirmed]`);
+      expect((await done(answer('--reason', 'The rule has not changed.'))).stdout).toContain(`Reaffirmed ${id}`);
+    }, 20_000);
+  }
+});
+
 /** The record of the last operation of that kind. */
 async function recordOf(op: string): Promise<string> {
   const its = (await stored()).filter(([file, content]) => file.includes('changes') && content.includes(`op: ${op}\n`));
