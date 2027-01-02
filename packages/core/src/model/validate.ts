@@ -50,6 +50,7 @@ function changeSchema(data: unknown) {
   const delta = (data as { delta?: unknown } | null)?.delta;
   if (Array.isArray(delta)) {
     const ops = delta.map((operation: unknown) => (operation as { op?: unknown } | null)?.op);
+    if (ops.includes('no-effect')) return schemas.noEffectRecord;
     if (ops.includes('note')) return schemas.noteRecord;
     if (ops.includes('reason')) return schemas.reasonRecord;
   }

@@ -108,6 +108,7 @@ it.each([
   note,
   ['note', 'decision', 'pricing', '--text', 'Keep the discount.', '--why-unknown', '--agent', 'Example Agent'],
   ['note', 'reason', 'example', '--why', 'A reason.', '--agent', 'Example Agent'],
+  ['note', 'no-effect', '--text', 'Reordered the discount calculation.', '--agent', 'Example Agent'],
   ['confirm', claim],
   ['reaffirm', claim, '--reason', 'Still true.'],
   ['unlink', claim, 'prices.txt', '--reason', 'No longer here.'],

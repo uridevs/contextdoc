@@ -1724,7 +1724,7 @@ describe('e-mail in notes', () => {
     [`--alternative=${address}`, 'note', 'decision', 'order-pricing'],
     [`--text=${address}`, `--why=${address}`, 'note', 'change', 'order-pricing'],
   ])('does not echo mistyped note input: %j %j %j', async (...args) => {
-    await refused(args, 'ctxdoc: put change, decision or reason first, right after note. Nothing was saved', address);
+    await refused(args, 'ctxdoc: put change, decision, reason or no-effect first, right after note. Nothing was saved', address);
   });
 
   it.each(['show', 'claim'])('keeps the existing unknown option error for %s', async (command) => {

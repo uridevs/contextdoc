@@ -1,5 +1,5 @@
 import { holdsEmail } from '../model/person-names.js';
-import type { Actor, NoteOp, NoteRecord, ReasonOp, ReasonRecord } from '../model/schemas.js';
+import type { Actor, NoEffectOp, NoEffectRecord, NoteOp, NoteRecord, ReasonOp, ReasonRecord } from '../model/schemas.js';
 import { serializeDocument } from '../model/serialize.js';
 import { inlineCommand, problemsOfNewTexts, withoutNotSeen, whyNotOneLine } from '../model/texts.js';
 import { timestampOf } from '../ports/clock.js';
@@ -14,13 +14,14 @@ import { assertNamesCanBeStored, readRecorded } from './lint.js';
 type NoteInput = Omit<NoteOp, 'op' | 'recordedAt'>;
 type ShownReason = Pick<ReasonOp, 'recordedAt' | 'why'> & Pick<ReasonRecord, 'id' | 'actor'>;
 export type ShownNote = NoteOp & Pick<NoteRecord, 'id' | 'actor'> & { reasons?: ShownReason[]; replacedBy?: string[] };
+export type ShownNoEffect = NoEffectOp & Pick<NoEffectRecord, 'id' | 'actor'>;
 export class NoteCapabilityError extends CommandError {}
 
 const noteLimit = 2000;
 const noteNumbers = new Intl.NumberFormat('en-US');
 
 /** Counts Unicode code points, not UTF-16 code units. A record already in the store has no size limit. */
-function checkedAuthor(input: Omit<Partial<NoteInput>, 'kind' | 'capability'> & { kind: NoteInput['kind'] | 'reason' }, given: Actor): Actor {
+function checkedAuthor(input: Omit<Partial<NoteInput>, 'kind' | 'capability'> & { kind: NoteInput['kind'] | 'reason' | 'no-effect' }, given: Actor): Actor {
   const texts = [['--text', input.text], ['--why', input.why], ...(input.alternatives ?? []).map((value) => ['--alternative', value] as const)] as const;
   for (const [option, value] of texts) {
     if (value !== undefined && withoutNotSeen(value).trim() === '') throw new CommandError(`${option} must not be empty. Nothing was saved: give it a text`);
@@ -45,7 +46,9 @@ function checkedAuthor(input: Omit<Partial<NoteInput>, 'kind' | 'capability'> & 
     const limit = noteNumbers.format(noteLimit);
     throw new CommandError(input.kind === 'reason'
       ? `the reason has ${count} characters and can have at most ${limit}. Nothing was saved: say it in fewer words`
-      : `the text, the reason and what was discarded have ${count} characters together, and a note can have ${limit}. Nothing was saved: say it in fewer words, or note each ${input.kind} on its own`);
+      : input.kind === 'no-effect'
+        ? `the text has ${count} characters and can have at most ${limit}. Nothing was saved: say it in fewer words`
+        : `the text, the reason and what was discarded have ${count} characters together, and a note can have ${limit}. Nothing was saved: say it in fewer words, or note each ${input.kind} on its own`);
   }
   const nameProblem = whyNotOneLine(given.name);
   if (nameProblem !== undefined) throw new CommandError(`the name of the author ${nameProblem}. Nothing was saved: give the name on one line`);
@@ -94,7 +97,7 @@ export async function writeReason(context: ClaimContext, note: string, why: stri
     assertNamesCanBeStored(recorded);
     const original = notesOf(recorded.records).find(({ id }) => id === note);
     if (original === undefined) {
-      throw new CommandError(`no note has that id. Nothing was saved: run ${inlineCommand('ctxdoc journal')} and use the id on the first line of the note`);
+      throw new CommandError(`that id is not of a note that can have a reason. Nothing was saved: run ${inlineCommand('ctxdoc journal')} and use the id on the first line of a change or decision`);
     }
     if (original.why !== undefined || original.reasons !== undefined) {
       throw new CommandError(`that note already has a reason. Nothing was saved: run ${inlineCommand('ctxdoc journal')} to read it`);
@@ -105,14 +108,26 @@ export async function writeReason(context: ClaimContext, note: string, why: stri
   });
 }
 
-async function saveNoteOperation({ store, ids }: ClaimContext, actor: Actor, operation: NoteOp | ReasonOp): Promise<string> {
+export async function writeNoEffect(context: ClaimContext, text: string, given: Actor): Promise<ShownNoEffect> {
+  const { store, clock } = context;
+  const actor = checkedAuthor({ kind: 'no-effect', text }, given);
+  return store.exclusively(async () => {
+    assertNamesCanBeStored(await readRecorded(store));
+    const operation: NoEffectOp = { op: 'no-effect', recordedAt: timestampOf(clock), text };
+    const id = await saveNoteOperation(context, actor, operation);
+    return { id, actor, ...operation };
+  });
+}
+
+async function saveNoteOperation({ store, ids }: ClaimContext, actor: Actor, operation: NoteOp | ReasonOp | NoEffectOp): Promise<string> {
   const id = ids.next('chg');
   const file = `${operation.recordedAt.slice(0, 10)}-${id}`;
   if (await store.read('change', file) !== undefined) {
     throw new CommandError(`${documentPath('change', file)} already exists. Nothing was saved: run the command again`);
   }
   const fields = { contextdoc: 1 as const, id, actor };
-  const record: NoteRecord | ReasonRecord = operation.op === 'note' ? { ...fields, delta: [operation] } : { ...fields, delta: [operation] };
+  const record: NoteRecord | ReasonRecord | NoEffectRecord = operation.op === 'note' ? { ...fields, delta: [operation] }
+    : operation.op === 'reason' ? { ...fields, delta: [operation] } : { ...fields, delta: [operation] };
   await store.write('change', file, serializeDocument('changeRecord', record));
   return id;
 }
@@ -132,7 +147,7 @@ export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
         list.push(note);
         replacements.set(note.replaces, list);
       }
-    } else {
+    } else if (operation.op === 'reason') {
       const { note, recordedAt, why } = operation;
       const list = reasons.get(note) ?? [];
       list.push({ id, actor, recordedAt, why });
@@ -148,10 +163,19 @@ export function notesOf(records: readonly KeptRecord[]): ShownNote[] {
       ...(newer === undefined ? {} : { replacedBy: newer.sort(oldestFirst).map(({ id }) => id) }),
     };
   })
-    .sort((a, b) => {
-      if (a.recordedAt !== b.recordedAt) return a.recordedAt < b.recordedAt ? 1 : -1;
-      return byId(a, b);
-    });
+    .sort(newestFirst);
+}
+
+export function noEffectsOf(records: readonly KeptRecord[]): ShownNoEffect[] {
+  return records.flatMap(({ record }) => {
+    if ('status' in record || record.delta[0].op !== 'no-effect') return [];
+    return [{ id: record.id, actor: record.actor, ...record.delta[0] }];
+  }).sort(newestFirst);
+}
+
+function newestFirst(a: { id: string; recordedAt: string }, b: { id: string; recordedAt: string }): number {
+  if (a.recordedAt !== b.recordedAt) return a.recordedAt < b.recordedAt ? 1 : -1;
+  return byId(a, b);
 }
 
 function oldestFirst(a: { id: string; recordedAt: string }, b: { id: string; recordedAt: string }): number {

@@ -1,0 +1,19 @@
+{
+  "kind": "new",
+  "part": "Command line",
+  "summary": "Record changes that do not affect users without adding them to the regular journal.",
+  "can": [
+    "Note what was done without naming a capability or giving a reason, and read only those changes, newest first."
+  ],
+  "rules": [
+    "The text must be one line of at most 2,000 characters, with no e-mail or text that looks like one.",
+    "An agent gives its name and is shown as not validated.",
+    "Update older copies of ContextDoc before saving the first change of this kind."
+  ],
+  "try": [
+    "From a built checkout, set up a separate store: `program=\"$PWD/packages/cli/dist/bin.js\"; demo=$(mktemp -d) && node \"$program\" --store \"$demo\" init </dev/null`.",
+    "Run `node \"$program\" --store \"$demo\" note no-effect --text 'Reordered the price calculation' --agent 'Example Agent'`. It shows the change with its id, date and agent.",
+    "Run `node \"$program\" --store \"$demo\" journal`. It leaves out the change and tells you how to read it.",
+    "Run `node \"$program\" --store \"$demo\" journal --no-effect` to read the line."
+  ]
+}

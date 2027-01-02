@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addCapability, CommandError, createMemoryStore, initStore, writeNote } from '../../src/index.js';
+import { addCapability, CommandError, createMemoryStore, initStore, writeNoEffect, writeNote } from '../../src/index.js';
 
 it('counts all discarded alternatives in the write limit without touching the previous note', async () => {
   const store = createMemoryStore();
@@ -25,7 +25,7 @@ it('counts all discarded alternatives in the write limit without touching the pr
   expect(await store.files('change')).toEqual(before);
 });
 
-it('waits to write a note until the other store operation releases the lock', async () => {
+it.each(['change', 'no-effect'] as const)('waits to write a %s note until the other store operation releases the lock', async (kind) => {
   const store = createMemoryStore();
   await initStore(store, { project: 'Shop' });
   await addCapability(store, { id: 'order-pricing', title: 'Order pricing', summary: 'Prices.', owners: [], paths: [] });
@@ -43,16 +43,23 @@ it('waits to write a note until the other store operation releases the lock', as
       first.resolve('queued');
       return store.exclusively(change);
     }) satisfies typeof store.exclusively,
+    files: ((kind) => {
+      first.resolve('reading');
+      return store.files(kind);
+    }) satisfies typeof store.files,
     list: ((kind) => {
       first.resolve('reading');
       return store.list(kind);
     }) satisfies typeof store.list,
   };
-  const note = writeNote({
+  const context = {
     store: watched,
     clock: { now: () => new Date('2027-01-12T17:41:09Z') },
     ids: { next: () => 'chg-00000001' },
-  }, { kind: 'change', capability: 'order-pricing', text: 'Prices include tax' }, { type: 'human', name: 'Pedro Example' });
+  };
+  const actor = { type: 'human', name: 'Pedro Example' } as const;
+  const note = kind === 'change' ? writeNote(context, { kind, capability: 'order-pricing', text: 'Prices include tax' }, actor)
+    : writeNoEffect(context, 'Reordered the price calculation', actor);
   try {
     expect(await first.promise).toBe('queued');
     expect(await store.files('change')).toEqual([]);
