@@ -240,7 +240,7 @@ describe('validateModel', () => {
 
   it('lists every known operation when it finds one it does not know', () => {
     expect(problemsOf('changeRecord', { ...changeRecord, delta: [{ op: 'future-answer', claim: rule }] })).toEqual([
-      'delta[0].op: must be add, link, confirm, reaffirm, correct, unlink, retire, people or note',
+      'delta[0].op: must be add, link, confirm, reaffirm, correct, unlink, retire, people, note, reason or no-effect',
     ]);
   });
 

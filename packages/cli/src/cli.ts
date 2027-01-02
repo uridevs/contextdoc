@@ -33,6 +33,7 @@ import {
   linkClaim,
   lintStore,
   listCapabilities,
+  noEffectsOf,
   notesOf,
   oneInEachLine,
   parseDocument,
@@ -52,6 +53,7 @@ import {
   waysOut,
   whyNotOneLine,
   withoutNotSeen,
+  writeNoEffect,
   writeNote,
   writeReason,
   NoteCapabilityError,
@@ -76,7 +78,7 @@ import { Command, CommanderError } from 'commander';
 import type { CliEnvironment, Terminal } from './environment.js';
 import { hasToFillIn, linesFor, type Line } from './lines.js';
 import { DEFAULT_STORE_FOLDER, locateStore, nonEmpty, placeForStore, shownPath } from './locate-store.js';
-import { linesOfNote } from './note-lines.js';
+import { linesOfNoEffect, linesOfNote } from './note-lines.js';
 import { openDirectory, reported, type OpenedStore } from './open-directory.js';
 import { linesOfPeople, linesOfProblem } from './people-lines.js';
 import { changePrompt, confirmPrompt, countOfTies, modeNames, printChangeQuestion, printQuestion, printRetireQuestion, printStartQuestion, printUnlinkQuestion, retirementIsFinal, retirePrompt, startPrompt, unlinkPrompt } from './question.js';
@@ -96,7 +98,7 @@ const BUG = 70;
 const STOPPED = 130;
 
 const statusOrder: readonly ShownStatus[] = ['proposed', 'inferred', 'confirmed', 'in-doubt', 'not-checked', 'retired'];
-const noteKindFirst = 'ctxdoc: put change, decision or reason first, right after note. Nothing was saved';
+const noteKindFirst = 'ctxdoc: put change, decision, reason or no-effect first, right after note. Nothing was saved';
 const noteTextOptionWithValue = /^--(?:text|why|alternative)=/;
 
 class InheritedStoreError extends CommandError {
@@ -378,7 +380,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       out(`Created ${documentPath('capability', added.id)}`);
     });
 
-  const note = program.command('note').description('record a change or a decision and why')
+  const note = program.command('note').description('record a change or a decision and why, or a change that does not affect users')
     .configureOutput({ outputError: () => { outError(noteKindFirst); } });
   for (const kind of ['change', 'decision'] as const) {
     const decision = kind === 'decision';
@@ -424,6 +426,21 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       linesOfNote(saved).forEach(out);
     });
   }
+
+  const noEffect = note.command('no-effect')
+    .description('note a change that does not affect users of the application; it takes no capability and no reason')
+    .requiredOption('--text <text>', 'what was done, on one line', (value) => noteTextValue('--text', value, false))
+    .option('--agent <name>', 'the agent that noted it, or unknown if nobody knows its name', (value) => noteTextValue('--agent', value, false))
+    .addHelpText('after', '\nThe text may have up to 2,000 characters.\nLeave out e-mails and text that looks like one, such as react@19.\nA person leaves --agent out.')
+    .configureOutput({ outputError: (message) => { outError(...noteUsage('no-effect', message)); } })
+    .action(async ({ text, agent }: { text: string; agent?: string }) => {
+      const store = await openStore('write');
+      const actor = await actorOfNote(environment, agent);
+      const saved = await writeNoEffect({ store, clock: environment.clock, ids: environment.ids }, text, actor);
+      out('Noted:');
+      linesOfNoEffect(saved).forEach(out);
+    });
+  noteOptionsOnce(noEffect, ['--text', '--agent'], false);
 
   const reason = note.command('reason')
     .description('add a missing reason to a note without editing the note')
@@ -820,14 +837,21 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
 
   program
     .command('journal')
-    .description("read change and decision notes, newest first, with their local day. The capability line shows the title and id, or just the id if the title cannot be read. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability file or the capabilities folder cannot be read. An invalid id or more than one id exits 2 without reading records. If a capability has neither a file nor readable notes, the journal lists the available ids. It exits 2 if all records could be read and 1 if any could not.")
-    .usage('[capability] [--decisions]')
+    .description("read change and decision notes, newest first, with their local day. Changes noted as having no effect on users are left out: read them with --no-effect. The capability line shows the title and id, or just the id if the title cannot be read. Changes no file. Exits 1 if a record cannot be read or a note's capability is missing or unreadable. Also exits 1 if the requested capability file or the capabilities folder cannot be read. An invalid id or more than one id exits 2 without reading records. If a capability has neither a file nor readable notes, the journal lists the available ids. It exits 2 if all records could be read and 1 if any could not.")
+    .usage('[capability] [--decisions] | --no-effect')
     .argument('[capability...]', 'the id of one capability; omit it to read the whole journal')
     .option('--decisions', 'show only noted decisions, not decision claims')
+    .option('--no-effect', 'show only the changes noted as having no effect on users; not with a capability or --decisions')
     .configureOutput({
-      outputError: () => { outError('ctxdoc: journal accepts one optional capability id and only the --decisions option. Run:', { command: 'ctxdoc journal --help' }); },
+      outputError: () => { outError('ctxdoc: journal accepts one optional capability id and --decisions, or --no-effect with neither. Run:', { command: 'ctxdoc journal --help' }); },
     })
-    .action(async (ids: string[], { decisions }: { decisions?: boolean }) => {
+    .action(async (ids: string[], { decisions, effect }: { decisions?: boolean; effect: boolean }) => {
+      if (!effect && (ids.length > 0 || decisions === true)) {
+        outError('ctxdoc: --no-effect cannot be used with a capability or with --decisions: these changes belong to no capability and are not decisions. Run:',
+          { command: 'ctxdoc journal --no-effect', indent: '  ' });
+        exitCode = BAD_USAGE;
+        return;
+      }
       const store = await openStore('read');
       const [capability] = ids;
       const refusal = ids.length > 1 ? 'journal accepts only one capability id'
@@ -839,10 +863,15 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         return undefined;
       }) : undefined;
       for (const { file } of recorded?.notRead ?? []) problems.add(`${file} cannot be read as a change record`);
-      const allNotes = notesOf(recorded?.records ?? []);
+      const records = recorded?.records ?? [];
+      const allNotes = effect ? notesOf(records) : [];
       const notes = capability === undefined ? allNotes : allNotes.filter((note) => note.capability === capability);
       let shown = 0;
-      if (capability !== undefined || notes.length > 0) {
+      if (!effect) {
+        const changes = noEffectsOf(records);
+        shown = changes.length;
+        changes.forEach((change) => { linesOfNoEffect(change).forEach(out); });
+      } else if (capability !== undefined || notes.length > 0) {
         const files = await store.files('capability').catch((error: unknown) => {
           if (!(error instanceof CommandError)) throw error;
           problems.add(error.message);
@@ -905,6 +934,16 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
         outError(...[...problems].map((problem) => `ctxdoc: ${problem}`), 'ctxdoc: to see what to fix, run:', { command: 'ctxdoc lint' });
         exitCode = PROBLEMS_FOUND;
       } else if (shown === 0) {
+        if (!effect) {
+          out('No change has been noted as having no effect on users. To note one, run:');
+          out({ command: 'ctxdoc note no-effect --help', indent: '  ' });
+          return;
+        }
+        if (capability === undefined && decisions !== true && noEffectsOf(records).length > 0) {
+          out('The only changes noted so far are marked as having no effect on users. To read them, run:');
+          out({ command: 'ctxdoc journal --no-effect', indent: '  ' });
+          return;
+        }
         const scope = capability === undefined ? '' : ` for ${capability}`;
         out(decisions === true ? `No decisions noted${scope} yet. To note one, run:` : `No notes${scope} yet. To add one, run:`);
         out(decisions === true ? { command: 'ctxdoc note decision --help' } : { command: 'ctxdoc note --help' });
@@ -1000,7 +1039,7 @@ const decisionOptions: readonly string[] = [...singleNoteOptions, '--replaces'];
 const reasonOptions: readonly string[] = ['--why', '--agent'];
 const replacesValueNeeded = `--replaces needs an id. Nothing was saved: run ${inlineCommand('ctxdoc journal --decisions')} and give the id of a noted decision`;
 
-function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Line[] {
+function noteUsage(kind: 'change' | 'decision' | 'reason' | 'no-effect', message: string): Line[] {
   const help = { command: `ctxdoc note ${kind} --help` };
   if (kind === 'change' && message.startsWith("error: unknown option '--alternative'")) {
     return ['ctxdoc: --alternative is not accepted by note change. Nothing was saved'];
@@ -1012,6 +1051,10 @@ function noteUsage(kind: 'change' | 'decision' | 'reason', message: string): Lin
     return [`ctxdoc: ${replacesValueNeeded}`];
   }
   if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
+    if (kind === 'no-effect') {
+      return ['ctxdoc: note no-effect takes no capability and no reason, and its text goes between quotes. Nothing was saved. For the options, run:',
+        { ...help, indent: '  ' }];
+    }
     return ['ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', help];
   }
   return kind === 'reason' ? [...usageError(message), 'Nothing was saved. For the options, run:', help] : usageError(message);

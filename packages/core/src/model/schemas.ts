@@ -254,7 +254,7 @@ const peopleOp = z.strictObject({
   lost: lostRecords,
 });
 
-export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, correctOp, unlinkOp, retireOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, correct, unlink, retire, people or note' });
+export const deltaOp = z.discriminatedUnion('op', [addOp, linkOp, confirmOp, reaffirmOp, correctOp, unlinkOp, retireOp, peopleOp], { error: 'must be add, link, confirm, reaffirm, correct, unlink, retire, people, note, reason or no-effect' });
 
 const changeRecordFields = z.strictObject({
   contextdoc: formatVersion,
@@ -335,6 +335,14 @@ const reasonOp = z.strictObject({
 
 export const reasonRecord = noteRecord.extend({ delta: z.tuple([reasonOp]) });
 
+const noEffectOp = z.strictObject({
+  op: z.literal('no-effect'),
+  recordedAt: timestamp,
+  text,
+});
+
+export const noEffectRecord = noteRecord.extend({ delta: z.tuple([noEffectOp]) });
+
 export type Settings = z.infer<typeof settings>;
 export type Capability = z.infer<typeof capability>;
 export type Claim = z.infer<typeof claim>;
@@ -348,5 +356,7 @@ export type NoteOp = z.infer<typeof noteOp>;
 export type NoteRecord = z.infer<typeof noteRecord>;
 export type ReasonOp = z.infer<typeof reasonOp>;
 export type ReasonRecord = z.infer<typeof reasonRecord>;
-export type DeltaOp = z.infer<typeof deltaOp> | NoteOp | ReasonOp;
-export type ChangeRecord = z.infer<typeof changeRecord> | NoteRecord | ReasonRecord;
+export type NoEffectOp = z.infer<typeof noEffectOp>;
+export type NoEffectRecord = z.infer<typeof noEffectRecord>;
+export type DeltaOp = z.infer<typeof deltaOp> | NoteOp | ReasonOp | NoEffectOp;
+export type ChangeRecord = z.infer<typeof changeRecord> | NoteRecord | ReasonRecord | NoEffectRecord;
