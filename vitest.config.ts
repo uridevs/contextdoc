@@ -41,12 +41,17 @@ const ssr = {
   },
 };
 
+// On Windows a test that starts git and the tool many times can take longer than the 5 s that vitest gives by default. Everywhere else
+// that limit stays, so that a test that hangs or gets slow is seen there. One that sets its own limit keeps it.
+const limit = process.platform === 'win32' ? { testTimeout: 20_000 } : {};
+
 /** For vitest run from the folder of a package, which reads only the configuration that is there. */
-export const insidePackage = defineConfig({ ssr, test: { include: ['test/**/*.test.ts'] } });
+export const insidePackage = defineConfig({ ssr, test: { ...limit, include: ['test/**/*.test.ts'] } });
 
 export default defineConfig({
   ssr,
   test: {
+    ...limit,
     projects: [
       ...packageProjects('packages'),
       ...packageProjects('fixtures'),
