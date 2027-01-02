@@ -848,7 +848,7 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
     .action(async (ids: string[], { decisions, effect }: { decisions?: boolean; effect: boolean }) => {
       if (!effect && (ids.length > 0 || decisions === true)) {
         outError('ctxdoc: --no-effect cannot be used with a capability or with --decisions: these changes belong to no capability and are not decisions. Run:',
-          { command: 'ctxdoc journal --no-effect', indent: '  ' });
+          { command: 'ctxdoc journal --no-effect' });
         exitCode = BAD_USAGE;
         return;
       }
@@ -936,12 +936,12 @@ export async function runCli(argv: readonly string[], environment: CliEnvironmen
       } else if (shown === 0) {
         if (!effect) {
           out('No change has been noted as having no effect on users. To note one, run:');
-          out({ command: 'ctxdoc note no-effect --help', indent: '  ' });
+          out({ command: 'ctxdoc note no-effect --help' });
           return;
         }
         if (capability === undefined && decisions !== true && noEffectsOf(records).length > 0) {
           out('The only changes noted so far are marked as having no effect on users. To read them, run:');
-          out({ command: 'ctxdoc journal --no-effect', indent: '  ' });
+          out({ command: 'ctxdoc journal --no-effect' });
           return;
         }
         const scope = capability === undefined ? '' : ` for ${capability}`;
@@ -1053,7 +1053,7 @@ function noteUsage(kind: 'change' | 'decision' | 'reason' | 'no-effect', message
   if (message.startsWith('error: too many arguments') || message.startsWith('error: unknown option')) {
     if (kind === 'no-effect') {
       return ['ctxdoc: note no-effect takes no capability and no reason, and its text goes between quotes. Nothing was saved. For the options, run:',
-        { ...help, indent: '  ' }];
+        help];
     }
     return ['ctxdoc: put each text between quotes. Nothing was saved. For the options, run:', help];
   }

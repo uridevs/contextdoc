@@ -14,14 +14,14 @@ const leastRoom = 8;
 const howToFillIn = String.raw`In what you write between the quotes of a command, write each ' in it as '\''`;
 
 /** What is printed: a line of the tool, or a command for a shell, to be copied. */
-export type Line = string | { command: string; indent?: string };
+export type Line = string | { command: string };
 
 /**
  * A line of the tool, with any text in it, as the lines that it takes in a terminal of that width. None for a file or a pipe. A command is
  * never cut: with a line break inside, a shell would run it by halves.
  */
 export function linesFor(line: Line, columns: number | undefined, saysHowToFillIn = true, store?: string): string[] {
-  if (typeof line !== 'string') return [`${line.indent ?? '    '}${visible(commandWithStore(line.command, store))}`];
+  if (typeof line !== 'string') return [`    ${visible(commandWithStore(line.command, store))}`];
   const parts = commandLayout(line, store, columns === undefined ? 'pipe' : 'terminal').map((part) => part.map(visible));
   const cut = (pieces: readonly string[], indent: string): string[] => {
     if (columns === undefined) return [indent + pieces.join('')];
