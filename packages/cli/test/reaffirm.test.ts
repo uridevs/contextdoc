@@ -1603,6 +1603,55 @@ describe('what a yes does is in the question and in the last line', () => {
     expect(printed).not.toMatch(/\.\.(\n|$)/);
   });
 
+  it.each(['unreadable', 'cannot be compared', 'unreadable and missing'])('sends an inferred claim to check after mending code: %s', async (problem) => {
+    await link(price, rounded);
+    if (problem === 'cannot be compared') {
+      await edit(capability, /fingerprint: \S+:/, 'fingerprint: v999:');
+    } else if (problem === 'unreadable and missing') {
+      await edit(capability, /fingerprint: \S+:/, 'fingerprint: v999:');
+      await edit(shop, 'function rounded(', 'function roundThePrice(');
+    } else {
+      await writeFile(at(shop), 'export function price(');
+    }
+    const before = await stored();
+    const result = await reaffirm({ terminal: { columns: () => 200 } });
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    const ending = [
+      `  After that, see what check says about ${id}:`,
+      '    ctxdoc check',
+      '  If it says that the claim is in doubt, do what it says there.',
+      '  If it does not, and the claim is true, confirm it:',
+      `    ctxdoc confirm ${id}`,
+    ];
+    const printed = result.stderr.trimEnd().split('\n').map((line) => line.trimEnd());
+    expect(printed.slice(-ending.length)).toEqual(ending);
+    expect(result.stderr).toContain('  What to do: mend first what cannot be read or compared');
+    if (problem === 'unreadable and missing') {
+      expect(result.stderr.indexOf('  Then tie the claim')).toBeGreaterThan(result.stderr.indexOf('  What to do:'));
+      expect(result.stderr.indexOf('  After that,')).toBeGreaterThan(result.stderr.indexOf('  Then tie the claim'));
+    }
+    expect(result.stderr).not.toContain('ctxdoc reaffirm');
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each(['confirmed', 'correct', 'only missing', 'in doubt'])('keeps the existing ending for %s', async (state) => {
+    await link(price, rounded);
+    if (state === 'confirmed' || state === 'in doubt') await confirm();
+    if (state === 'in doubt') {
+      await changePrice();
+      await unlink(rounded);
+    }
+    if (state === 'only missing') await edit(shop, 'function price(', 'function priceTheOrder(');
+    else await writeFile(at(shop), 'export function price(');
+    const before = await stored();
+    const result = await (state === 'correct' ? correct() : reaffirm());
+    expect(result).toMatchObject({ code: 2, stdout: '', asked: [] });
+    expect(joined(result.stderr)).toContain(state === 'correct'
+      ? `\n  After that, correct the claim: \n    ctxdoc correct ${id} --text '<new text>' --reason '<why>'`
+      : `\n  After that, if it is still true: \n    ctxdoc reaffirm ${id} --reason '<why>'`);
+    expect(await stored()).toEqual(before);
+  });
+
   it('a refusal for code that is gone, with what comes after that at the margin of what to do, and the quotes said once', async () => {
     await link(price, rounded);
     await confirm();

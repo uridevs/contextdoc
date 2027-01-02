@@ -122,6 +122,49 @@ describe('code', () => {
 describe('a command inside a line', () => {
   const store = 'notas de la tienda';
 
+  it('still wraps an inline command like prose without a store', () => {
+    expect(linesFor(`See ${inlineCommand('ctxdoc people start')} in a terminal.`, 23)).toEqual([
+      'See ctxdoc people ',
+      '      start in a ',
+      '      terminal.',
+    ]);
+  });
+
+  it('can wrap immediately after a scoped command instead of splitting the next word', () => {
+    const text = `Run ${inlineCommand('ctxdoc people start')} in a terminal.`;
+    expect(linesFor(text, 55, true, store)).toEqual([
+      "Run ctxdoc --store='notas de la tienda' people start ",
+      '      in a terminal.',
+    ]);
+  });
+
+  it('keeps an inline command whole in the prose after a standalone command', () => {
+    const text = `First: ${asCommand('ctxdoc check')}. Then use ${inlineCommand('ctxdoc link clm-00000002')} and that code.`;
+    expect(linesFor(text, 54, true, store)).toEqual([
+      'First: ',
+      "    ctxdoc --store='notas de la tienda' check",
+      '      Then use ',
+      "      ctxdoc --store='notas de la tienda' link clm-00000002 ",
+      '      and that code.',
+    ]);
+  });
+
+  it('counts the width of wide characters in a scoped inline command', () => {
+    expect(linesFor(`Run ${inlineCommand('ctxdoc people start')}.`, 45, true, '书店书店书店书店')).toEqual([
+      'Run ',
+      "      ctxdoc --store='书店书店书店书店' people start.",
+    ]);
+  });
+
+  it('explains how to fill quoted placeholders in scoped standalone advice through a pipe', () => {
+    const text = `Let it go: ${asCommand("ctxdoc unlink clm-00000002 a.ts --reason '<why>'", true)}`;
+    expect(linesFor(text, undefined, true, store)).toEqual([
+      'Let it go: ',
+      "    ctxdoc --store='notas de la tienda' unlink clm-00000002 a.ts --reason '<why>'",
+      String.raw`  In what you write between the quotes of a command, write each ' in it as '\''`,
+    ]);
+  });
+
   it('keeps inline and terminal-only commands inside their sentences in a pipe', () => {
     const text = `See ${inlineCommand('ctxdoc people')}, or run ${asCommand('ctxdoc check')}.`;
     expect(linesFor(text, undefined, true, store)).toEqual([
