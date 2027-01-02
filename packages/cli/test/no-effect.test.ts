@@ -159,9 +159,9 @@ it('keeps the existing journals and views unchanged, sorts no-effect lines and r
     + shown.replace(id, 'chg-00000005');
   expect(await run(journal)).toEqual(ok(expected));
   await writeFile(changeFile('broken.yaml'), 'a: [\n');
-  expect(await run(journal)).toEqual({
-    code: 1, stdout: expected, stderr: 'ctxdoc: changes/broken.yaml cannot be read as a change record\nctxdoc: to see what to fix, run:\n    ctxdoc lint\n',
-  });
+  const unreadable = await run(journal);
+  expect(unreadable).toMatchObject({ code: 1, stdout: expected });
+  expect(unreadable.stderr).toMatch(/^ctxdoc: changes[/\\]broken\.yaml cannot be read as a change record\nctxdoc: to see what to fix, run:\n    ctxdoc lint\n$/);
 });
 
 it('lints damaged no-effect records against their own shape', async () => {
